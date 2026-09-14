@@ -12,6 +12,9 @@ dist
 dist-ssr
 *.local
 
+# ScholarLens user data (cross-browser sync)
+.scholarlens-data/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
@@ -22,3 +25,12 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Local tooling, agent scratch, and debug artifacts (not part of the project)
+.claude/
+e2e-test/
+IMPLEMENTATION_PLAN.md
+REVIEW_AGENT_PLAN.md
+wait_for_error.js
+wait_for_error.mjs
+llm_debug.log
