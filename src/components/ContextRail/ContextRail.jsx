@@ -1,11 +1,12 @@
 /**
- * ContextRail - Right sidebar with Marginalia and Project Chat tabs
+ * ContextRail - Right sidebar with Marginalia, Project Chat, and Tutor tabs
  */
-import { MessageSquare, BookMarked } from 'lucide-react';
+import { MessageSquare, BookMarked, GraduationCap } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import SpoilerToggle from './SpoilerToggle';
 import MarginaliaTab from './MarginaliaTab';
 import ProjectChatTab from './ProjectChatTab';
+import TutorTab from './TutorTab';
 
 export default function ContextRail() {
     const { state, actions } = useApp();
@@ -29,7 +30,14 @@ export default function ContextRail() {
                     onClick={() => actions.setActiveTab('project')}
                 >
                     <MessageSquare size={14} className="inline mr-1.5" />
-                    Project Chat
+                    Project
+                </button>
+                <button
+                    className={`tab ${state.activeTab === 'tutor' ? 'active' : ''}`}
+                    onClick={() => actions.setActiveTab('tutor')}
+                >
+                    <GraduationCap size={14} className="inline mr-1.5" />
+                    Tutor
                 </button>
             </div>
 
@@ -37,6 +45,8 @@ export default function ContextRail() {
             <div className="flex-1 overflow-hidden">
                 {state.activeTab === 'marginalia' ? (
                     <MarginaliaTab />
+                ) : state.activeTab === 'tutor' ? (
+                    <TutorTab />
                 ) : (
                     <ProjectChatTab />
                 )}
@@ -44,3 +54,4 @@ export default function ContextRail() {
         </div>
     );
 }
+
