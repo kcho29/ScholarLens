@@ -13,12 +13,6 @@ export default class ReaderErrorBoundary extends React.Component {
     componentDidCatch(error, errorInfo) {
         this.setState({ errorInfo });
         console.error("Reader Error Boundary Caught:", error, errorInfo);
-        try {
-            fetch('http://localhost:9999', {
-                method: 'POST',
-                body: error.toString() + "\n\n" + errorInfo.componentStack
-            }).catch(console.error);
-        } catch (e) { }
     }
 
     render() {

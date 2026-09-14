@@ -112,7 +112,7 @@ Optionally, under `npm run dev`, `syncService.js` mirrors the same state plus ra
 - `urlFetchProxy` (`/api/fetch-url`): server-side fetch to avoid CORS when importing an article; returns HTML, or base64 PDF bytes if the URL was a PDF. The client (`webArticleService.js`) then runs Mozilla Readability and DOMPurify.
 - `sshTunnelPlugin` (`/api/ssh-tunnel/*`): spawns `ssh -N -L local:localhost:remote` so a remote GPU box's inference server appears on localhost. Managed from the settings page, which switches the endpoint to the tunneled port on connect.
 - `dataSyncPlugin` (`/api/sync/*`): the filesystem mirror described above.
-- `debugLogger` (`/api/log`): appends every outgoing LLM payload to `llm_debug.log` (gitignored) for prompt debugging.
+- `debugLogger` (`/api/log`): appends every outgoing LLM payload to `llm_debug.log` (gitignored) for prompt debugging. The client only posts to it under `import.meta.env.DEV`.
 
 A class-based `ReaderErrorBoundary.jsx` wraps the reader so a rendering failure in one viewer shows the stack trace instead of blanking the app.
 
@@ -191,7 +191,6 @@ vite.config.js                dev-only middleware: URL proxy, SSH tunnel, data s
 - Retrieval is keyword-only. Embedding-based retrieval is the next planned step.
 - Markdown, HTML, text, and web articles are treated as a single page, so Spoiler Guard and section scoping only add value for PDFs and slide decks.
 - Document chat history is kept in memory only; marginalia threads, project chats, and tutor sessions are persisted.
-- The pdf.js worker is loaded from a CDN (`unpkg`) rather than bundled, so the first PDF render needs network access.
 - URL import, SSH tunnel, and filesystem sync depend on Vite dev-server middleware and are not available in a static production build.
 - LLM markdown is rendered with `rehype-raw` enabled and no sanitizer; output from an untrusted model could inject HTML.
 - Several components from an earlier layout (`components/Layout/`, `components/Sidebar/`, `components/Viewers/`, `PDFViewer/PDFReader.jsx`, `ContextRail/ContextRail.jsx`) are no longer mounted and should be removed.

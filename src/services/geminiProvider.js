@@ -51,10 +51,12 @@ export async function* streamGeminiCompletion({
                 maxOutputTokens: 2048,
             }
         };
-        fetch('/api/log', {
-            method: 'POST',
-            body: JSON.stringify(payloadToLog, null, 2),
-        }).catch(e => console.error('Failed to log Gemini call', e));
+        if (import.meta.env.DEV) {
+            fetch('/api/log', {
+                method: 'POST',
+                body: JSON.stringify(payloadToLog, null, 2),
+            }).catch(e => console.error('Failed to log Gemini call', e));
+        }
 
         const response = await ai.models.generateContentStream(payloadToLog);
 

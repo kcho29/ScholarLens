@@ -302,10 +302,12 @@ export async function* streamChatCompletion({
             temperature: 0.7,
             max_tokens: 2048,
         };
-        fetch('/api/log', {
-            method: 'POST',
-            body: JSON.stringify(payloadToLog, null, 2),
-        }).catch(e => console.error('Failed to log local LLM call', e));
+        if (import.meta.env.DEV) {
+            fetch('/api/log', {
+                method: 'POST',
+                body: JSON.stringify(payloadToLog, null, 2),
+            }).catch(e => console.error('Failed to log local LLM call', e));
+        }
 
         const response = await fetch(`${endpoint}/chat/completions`, {
             method: 'POST',
