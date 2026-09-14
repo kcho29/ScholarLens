@@ -3,20 +3,55 @@
  */
 import { useState, useCallback, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Upload, FileText, Trash2, ExternalLink, FolderOpen, FolderPlus, Folder, ChevronRight, FileCode, Presentation, Home } from 'lucide-react';
+import { Upload, FileText, Trash2, ExternalLink, FolderOpen, Folder, ChevronRight, FileCode, Presentation, Home, RefreshCw, HardDrive, Globe, Loader2 } from 'lucide-react';
 import { useApp } from '../contexts/AppContext';
 import { getDocumentType, DOCUMENT_TYPES } from '../services/documentTypes';
 
 export default function LibraryPage() {
     const { state, actions } = useApp();
     const [isDragging, setIsDragging] = useState(false);
-    const [isCreatingProject, setIsCreatingProject] = useState(false);
-    const [newProjectName, setNewProjectName] = useState('');
+    const [isRefreshing, setIsRefreshing] = useState(false);
+    const [urlInput, setUrlInput] = useState('');
+    const [isFetchingUrl, setIsFetchingUrl] = useState(false);
+    const [urlError, setUrlError] = useState('');
     const navigate = useNavigate();
 
     // Determine current view (Root or Project)
     const activeProjectId = state.activeProjectId;
     const activeProject = activeProjectId ? state.projects[activeProjectId] : null;
+
+    const handleUrlSubmit = async () => {
+        if (!urlInput.trim()) return;
+        try {
+            new URL(urlInput.trim());
+        } catch {
+            setUrlError('Please enter a valid URL');
+            return;
+        }
+        setIsFetchingUrl(true);
+        setUrlError('');
+        try {
+            const { fetchUrl, extractArticle } = await import('../services/webArticleService');
+            const result = await fetchUrl(urlInput.trim());
+
+            if (result.type === 'pdf') {
+                // Create a PDF document from the fetched blob
+                const url = new URL(result.finalUrl);
+                const filename = url.pathname.split('/').pop() || 'document.pdf';
+                const file = new File([result.pdfBlob], filename, { type: 'application/pdf' });
+                await actions.addDocument(file, activeProjectId);
+            } else {
+                // HTML article
+                const article = extractArticle(result.html, result.finalUrl);
+                await actions.addWebDocument(article, activeProjectId);
+            }
+            setUrlInput('');
+        } catch (err) {
+            setUrlError(err.message || 'Failed to fetch content');
+        } finally {
+            setIsFetchingUrl(false);
+        }
+    };
 
     const handleDragOver = useCallback((e) => {
         e.preventDefault();
@@ -55,12 +90,17 @@ export default function LibraryPage() {
         e.target.value = '';
     }, [actions, activeProjectId]);
 
-    const handleCreateProject = async (e) => {
-        e.preventDefault();
-        if (newProjectName.trim()) {
-            await actions.addProject(newProjectName.trim());
-            setNewProjectName('');
-            setIsCreatingProject(false);
+    const handleOpenFolder = async () => {
+        await actions.openDirectory();
+    };
+
+    const handleRefreshFolder = async () => {
+        if (!activeProjectId) return;
+        setIsRefreshing(true);
+        try {
+            await actions.refreshDirectory(activeProjectId);
+        } finally {
+            setIsRefreshing(false);
         }
     };
 
@@ -144,42 +184,65 @@ export default function LibraryPage() {
                         </p>
                     </div>
 
-                    {!activeProjectId && (
-                        <button
-                            className="btn btn-secondary"
-                            onClick={() => setIsCreatingProject(true)}
-                        >
-                            <FolderPlus size={18} />
-                            New Folder
-                        </button>
-                    )}
+                    <div style={{ display: 'flex', gap: '0.5rem' }}>
+                        {!activeProjectId && (
+                            <button
+                                className="btn btn-primary"
+                                onClick={handleOpenFolder}
+                            >
+                                <HardDrive size={18} />
+                                Open Folder
+                            </button>
+                        )}
+                        {activeProject && activeProject.dirHandle && (
+                            <button
+                                className="btn btn-secondary"
+                                onClick={handleRefreshFolder}
+                                disabled={isRefreshing}
+                            >
+                                <RefreshCw size={18} className={isRefreshing ? 'spin' : ''} />
+                                {isRefreshing ? 'Scanning...' : 'Refresh'}
+                            </button>
+                        )}
+                    </div>
                 </div>
 
-                {/* New Project Form */}
-                {isCreatingProject && (
-                    <div className="mb-6 p-4 bg-gray-50 border border-gray-200 rounded-lg">
-                        <form onSubmit={handleCreateProject} style={{ display: 'flex', gap: '0.5rem' }}>
-                            <input
-                                type="text"
-                                placeholder="Folder Name"
-                                value={newProjectName}
-                                onChange={e => setNewProjectName(e.target.value)}
-                                className="input"
-                                autoFocus
-                                style={{ flex: 1 }}
-                            />
-                            <button type="submit" className="btn btn-primary" disabled={!newProjectName.trim()}>
-                                Create
-                            </button>
-                            <button
-                                type="button"
-                                className="btn btn-ghost"
-                                onClick={() => setIsCreatingProject(false)}
-                            >
-                                Cancel
-                            </button>
-                        </form>
-                    </div>
+
+
+                {/* URL Import */}
+                <div style={{
+                    display: 'flex', gap: '0.5rem', alignItems: 'center',
+                    marginBottom: '1rem', padding: '0.75rem 1rem',
+                    background: 'var(--color-bg-secondary)', border: '1px solid var(--color-border)',
+                    borderRadius: 'var(--radius-md)',
+                }}>
+                    <Globe size={18} style={{ color: 'var(--color-text-muted)', flexShrink: 0 }} />
+                    <input
+                        type="text"
+                        value={urlInput}
+                        onChange={(e) => { setUrlInput(e.target.value); setUrlError(''); }}
+                        onKeyDown={(e) => { if (e.key === 'Enter') handleUrlSubmit(); }}
+                        placeholder="Paste article URL..."
+                        disabled={isFetchingUrl}
+                        style={{
+                            flex: 1, background: 'var(--color-bg-tertiary)', border: '1px solid var(--color-border)',
+                            borderRadius: 'var(--radius-sm)', padding: '0.5rem 0.75rem',
+                            fontSize: '0.875rem', color: 'var(--color-text-primary)', outline: 'none',
+                        }}
+                    />
+                    <button
+                        onClick={handleUrlSubmit}
+                        disabled={isFetchingUrl || !urlInput.trim()}
+                        className="btn btn-primary"
+                        style={{ padding: '0.5rem 1rem', fontSize: '0.875rem', whiteSpace: 'nowrap' }}
+                    >
+                        {isFetchingUrl ? <Loader2 size={16} className="spin" /> : 'Import'}
+                    </button>
+                </div>
+                {urlError && (
+                    <p style={{ fontSize: '0.75rem', color: 'var(--color-error)', marginBottom: '0.75rem', marginTop: '-0.5rem' }}>
+                        {urlError}
+                    </p>
                 )}
 
                 {/* Upload Zone */}
@@ -222,9 +285,7 @@ export default function LibraryPage() {
                         </p>
                     </div>
                 ) : (
-                    <div className="library-content-wrapper" style={{ position: 'relative', paddingLeft: '2rem' }}>
-                        {/* Vertical Boundary Line */}
-                        <div className="boundary-line" />
+                    <div className="library-content-wrapper" style={{ position: 'relative' }}>
 
                         <div className="documents-grid">
                             {/* Render Projects First */}
@@ -237,7 +298,7 @@ export default function LibraryPage() {
                                 >
                                     <div className="connector-dot" />
                                     <div className="document-icon" style={{ backgroundColor: 'var(--color-primary-light)', color: 'var(--color-primary)' }}>
-                                        <Folder size={20} />
+                                        {project.isDirectory ? <HardDrive size={20} /> : <Folder size={20} />}
                                     </div>
                                     <div className="document-info">
                                         <div className="document-name">{project.name}</div>

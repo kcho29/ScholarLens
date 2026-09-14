@@ -1,10 +1,20 @@
-/**
- * Navigation Header - App-wide navigation component
- */
 import { NavLink, Link } from 'react-router-dom';
-import { BookOpen, Home, Library, Settings, FileText } from 'lucide-react';
+import { BookOpen, Home, Library, Settings, FileText, Sun, Moon } from 'lucide-react';
+import { useApp } from '../contexts/AppContext';
 
 export default function Navigation() {
+    const { state, actions } = useApp();
+
+    // Determine the current visual theme (resolving 'system' to actual current mode)
+    const isDark = state.settings?.theme === 'dark' ||
+        (state.settings?.theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+
+    const toggleTheme = () => {
+        actions.setSettings({
+            theme: isDark ? 'light' : 'dark'
+        });
+    };
+
     return (
         <header className="nav-header">
             <Link to="/" className="nav-brand">
@@ -34,7 +44,13 @@ export default function Navigation() {
             </nav>
 
             <div className="nav-actions">
-                {/* Placeholder for future actions */}
+                <button
+                    onClick={toggleTheme}
+                    className="btn btn-ghost btn-icon"
+                    title={isDark ? "Switch to Light Mode" : "Switch to Dark Mode"}
+                >
+                    {isDark ? <Sun size={18} /> : <Moon size={18} />}
+                </button>
             </div>
         </header>
     );

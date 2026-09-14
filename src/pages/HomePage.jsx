@@ -4,7 +4,7 @@
 import { Link } from 'react-router-dom';
 import {
     Upload, FileText, MessageSquare, Shield, Sparkles,
-    BookOpen, Search, Lightbulb
+    BookOpen, Search, Lightbulb, HardDrive
 } from 'lucide-react';
 import { useApp } from '../contexts/AppContext';
 
@@ -28,8 +28,8 @@ export default function HomePage() {
                     </p>
                     <div className="hero-actions">
                         <Link to="/library" className="btn btn-primary">
-                            <Upload size={18} />
-                            Upload Documents
+                            <HardDrive size={18} />
+                            Open Folder
                         </Link>
                         <Link to="/reader" className="btn btn-secondary">
                             <BookOpen size={18} />
@@ -112,10 +112,10 @@ export default function HomePage() {
                             <div className="feature-icon">
                                 <FileText size={24} />
                             </div>
-                            <h3 className="feature-title">PDF First</h3>
+                            <h3 className="feature-title">Filesystem Native</h3>
                             <p className="feature-desc">
-                                High-fidelity PDF rendering with native text
-                                selection. Works offline with your local files.
+                                Open any folder from your computer and instantly
+                                browse its documents. No uploading required.
                             </p>
                         </div>
 
