@@ -82,7 +82,7 @@ export default function PDFReader() {
 
     // Zoom
     const zoomIn = useCallback(() => {
-        setScale(s => Math.min(s + 0.2, 3));
+        setScale(s => Math.min(s + 0.2, 10));
     }, []);
 
     const zoomOut = useCallback(() => {

@@ -3,39 +3,84 @@
  */
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { Document, Page, pdfjs } from 'react-pdf';
-import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut, FileText, Columns2, FileText as SinglePage } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut, FileText, Columns2, BookOpen, Maximize, Minimize, Presentation, MessageSquarePlus, Search } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
-import { extractTextFromPDF } from '../../services/textExtractor';
+import { extractTextFromPDF, extractDocumentOutline } from '../../services/textExtractor';
+import { DOCUMENT_TYPES } from '../../services/documentTypes';
 import SelectionTooltip from '../PDFViewer/SelectionTooltip';
 import HighlightOverlay from '../PDFViewer/HighlightOverlay';
+import TextBoxOverlay from '../PDFViewer/TextBoxOverlay';
+import SearchBar from './SearchBar';
+import SlideshowViewer from './SlideshowViewer';
+import ArticleViewer from './ArticleViewer';
 
 import 'react-pdf/dist/Page/AnnotationLayer.css';
 import 'react-pdf/dist/Page/TextLayer.css';
+import ReaderErrorBoundary from './ReaderErrorBoundary';
 
 pdfjs.GlobalWorkerOptions.workerSrc = `//unpkg.com/pdfjs-dist@${pdfjs.version}/build/pdf.worker.min.mjs`;
 
-export default function ReaderMain() {
+function ReaderMainContent() {
     const { state, actions } = useApp();
     const [numPages, setNumPages] = useState(null);
-    const [currentPage, setCurrentPage] = useState(1);
+    const [currentPage, setCurrentPage] = useState(() => {
+        return state.activeDocId ? (state.readingPositions[state.activeDocId] || 1) : 1;
+    });
     const [scale, setScale] = useState(1.2);
     const [selection, setSelection] = useState(null);
     const [tooltipPosition, setTooltipPosition] = useState(null);
-    const [viewMode, setViewMode] = useState('single'); // 'single' or 'dual'
+    const [viewMode, setViewMode] = useState('dual'); // 'single' or 'dual'
+    const [spreadMode, setSpreadMode] = useState('paired'); // 'paired' or 'book'
+    const [isAddingNote, setIsAddingNote] = useState(false);
+    const [pageOverlap, setPageOverlap] = useState(() => {
+        return parseInt(localStorage.getItem('scholarlens-page-overlap') || '0', 10);
+    });
+
+    // Search state
+    const [showSearch, setShowSearch] = useState(false);
+    const [searchQuery, setSearchQuery] = useState('');
+    const [searchResults, setSearchResults] = useState([]);
+    const [currentMatchIndex, setCurrentMatchIndex] = useState(-1);
+
+    // Fullscreen auto-hide controls
+    const [showFullscreenControls, setShowFullscreenControls] = useState(true);
+    const [isHoveringControls, setIsHoveringControls] = useState(false);
+    const mouseIdleTimerRef = useRef(null);
 
     const activeDoc = state.activeDocId ? state.documents[state.activeDocId] : null;
 
-    // In dual mode, navigate by 2 pages; in single mode, by 1
-    const pageStep = viewMode === 'dual' ? 2 : 1;
+    // Compute which pages to display based on view mode and spread mode
+    let leftPage = currentPage;
+    let rightPage = null;
 
-    // Calculate if we can show a second page in dual mode
-    const showSecondPage = viewMode === 'dual' && numPages && currentPage < numPages;
+    if (viewMode === 'dual' && numPages) {
+        if (spreadMode === 'book') {
+            if (currentPage === 1) {
+                // Cover page: show page 1 alone on the right
+                leftPage = null;
+                rightPage = 1;
+            } else {
+                // Book spreads: even page on left, odd on right (2,3 | 4,5 | ...)
+                const base = currentPage % 2 === 0 ? currentPage : currentPage - 1;
+                leftPage = base;
+                rightPage = base + 1 <= numPages ? base + 1 : null;
+            }
+        } else {
+            // Paired mode (original): 1,2 | 3,4 | 5,6 | ...
+            leftPage = currentPage;
+            rightPage = currentPage + 1 <= numPages ? currentPage + 1 : null;
+        }
+    }
+
+    const showSecondPage = rightPage !== null;
 
     // Get page display label
     const getPageLabel = () => {
         if (!numPages) return 'Page ... of ...';
-        if (viewMode === 'dual' && showSecondPage) {
-            return `Pages ${currentPage}-${currentPage + 1} of ${numPages}`;
+        if (viewMode === 'dual') {
+            if (leftPage && rightPage) return `Pages ${leftPage}-${rightPage} of ${numPages}`;
+            if (rightPage) return `Page ${rightPage} of ${numPages}`; // book cover
+            if (leftPage) return `Page ${leftPage} of ${numPages}`; // last page alone
         }
         return `Page ${currentPage} of ${numPages}`;
     };
@@ -48,6 +93,16 @@ export default function ReaderMain() {
             try {
                 const textData = await extractTextFromPDF(pdf, state.activeDocId);
                 actions.setTextContent(state.activeDocId, textData);
+
+                // Extract document outline for section picker
+                try {
+                    const sections = await extractDocumentOutline(pdf, textData);
+                    if (sections.length > 0) {
+                        actions.setDocumentSections(state.activeDocId, sections);
+                    }
+                } catch (err) {
+                    console.warn('Failed to extract document outline:', err);
+                }
             } catch (error) {
                 console.error('Failed to extract text:', error);
             }
@@ -78,7 +133,8 @@ export default function ReaderMain() {
                 if (viewMode === 'dual') {
                     // rough heuristic: is click on left or right half?
                     // better: check if selection is inside the second page
-                    const secondPage = document.querySelector(`.pdf-page-container[data-page-number="${currentPage + 1}"]`);
+                    const secondPageNum = rightPage;
+                    const secondPage = secondPageNum ? document.querySelector(`.pdf-page-container[data-page-number="${secondPageNum}"]`) : null;
                     if (secondPage && secondPage.contains(range.startContainer)) {
                         pageContainer = secondPage;
                     }
@@ -120,7 +176,7 @@ export default function ReaderMain() {
             setSelection(null);
             setTooltipPosition(null);
         }
-    }, [currentPage, viewMode]);
+    }, [currentPage, viewMode, rightPage]);
 
     const handleMouseDown = useCallback((e) => {
         if (!e.target.closest('.selection-tooltip') && !e.target.closest('.highlight-layer')) {
@@ -133,7 +189,29 @@ export default function ReaderMain() {
         }
     }, []);
 
-    const handleTooltipAction = useCallback((action, customPrompt) => {
+    const handlePageClick = useCallback((e, pageNum) => {
+        if (!isAddingNote || !state.activeDocId) return;
+
+        // Current target is the react-pdf page container
+        const rect = e.currentTarget.getBoundingClientRect();
+
+        // Calculate relative percentages
+        const x = ((e.clientX - rect.left) / rect.width) * 100;
+        const y = ((e.clientY - rect.top) / rect.height) * 100;
+
+        actions.addMarginalia(state.activeDocId, {
+            type: 'textbox',
+            page: pageNum,
+            position: { x, y },
+            note: '', // Wait for user to type
+            color: 'yellow',
+        });
+
+        // Toggle off after placing one box
+        setIsAddingNote(false);
+    }, [isAddingNote, state.activeDocId, actions]);
+
+    const handleTooltipAction = useCallback((action, extra) => {
         if (!selection || !state.activeDocId) return;
 
         const textContent = state.textContent[state.activeDocId];
@@ -147,15 +225,44 @@ export default function ReaderMain() {
             }
         }
 
-        actions.addMarginalia(state.activeDocId, {
-            text: selection.text,
-            context,
-            page: selection.page,
-            totalPages: numPages,
-            action,
-            customPrompt,
-            rects: selection.rects // Pass the captured rects
-        });
+        if (action === 'highlight') {
+            // User highlight — no AI, just persist with color
+            actions.addMarginalia(state.activeDocId, {
+                text: selection.text,
+                context,
+                page: selection.page,
+                totalPages: numPages,
+                action: 'highlight',
+                type: 'highlight',
+                color: extra?.color || 'yellow',
+                rects: selection.rects,
+            });
+        } else if (action === 'comment') {
+            // User comment — persist with note, no AI
+            actions.addMarginalia(state.activeDocId, {
+                text: selection.text,
+                context,
+                page: selection.page,
+                totalPages: numPages,
+                action: 'comment',
+                type: 'comment',
+                note: extra?.note || '',
+                color: 'yellow',
+                rects: selection.rects,
+            });
+        } else {
+            // AI actions (define, explain, cross-reference)
+            actions.addMarginalia(state.activeDocId, {
+                text: selection.text,
+                context,
+                page: selection.page,
+                totalPages: numPages,
+                action,
+                type: 'ai',
+                customPrompt: extra,
+                rects: selection.rects,
+            });
+        }
 
         setSelection(null);
         setTooltipPosition(null);
@@ -164,24 +271,197 @@ export default function ReaderMain() {
 
     // Navigation handlers
     const goToPreviousPage = useCallback(() => {
-        setCurrentPage(p => Math.max(1, p - pageStep));
-    }, [pageStep]);
+        if (viewMode !== 'dual') {
+            setCurrentPage(p => Math.max(1, p - 1));
+            return;
+        }
+        if (spreadMode === 'book') {
+            setCurrentPage(p => p <= 2 ? 1 : Math.max(2, p - 2));
+        } else {
+            setCurrentPage(p => Math.max(1, p - 2));
+        }
+    }, [viewMode, spreadMode]);
 
     const goToNextPage = useCallback(() => {
         if (!numPages) return;
-        setCurrentPage(p => Math.min(numPages, p + pageStep));
-    }, [numPages, pageStep]);
+        if (viewMode !== 'dual') {
+            setCurrentPage(p => Math.min(numPages, p + 1));
+            return;
+        }
+        if (spreadMode === 'book') {
+            setCurrentPage(p => {
+                if (p === 1) return 2; // cover → first spread
+                return Math.min(numPages, p + 2);
+            });
+        } else {
+            setCurrentPage(p => Math.min(numPages, p + 2));
+        }
+    }, [numPages, viewMode, spreadMode]);
 
     // Check if we can navigate
     const canGoPrevious = currentPage > 1;
     const canGoNext = numPages ? currentPage < numPages : false;
 
+    // Snap currentPage to valid position when switching spread modes
+    useEffect(() => {
+        if (viewMode === 'dual' && spreadMode === 'book' && currentPage > 1 && currentPage % 2 !== 0) {
+            setCurrentPage(p => Math.max(2, p - 1));
+        }
+    }, [spreadMode]);
+
     useEffect(() => {
         setNumPages(null);
-        setCurrentPage(1);
+        setCurrentPage(state.activeDocId ? (state.readingPositions[state.activeDocId] || 1) : 1);
         setSelection(null);
         setTooltipPosition(null);
     }, [state.activeDocId]);
+
+    // Save reading position whenever currentPage changes
+    useEffect(() => {
+        if (state.activeDocId && currentPage) {
+            actions.updateReadingPosition(state.activeDocId, currentPage);
+        }
+    }, [currentPage, state.activeDocId, actions]);
+
+    useEffect(() => {
+        localStorage.setItem('scholarlens-page-overlap', String(pageOverlap));
+    }, [pageOverlap]);
+
+    // Custom event listener for jumping to a specific page
+    useEffect(() => {
+        const handleJump = (e) => {
+            const { page } = e.detail;
+            if (page && typeof page === 'number') {
+                setCurrentPage(page);
+            }
+        };
+        window.addEventListener('jump-to-page', handleJump);
+        return () => window.removeEventListener('jump-to-page', handleJump);
+    }, []);
+
+    // Perform Search
+    useEffect(() => {
+        if (!searchQuery.trim() || !state.activeDocId || !state.textContent[state.activeDocId]) {
+            setSearchResults([]);
+            setCurrentMatchIndex(-1);
+            return;
+        }
+
+        const textData = state.textContent[state.activeDocId];
+        const lowerQuery = searchQuery.toLowerCase();
+        const queryLength = searchQuery.length;
+        const results = [];
+        let globalIndex = 0;
+
+        // Iterate through all pages to just find the indices and counts
+        textData.pages.forEach(page => {
+            const lowerText = page.text.toLowerCase();
+            let startIndex = 0;
+            let matchIndex;
+
+            while ((matchIndex = lowerText.indexOf(lowerQuery, startIndex)) > -1) {
+                results.push({
+                    pageIndex: page.pageNum,
+                    globalMatchIndex: globalIndex++,
+                });
+                startIndex = matchIndex + queryLength;
+            }
+        });
+
+        setSearchResults(results);
+
+        // Reset current match if out of bounds or new search
+        if (results.length > 0) {
+            setCurrentMatchIndex(0);
+            setCurrentPage(results[0].pageIndex); // Jump to first match
+        } else {
+            setCurrentMatchIndex(-1);
+        }
+
+    }, [searchQuery, state.activeDocId, state.textContent]);
+
+    const handleNextMatch = useCallback(() => {
+        if (searchResults.length === 0) return;
+        const nextIndex = (currentMatchIndex + 1) % searchResults.length;
+        setCurrentMatchIndex(nextIndex);
+        setCurrentPage(searchResults[nextIndex].pageIndex);
+    }, [searchResults, currentMatchIndex]);
+
+    const handlePrevMatch = useCallback(() => {
+        if (searchResults.length === 0) return;
+        const prevIndex = (currentMatchIndex - 1 + searchResults.length) % searchResults.length;
+        setCurrentMatchIndex(prevIndex);
+        setCurrentPage(searchResults[prevIndex].pageIndex);
+    }, [searchResults, currentMatchIndex]);
+
+    // Handle CMD+F or CTRL+F to open search
+    useEffect(() => {
+        const handleKeyDown = (e) => {
+            if ((e.metaKey || e.ctrlKey) && e.key === 'f' && !e.shiftKey) {
+                e.preventDefault();
+                setShowSearch(true);
+            }
+        };
+        window.addEventListener('keydown', handleKeyDown);
+        return () => window.removeEventListener('keydown', handleKeyDown);
+    }, []);
+
+    // Highlight search matches in the rendered text layer via CSS Highlight API / DOM manipulation
+    useEffect(() => {
+        if (!searchQuery.trim()) {
+            // Remove all existing highlights
+            document.querySelectorAll('.search-highlight').forEach(el => {
+                const parent = el.parentNode;
+                parent.replaceChild(document.createTextNode(el.textContent), el);
+                parent.normalize();
+            });
+            return;
+        }
+
+        // Small delay to let react-pdf finish rendering the text layer
+        const timer = setTimeout(() => {
+            // Remove old highlights first
+            document.querySelectorAll('.search-highlight').forEach(el => {
+                const parent = el.parentNode;
+                parent.replaceChild(document.createTextNode(el.textContent), el);
+                parent.normalize();
+            });
+
+            const textLayers = document.querySelectorAll('.react-pdf__Page__textContent');
+            const lowerQuery = searchQuery.toLowerCase();
+
+            textLayers.forEach(layer => {
+                const spans = layer.querySelectorAll('span');
+                spans.forEach(span => {
+                    // Skip if already processed or is a highlight
+                    if (span.classList.contains('search-highlight')) return;
+                    const text = span.textContent;
+                    const lowerText = text.toLowerCase();
+                    const idx = lowerText.indexOf(lowerQuery);
+                    if (idx === -1) return;
+
+                    // Split the text node and wrap match
+                    const before = text.substring(0, idx);
+                    const match = text.substring(idx, idx + searchQuery.length);
+                    const after = text.substring(idx + searchQuery.length);
+
+                    const fragment = document.createDocumentFragment();
+                    if (before) fragment.appendChild(document.createTextNode(before));
+                    const mark = document.createElement('mark');
+                    mark.className = 'search-highlight';
+                    mark.textContent = match;
+                    mark.style.cssText = 'background-color: rgba(255, 213, 0, 0.4); color: inherit; border-radius: 2px; padding: 0;';
+                    fragment.appendChild(mark);
+                    if (after) fragment.appendChild(document.createTextNode(after));
+
+                    span.textContent = '';
+                    span.appendChild(fragment);
+                });
+            });
+        }, 200);
+
+        return () => clearTimeout(timer);
+    }, [searchQuery, currentPage, currentMatchIndex]);
 
     // Get highlights for current pages
     const currentHighlights = useMemo(() => {
@@ -191,12 +471,23 @@ export default function ReaderMain() {
 
     const getHighlightsForPage = (pageNum) => {
         return currentHighlights.map(h => {
-            // Backward compatibility: if no rects or page in selection, it won't show
             if (h.selection?.page === pageNum && h.selection?.rects) {
-                return { id: h.id, rects: h.selection.rects, text: h.selection.text };
+                return {
+                    id: h.id,
+                    rects: h.selection.rects,
+                    text: h.selection.text,
+                    color: h.selection?.color || h.color,
+                    hasNote: !!(h.selection?.note || h.note),
+                };
             }
             return null;
         }).filter(Boolean);
+    };
+
+    const getTextBoxesForPage = (pageNum) => {
+        return currentHighlights.filter(h =>
+            h.type === 'textbox' && h.page === pageNum
+        );
     };
 
     // Keyboard Arrow Navigation & Fullscreen Shortcuts
@@ -213,6 +504,8 @@ export default function ReaderMain() {
             } else if (e.key === 'ArrowRight') {
                 if (state.isFullscreen && !canGoNext) return;
                 goToNextPage();
+            } else if ((e.key === 'f' || e.key === 'F') && !e.metaKey && !e.ctrlKey && !e.altKey) {
+                actions.toggleFullscreen();
             } else if (e.key === 'Escape') {
                 if (state.isFullscreen) {
                     actions.toggleFullscreen(false);
@@ -223,6 +516,39 @@ export default function ReaderMain() {
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
     }, [goToPreviousPage, goToNextPage, state.isFullscreen, actions, canGoPrevious, canGoNext]);
+
+    // Auto-hide controls in fullscreen on mouse idle
+    useEffect(() => {
+        if (!state.isFullscreen) {
+            setShowFullscreenControls(true);
+            return;
+        }
+
+        const handleMouseMove = () => {
+            setShowFullscreenControls(true);
+            if (mouseIdleTimerRef.current) clearTimeout(mouseIdleTimerRef.current);
+            if (!isHoveringControls) {
+                mouseIdleTimerRef.current = setTimeout(() => {
+                    setShowFullscreenControls(false);
+                }, 10000);
+            }
+        };
+
+        // Show initially, then start the timer
+        setShowFullscreenControls(true);
+        if (mouseIdleTimerRef.current) clearTimeout(mouseIdleTimerRef.current);
+        if (!isHoveringControls) {
+            mouseIdleTimerRef.current = setTimeout(() => {
+                setShowFullscreenControls(false);
+            }, 2500);
+        }
+
+        window.addEventListener('mousemove', handleMouseMove);
+        return () => {
+            window.removeEventListener('mousemove', handleMouseMove);
+            if (mouseIdleTimerRef.current) clearTimeout(mouseIdleTimerRef.current);
+        };
+    }, [state.isFullscreen, isHoveringControls]);
 
     if (!activeDoc) {
         return (
@@ -240,6 +566,15 @@ export default function ReaderMain() {
         );
     }
 
+    // Route to appropriate viewer based on document type
+    if (activeDoc.type === 'pptx') {
+        return <SlideshowViewer />;
+    }
+    if (['web', 'html', 'markdown', 'text'].includes(activeDoc.type)) {
+        return <ArticleViewer />;
+    }
+
+    // Default: PDF viewer (below)
     return (
         <main className="reader-main" onMouseUp={handleMouseUp} onMouseDown={handleMouseDown}>
             {!state.isFullscreen && (
@@ -273,9 +608,27 @@ export default function ReaderMain() {
                         <span style={{ fontSize: '0.875rem', color: 'var(--color-text-secondary)', minWidth: '3rem', textAlign: 'center' }}>
                             {Math.round(scale * 100)}%
                         </span>
-                        <button onClick={() => setScale(s => Math.min(3, s + 0.2))} className="btn btn-ghost btn-icon" title="Zoom in">
+                        <button onClick={() => setScale(s => Math.min(10, s + 0.2))} className="btn btn-ghost btn-icon" title="Zoom in">
                             <ZoomIn size={18} />
                         </button>
+
+                        {/* Margin crop slider */}
+                        <div style={{ width: '1px', height: '24px', background: 'var(--color-border)', margin: '0 0.25rem' }} />
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.375rem' }}>
+                            <span style={{ fontSize: '0.6875rem', color: 'var(--color-text-muted)', whiteSpace: 'nowrap' }}>
+                                Crop
+                            </span>
+                            <input
+                                type="range"
+                                min="0"
+                                max="15"
+                                step="1"
+                                value={pageOverlap}
+                                onChange={(e) => setPageOverlap(Number(e.target.value))}
+                                className="margin-slider"
+                                title={`Crop margins: ${pageOverlap}%`}
+                            />
+                        </div>
 
                         <div style={{ width: '1px', height: '24px', background: 'var(--color-border)', margin: '0 0.25rem' }} />
 
@@ -288,15 +641,45 @@ export default function ReaderMain() {
                             <Columns2 size={18} />
                         </button>
 
+                        {viewMode === 'dual' && (
+                            <button
+                                onClick={() => setSpreadMode(s => s === 'paired' ? 'book' : 'paired')}
+                                className={`btn btn-ghost btn-icon ${spreadMode === 'book' ? 'active' : ''}`}
+                                title={spreadMode === 'paired' ? 'Switch to book spread (odd pages right)' : 'Switch to paired spread'}
+                                style={spreadMode === 'book' ? { background: 'rgba(99, 102, 241, 0.15)', color: 'var(--color-accent-light)' } : {}}
+                            >
+                                <BookOpen size={18} />
+                            </button>
+                        )}
+
                         <div style={{ width: '1px', height: '24px', background: 'var(--color-border)', margin: '0 0.25rem' }} />
+
+                        <button
+                            onClick={() => setIsAddingNote(!isAddingNote)}
+                            className={`btn btn-ghost btn-icon ${isAddingNote ? 'active' : ''}`}
+                            title="Add Note Box"
+                            style={isAddingNote ? { background: 'rgba(99, 102, 241, 0.15)', color: 'var(--color-accent-light)' } : {}}
+                        >
+                            <MessageSquarePlus size={18} />
+                        </button>
+
+                        <div style={{ width: '1px', height: '24px', background: 'var(--color-border)', margin: '0 0.25rem' }} />
+
+                        <button
+                            onClick={() => setShowSearch(!showSearch)}
+                            className={`btn btn-ghost btn-icon ${showSearch ? 'active' : ''}`}
+                            title="Search in Document (Cmd/Ctrl+F)"
+                            style={showSearch ? { background: 'rgba(99, 102, 241, 0.15)', color: 'var(--color-accent-light)' } : {}}
+                        >
+                            <Search size={18} />
+                        </button>
 
                         <button
                             onClick={() => actions.toggleFullscreen(true)}
                             className="btn btn-ghost btn-icon"
-                            title="Enter Fullscreen"
+                            title="Enter Fullscreen (F)"
                         >
-                            <SinglePage size={18} style={{ transform: 'rotate(90deg)' }} /> {/* Using file icon as placeholder for expand if Maximize not imported, but wait, I should import Maximize. Left as SinglePage for now to avoid import error if I don't import it, but I should use the right icon. */}
-                            {/* Wait, I need to check imports. */}
+                            <Maximize size={18} />
                         </button>
                     </div>
                 </div>
@@ -306,6 +689,9 @@ export default function ReaderMain() {
                 <Document
                     file={activeDoc.blob}
                     onLoadSuccess={onDocumentLoadSuccess}
+                    onItemClick={({ pageNumber }) => {
+                        if (pageNumber) setCurrentPage(pageNumber);
+                    }}
                     loading={
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '16rem' }}>
                             <div className="loading-spinner" />
@@ -317,35 +703,123 @@ export default function ReaderMain() {
                         </div>
                     }
                 >
-                    <div className={viewMode === 'dual' ? 'reader-pages-container' : ''}>
-                        <Page
-                            pageNumber={currentPage}
-                            scale={viewMode === 'dual' ? scale * 0.8 : scale}
-                            className="pdf-page-container"
-                            renderTextLayer={true}
-                            renderAnnotationLayer={true}
+                    <div style={{
+                        display: 'flex',
+                        justifyContent: 'center',
+                        width: '100%',
+                    }}>
+                        <div className={viewMode === 'dual' ? 'reader-pages-container' : ''}
+                            style={viewMode === 'dual' && pageOverlap > 0 ? { gap: 0 } : {}}
                         >
-                            <HighlightOverlay
-                                highlights={getHighlightsForPage(currentPage)}
-                                activeId={state.activeMarginalia}
-                                onHighlightClick={actions.setActiveMarginalia}
-                            />
-                        </Page>
-                        {showSecondPage && (
-                            <Page
-                                pageNumber={currentPage + 1}
-                                scale={scale * 0.8}
-                                className="pdf-page-container"
-                                renderTextLayer={true}
-                                renderAnnotationLayer={true}
-                            >
-                                <HighlightOverlay
-                                    highlights={getHighlightsForPage(currentPage + 1)}
-                                    activeId={state.activeMarginalia}
-                                    onHighlightClick={actions.setActiveMarginalia}
-                                />
-                            </Page>
-                        )}
+                            {/* Left page (or single page) */}
+                            {leftPage ? (
+                                <div onClick={(e) => handlePageClick(e, leftPage)} style={{
+                                    cursor: isAddingNote ? 'crosshair' : 'auto',
+                                    position: 'relative',
+                                    overflow: 'hidden',
+                                    ...(pageOverlap > 0 && viewMode === 'dual' ? {
+                                        clipPath: `inset(0 ${pageOverlap}% 0 0)`,
+                                        transform: `translateX(${pageOverlap}%)`,
+                                    } : pageOverlap > 0 ? {
+                                        clipPath: `inset(${pageOverlap}% ${pageOverlap * 0.5}% ${pageOverlap}% ${pageOverlap * 0.5}%)`,
+                                    } : {}),
+                                }}>
+                                    <Page
+                                        pageNumber={leftPage}
+                                        scale={viewMode === 'dual' ? scale * 0.8 : scale}
+                                        className="pdf-page-container"
+                                        renderTextLayer={true}
+                                        renderAnnotationLayer={true}
+                                    >
+                                        <HighlightOverlay
+                                            highlights={getHighlightsForPage(leftPage)}
+                                            activeId={state.activeMarginalia}
+                                            onHighlightClick={(id) => {
+                                                actions.setActiveMarginalia(id);
+                                                actions.setActiveTab('marginalia');
+                                            }}
+                                        />
+                                        {selection?.page === leftPage && selection.rects && (
+                                            <div className="highlight-layer" style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', pointerEvents: 'none', zIndex: 5 }}>
+                                                {selection.rects.map((rect, i) => (
+                                                    <div key={`sel-${i}`} style={{
+                                                        position: 'absolute',
+                                                        top: `${rect.top}%`,
+                                                        left: `${rect.left}%`,
+                                                        width: `${rect.width}%`,
+                                                        height: `${rect.height}%`,
+                                                        backgroundColor: 'rgba(100, 149, 237, 0.35)',
+                                                        borderRadius: '2px',
+                                                        mixBlendMode: 'multiply',
+                                                    }} />
+                                                ))}
+                                            </div>
+                                        )}
+                                        <TextBoxOverlay
+                                            textboxes={getTextBoxesForPage(leftPage)}
+                                            onMoveTextBox={(id, x, y) => actions.updateMarginalia(state.activeDocId, id, { position: { x, y } })}
+                                            onUpdateTextBox={(id, note) => actions.updateMarginalia(state.activeDocId, id, { note })}
+                                            onDeleteTextBox={(id) => actions.deleteMarginalia(state.activeDocId, id)}
+                                        />
+                                    </Page>
+                                </div>
+                            ) : viewMode === 'dual' ? (
+                                /* Blank placeholder for book-mode cover spread (left side empty) */
+                                <div style={{ width: '50%', minHeight: '200px' }} />
+                            ) : null}
+
+                            {/* Right page (dual mode only) */}
+                            {showSecondPage && (
+                                <div onClick={(e) => handlePageClick(e, rightPage)} style={{
+                                    cursor: isAddingNote ? 'crosshair' : 'auto',
+                                    position: 'relative',
+                                    overflow: 'hidden',
+                                    ...(pageOverlap > 0 ? {
+                                        clipPath: `inset(0 0 0 ${pageOverlap}%)`,
+                                        transform: `translateX(-${pageOverlap}%)`,
+                                    } : {}),
+                                }}>
+                                    <Page
+                                        pageNumber={rightPage}
+                                        scale={scale * 0.8}
+                                        className="pdf-page-container"
+                                        renderTextLayer={true}
+                                        renderAnnotationLayer={true}
+                                    >
+                                        <HighlightOverlay
+                                            highlights={getHighlightsForPage(rightPage)}
+                                            activeId={state.activeMarginalia}
+                                            onHighlightClick={(id) => {
+                                                actions.setActiveMarginalia(id);
+                                                actions.setActiveTab('marginalia');
+                                            }}
+                                        />
+                                        {selection?.page === rightPage && selection.rects && (
+                                            <div className="highlight-layer" style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', pointerEvents: 'none', zIndex: 5 }}>
+                                                {selection.rects.map((rect, i) => (
+                                                    <div key={`sel-${i}`} style={{
+                                                        position: 'absolute',
+                                                        top: `${rect.top}%`,
+                                                        left: `${rect.left}%`,
+                                                        width: `${rect.width}%`,
+                                                        height: `${rect.height}%`,
+                                                        backgroundColor: 'rgba(100, 149, 237, 0.35)',
+                                                        borderRadius: '2px',
+                                                        mixBlendMode: 'multiply',
+                                                    }} />
+                                                ))}
+                                            </div>
+                                        )}
+                                        <TextBoxOverlay
+                                            textboxes={getTextBoxesForPage(rightPage)}
+                                            onMoveTextBox={(id, x, y) => actions.updateMarginalia(state.activeDocId, id, { position: { x, y } })}
+                                            onUpdateTextBox={(id, note) => actions.updateMarginalia(state.activeDocId, id, { note })}
+                                            onDeleteTextBox={(id) => actions.deleteMarginalia(state.activeDocId, id)}
+                                        />
+                                    </Page>
+                                </div>
+                            )}
+                        </div>
                     </div>
                 </Document>
             </div>
@@ -360,6 +834,155 @@ export default function ReaderMain() {
                     }}
                 />
             )}
+
+            {/* Search Bar Overlay */}
+            {showSearch && (
+                <SearchBar
+                    query={searchQuery}
+                    onQueryChange={setSearchQuery}
+                    onSearch={() => { }}
+                    onClose={() => {
+                        setShowSearch(false);
+                        setSearchQuery('');
+                        setSearchResults([]);
+                        setCurrentMatchIndex(-1);
+                    }}
+                    matchCount={searchResults.length}
+                    currentMatchIndex={currentMatchIndex}
+                    onNextMatch={handleNextMatch}
+                    onPrevMatch={handlePrevMatch}
+                />
+            )}
+
+            {/* Floating controls in fullscreen — auto-hide on mouse idle */}
+            {state.isFullscreen && (
+                <div
+                    onMouseEnter={() => setIsHoveringControls(true)}
+                    onMouseLeave={() => setIsHoveringControls(false)}
+                    style={{
+                        position: 'fixed',
+                        bottom: '1.5rem',
+                        left: '50%',
+                        transform: 'translateX(-50%)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '0.5rem',
+                        padding: '0.5rem 1rem',
+                        background: 'rgba(15, 15, 30, 0.85)',
+                        backdropFilter: 'blur(12px)',
+                        borderRadius: 'var(--radius-lg)',
+                        border: '1px solid rgba(255,255,255,0.1)',
+                        boxShadow: '0 8px 32px rgba(0,0,0,0.4)',
+                        zIndex: 9999,
+                        opacity: showFullscreenControls ? 1 : 0,
+                        pointerEvents: showFullscreenControls ? 'auto' : 'none',
+                        transition: 'opacity 0.35s ease',
+                    }}
+                >
+                    {/* Navigation */}
+                    <button onClick={goToPreviousPage} disabled={!canGoPrevious} className="btn btn-ghost btn-icon" style={{ color: '#fff' }}>
+                        <ChevronLeft size={18} />
+                    </button>
+                    <span style={{ fontSize: '0.8125rem', color: 'rgba(255,255,255,0.7)', minWidth: '6rem', textAlign: 'center' }}>
+                        {getPageLabel()}
+                    </span>
+                    <button onClick={goToNextPage} disabled={!canGoNext} className="btn btn-ghost btn-icon" style={{ color: '#fff' }}>
+                        <ChevronRight size={18} />
+                    </button>
+
+                    <div style={{ width: '1px', height: '24px', background: 'rgba(255,255,255,0.15)', margin: '0 0.25rem' }} />
+
+                    {/* Zoom */}
+                    <button onClick={() => setScale(s => Math.max(0.5, s - 0.2))} className="btn btn-ghost btn-icon" style={{ color: '#fff' }}>
+                        <ZoomOut size={18} />
+                    </button>
+                    <span style={{ fontSize: '0.8125rem', color: 'rgba(255,255,255,0.7)', minWidth: '3rem', textAlign: 'center' }}>
+                        {Math.round(scale * 100)}%
+                    </span>
+                    <button onClick={() => setScale(s => Math.min(10, s + 0.2))} className="btn btn-ghost btn-icon" style={{ color: '#fff' }}>
+                        <ZoomIn size={18} />
+                    </button>
+
+                    <div style={{ width: '1px', height: '24px', background: 'rgba(255,255,255,0.15)', margin: '0 0.25rem' }} />
+
+                    {/* Margin crop slider (fullscreen) */}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.375rem' }}>
+                        <span style={{ fontSize: '0.6875rem', color: 'rgba(255,255,255,0.5)', whiteSpace: 'nowrap' }}>
+                            Crop
+                        </span>
+                        <input
+                            type="range"
+                            min="0"
+                            max="15"
+                            step="1"
+                            value={pageOverlap}
+                            onChange={(e) => setPageOverlap(Number(e.target.value))}
+                            className="margin-slider margin-slider-dark"
+                            title={`Crop margins: ${pageOverlap}%`}
+                        />
+                    </div>
+
+                    <div style={{ width: '1px', height: '24px', background: 'rgba(255,255,255,0.15)', margin: '0 0.25rem' }} />
+
+                    <button
+                        onClick={() => setIsAddingNote(!isAddingNote)}
+                        className={`btn btn-ghost btn-icon ${isAddingNote ? 'active' : ''}`}
+                        title="Add Note Box"
+                        style={isAddingNote ? { background: 'rgba(99, 102, 241, 0.15)', color: 'var(--color-accent-light)' } : { color: '#fff' }}
+                    >
+                        <MessageSquarePlus size={18} />
+                    </button>
+
+                    <button
+                        onClick={() => setShowSearch(!showSearch)}
+                        className={`btn btn-ghost btn-icon ${showSearch ? 'active' : ''}`}
+                        title="Search in Document (Cmd/Ctrl+F)"
+                        style={showSearch ? { background: 'rgba(99, 102, 241, 0.15)', color: 'var(--color-accent-light)' } : { color: '#fff' }}
+                    >
+                        <Search size={18} />
+                    </button>
+
+                    <button
+                        onClick={() => setViewMode(v => v === 'single' ? 'dual' : 'single')}
+                        className={`btn btn-ghost btn-icon ${viewMode === 'dual' ? 'active' : ''}`}
+                        title={viewMode === 'single' ? 'Switch to side-by-side view' : 'Switch to single-page view'}
+                        style={viewMode === 'dual' ? { background: 'rgba(99, 102, 241, 0.15)', color: 'var(--color-accent-light)' } : { color: '#fff' }}
+                    >
+                        <Columns2 size={18} />
+                    </button>
+
+                    {viewMode === 'dual' && (
+                        <button
+                            onClick={() => setSpreadMode(s => s === 'paired' ? 'book' : 'paired')}
+                            className={`btn btn-ghost btn-icon ${spreadMode === 'book' ? 'active' : ''}`}
+                            title={spreadMode === 'paired' ? 'Switch to book spread' : 'Switch to paired spread'}
+                            style={spreadMode === 'book' ? { background: 'rgba(99, 102, 241, 0.15)', color: 'var(--color-accent-light)' } : { color: '#fff' }}
+                        >
+                            <BookOpen size={18} />
+                        </button>
+                    )}
+
+                    <div style={{ width: '1px', height: '24px', background: 'rgba(255,255,255,0.15)', margin: '0 0.25rem' }} />
+
+                    {/* Exit fullscreen */}
+                    <button
+                        onClick={() => actions.toggleFullscreen(false)}
+                        className="btn btn-ghost btn-icon"
+                        style={{ color: '#fff' }}
+                        title="Exit Fullscreen (F or Esc)"
+                    >
+                        <Minimize size={18} />
+                    </button>
+                </div>
+            )}
         </main>
+    );
+}
+
+export default function ReaderMain() {
+    return (
+        <ReaderErrorBoundary>
+            <ReaderMainContent />
+        </ReaderErrorBoundary>
     );
 }

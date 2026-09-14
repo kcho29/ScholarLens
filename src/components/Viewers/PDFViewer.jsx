@@ -93,7 +93,7 @@ export default function PDFViewer({
                     <span style={{ fontSize: '0.875rem', color: 'var(--color-text-secondary)', minWidth: '3rem', textAlign: 'center' }}>
                         {Math.round(scale * 100)}%
                     </span>
-                    <button onClick={() => setScale(s => Math.min(3, s + 0.2))} className="btn btn-ghost btn-icon" title="Zoom in">
+                    <button onClick={() => setScale(s => Math.min(10, s + 0.2))} className="btn btn-ghost btn-icon" title="Zoom in">
                         <ZoomIn size={18} />
                     </button>
 
