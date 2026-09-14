@@ -55,6 +55,16 @@ export const DOCUMENT_TYPES = {
         extractor: 'pptx',
         isTextBased: false,
     },
+    WEB: {
+        id: 'web',
+        name: 'Web Article',
+        icon: 'Globe',
+        mimeTypes: [],
+        extensions: [],
+        viewer: 'article',
+        extractor: 'web',
+        isTextBased: true,
+    },
 };
 
 /**
@@ -79,6 +89,21 @@ export function getDocumentType(file) {
         }
     }
 
+    return null;
+}
+
+/**
+ * Detect document type from filename string (for directory scanning)
+ * @param {string} filename - Filename string
+ * @returns {Object|null} - Document type definition or null if not supported
+ */
+export function getDocumentTypeByName(filename) {
+    const extension = '.' + filename.split('.').pop().toLowerCase();
+    for (const type of Object.values(DOCUMENT_TYPES)) {
+        if (type.extensions.includes(extension)) {
+            return type;
+        }
+    }
     return null;
 }
 

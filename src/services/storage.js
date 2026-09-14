@@ -3,14 +3,17 @@
  * Handles persistence for Documents, Projects, chat history, and settings
  */
 import { get, set, del, keys } from 'idb-keyval';
+import * as sync from './syncService.js';
 
 // Key prefixes for different data types
-const KEYS = {
+export const KEYS = {
     DOCUMENTS: 'documents', // Renamed from 'pdfs'
     PROJECTS: 'projects',
     CHATS: 'chats',
     SETTINGS: 'settings',
     MARGINALIA: 'marginalia',
+    TUTOR_SESSIONS: 'tutorSessions',
+    READING_POSITIONS: 'readingPositions',
 };
 
 // --- Projects ---
@@ -26,6 +29,7 @@ export async function saveProject(project) {
         updatedAt: Date.now(),
     };
     await set(KEYS.PROJECTS, projects);
+    _pushFullState();
 }
 
 /**
@@ -45,10 +49,7 @@ export async function deleteProject(id) {
     const projects = await getProjects();
     delete projects[id];
     await set(KEYS.PROJECTS, projects);
-
-    // Note: We might want to cascade delete documents, or move them to 'Uncategorized'
-    // For now, we'll keep documents but orphan them (projectId will point to nowhere)
-    // Application logic should handle visual cleanup or explicit deletion.
+    _pushFullState();
 }
 
 // --- Documents (formerly PDFs) ---
@@ -67,6 +68,12 @@ export async function saveDocument(id, docData) {
         uploadedAt: docData.uploadedAt || Date.now(),
     };
     await set(KEYS.DOCUMENTS, docs);
+
+    // Push doc metadata + blob to sync server
+    sync.pushDocumentsNow(docs);
+    if (docData.blob) {
+        sync.pushBlob(id, docData.blob);
+    }
 }
 
 /**
@@ -116,6 +123,10 @@ export async function deleteDocument(id) {
 
     // Also delete associated marginalia
     await deleteMarginalia(id);
+
+    // Remove from sync server
+    sync.pushDocumentsNow(docs);
+    sync.deleteBlob(id);
 }
 
 // Alias for backward compatibility if needed, though we should update callers
@@ -136,6 +147,7 @@ export async function saveChat(context, messages) {
     const chats = await getChats();
     chats[context] = messages;
     await set(KEYS.CHATS, chats);
+    _pushFullState();
 }
 
 /**
@@ -168,6 +180,7 @@ export async function saveMarginalia(docId, marginalia) {
     const allMarginalia = await getAllMarginalia();
     allMarginalia[docId] = marginalia;
     await set(KEYS.MARGINALIA, allMarginalia);
+    _pushFullState();
 }
 
 /**
@@ -197,6 +210,52 @@ export async function deleteMarginalia(docId) {
     const allMarginalia = await getAllMarginalia();
     delete allMarginalia[docId];
     await set(KEYS.MARGINALIA, allMarginalia);
+    _pushFullState();
+}
+
+// --- Tutor Sessions ---
+
+/**
+ * Save all tutor sessions
+ * @param {Object} sessions - { [docId]: { isActive, completed, scope, depth, learningGoal, sessionPhase, baselineKnowledge, messages, chunks, currentChunkIndex, evaluationState } }
+ */
+export async function saveTutorSessions(sessions) {
+    await set(KEYS.TUTOR_SESSIONS, sessions);
+    _pushFullState();
+}
+
+/**
+ * Get all tutor sessions (with legacy migration)
+ * @returns {Object} - Map of docId to session data
+ */
+export async function getTutorSessions() {
+    const sessions = await get(KEYS.TUTOR_SESSIONS);
+    if (!sessions) return {};
+
+    // Migrate legacy sessions that lack the new chunking / diagnostic fields
+    let migrated = false;
+    for (const docId of Object.keys(sessions)) {
+        const s = sessions[docId];
+        if (!('chunks' in s) || !('currentChunkIndex' in s) || !('evaluationState' in s) || !('sessionPhase' in s)) {
+            sessions[docId] = {
+                ...s,
+                chunks: s.chunks || [],
+                currentChunkIndex: s.currentChunkIndex ?? 0,
+                evaluationState: s.evaluationState || '',
+                sessionPhase: s.sessionPhase || (s.isActive ? 'EVALUATING' : (s.completed ? 'COMPLETED' : 'EVALUATING')),
+                baselineKnowledge: s.baselineKnowledge || '',
+                learningGoal: s.learningGoal || '',
+            };
+            migrated = true;
+        }
+    }
+
+    // Persist the migrated data so we only pay the cost once
+    if (migrated) {
+        await set(KEYS.TUTOR_SESSIONS, sessions);
+    }
+
+    return sessions;
 }
 
 // --- Settings ---
@@ -208,6 +267,7 @@ export async function deleteMarginalia(docId) {
 export async function saveSettings(settings) {
     const currentSettings = await getSettings();
     await set(KEYS.SETTINGS, { ...currentSettings, ...settings });
+    _pushFullState();
 }
 
 /**
@@ -217,11 +277,32 @@ export async function saveSettings(settings) {
 export async function getSettings() {
     const settings = await get(KEYS.SETTINGS);
     return {
+        llmProvider: 'local',
         llmEndpoint: 'http://127.0.0.1:1234/v1',
         llmModel: 'local-model',
+        geminiApiKey: '',
+        geminiModel: 'gemini-2.5-flash',
         spoilerMode: true,
         ...settings,
     };
+}
+
+/**
+ * Save all reading positions
+ * @param {Object} positions - Map of docId to pageNum
+ */
+export async function saveReadingPositions(positions) {
+    await set(KEYS.READING_POSITIONS, positions);
+    _pushFullState();
+}
+
+/**
+ * Get all reading positions
+ * @returns {Object} - Map of docId to pageNum
+ */
+export async function getReadingPositions() {
+    const positions = await get(KEYS.READING_POSITIONS);
+    return positions || {};
 }
 
 /**
@@ -232,5 +313,112 @@ export async function clearAllData() {
     await del(KEYS.PROJECTS);
     await del(KEYS.CHATS);
     await del(KEYS.MARGINALIA);
+    await del(KEYS.TUTOR_SESSIONS);
+    await del(KEYS.READING_POSITIONS);
     // Don't clear settings
+}
+
+// --- Sync helpers ---
+
+/**
+ * Gather all non-document state and push to sync server (debounced).
+ * Called after every IndexedDB write so the filesystem stays in sync.
+ */
+function _pushFullState() {
+    // Async gather + push — fire-and-forget
+    (async () => {
+        try {
+            const [projects, chats, marginalia, tutorSessions, readingPositions, settings] = await Promise.all([
+                getProjects(),
+                getChats(),
+                getAllMarginalia(),
+                getTutorSessions(),
+                getReadingPositions(),
+                getSettings(),
+            ]);
+            // Strip non-serializable dirHandle from projects
+            const cleanProjects = {};
+            for (const [id, proj] of Object.entries(projects)) {
+                const { dirHandle, ...rest } = proj;
+                cleanProjects[id] = rest;
+            }
+            sync.pushState({ projects: cleanProjects, chats, marginalia, tutorSessions, readingPositions, settings });
+        } catch (e) {
+            console.warn('[sync] _pushFullState failed:', e.message);
+        }
+    })();
+}
+
+/**
+ * Load all data from the sync server. Returns null if unavailable.
+ * Documents are returned with blobs fetched from the blob store.
+ */
+export async function loadFromSync() {
+    const available = await sync.isAvailable();
+    if (!available) return null;
+
+    const [serverState, serverDocs] = await Promise.all([
+        sync.fetchState(),
+        sync.fetchDocuments(),
+    ]);
+
+    // Need at least one to have data
+    if (!serverState && !serverDocs) return null;
+
+    // Fetch blobs for each document
+    const documents = {};
+    if (serverDocs) {
+        const docEntries = Object.entries(serverDocs);
+        const blobs = await Promise.all(
+            docEntries.map(([id]) => sync.fetchBlob(id))
+        );
+        for (let i = 0; i < docEntries.length; i++) {
+            const [id, meta] = docEntries[i];
+            documents[id] = { ...meta, blob: blobs[i] || null, dirHandle: null };
+        }
+    }
+
+    return {
+        documents,
+        projects: serverState?.projects || {},
+        chats: serverState?.chats || {},
+        marginalia: serverState?.marginalia || {},
+        tutorSessions: serverState?.tutorSessions || {},
+        readingPositions: serverState?.readingPositions || {},
+        settings: serverState?.settings || null,
+    };
+}
+
+/**
+ * Backfill IndexedDB from sync data so subsequent loads are fast.
+ */
+export async function backfillIndexedDB(data) {
+    if (data.documents && Object.keys(data.documents).length > 0) {
+        await set(KEYS.DOCUMENTS, data.documents);
+    }
+    if (data.projects && Object.keys(data.projects).length > 0) {
+        await set(KEYS.PROJECTS, data.projects);
+    }
+    if (data.chats && Object.keys(data.chats).length > 0) {
+        await set(KEYS.CHATS, data.chats);
+    }
+    if (data.marginalia && Object.keys(data.marginalia).length > 0) {
+        await set(KEYS.MARGINALIA, data.marginalia);
+    }
+    if (data.tutorSessions && Object.keys(data.tutorSessions).length > 0) {
+        await set(KEYS.TUTOR_SESSIONS, data.tutorSessions);
+    }
+    if (data.readingPositions && Object.keys(data.readingPositions).length > 0) {
+        await set(KEYS.READING_POSITIONS, data.readingPositions);
+    }
+    if (data.settings) {
+        await set(KEYS.SETTINGS, data.settings);
+    }
+}
+
+/**
+ * Check if the sync server is available (re-export for UI).
+ */
+export async function isSyncAvailable() {
+    return sync.isAvailable();
 }

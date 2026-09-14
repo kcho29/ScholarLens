@@ -4,7 +4,7 @@
  */
 import { createContext, useContext, useReducer, useEffect, useCallback, useRef, useMemo } from 'react';
 import * as storage from '../services/storage';
-import { getDocumentType, DOCUMENT_TYPES } from '../services/documentTypes';
+import { getDocumentType, getDocumentTypeByName, DOCUMENT_TYPES } from '../services/documentTypes';
 
 // Initial state
 const initialState = {
@@ -18,22 +18,44 @@ const initialState = {
 
     // Chat states
     projectChat: [],         // Chat events for the current active project
+    documentChats: {},       // { docId: [{ id, role, content }] }
     marginalia: {},          // { docId: [{ id, selection, position, messages }] }
     activeMarginalia: null,
 
+    // Tutor sessions
+    tutorSessions: {},       // { docId: { isActive, completed, scope, depth, learningGoal, sessionPhase, baselineKnowledge, messages: [], chunks: [], currentChunkIndex: 0, evaluationState: '' } }
+
     // UI state
-    activeTab: 'marginalia', // 'marginalia' | 'project'
+    activeTab: 'marginalia', // 'marginalia' | 'project' | 'document' | 'tutor'
     isLoading: true,
 
     // Settings
     settings: {
+        llmProvider: 'local',
         llmEndpoint: 'http://127.0.0.1:1234/v1',
         llmModel: 'local-model',
-        spoilerMode: true,
+        geminiApiKey: '',
+        geminiModel: 'gemini-2.5-flash',
+        theme: 'system', // 'system' | 'light' | 'dark'
+        // SSH tunnel (dev-mode convenience for remote LLM)
+        sshEnabled: false,
+        sshHost: '',
+        sshUser: '',
+        sshPort: 22,
+        sshKeyPath: '~/.ssh/id_ed25519',
+        sshRemotePort: 8000,
+        sshLocalPort: 8000,
     },
 
     // Text content cache (in memory, not persisted)
     textContent: {},
+
+    // Document sections (TOC / detected headings)
+    documentSections: {},    // { docId: [{ title, startPage, endPage, level, heuristic? }] }
+    activeSections: {},      // { docId: [sectionIndex] } - which sections are selected for context
+
+    // Reading positions
+    readingPositions: {},    // { docId: pageNum }
 
     // Current selection
     currentSelection: null,
@@ -56,10 +78,14 @@ const ACTIONS = {
 
     // Content Actions
     SET_TEXT_CONTENT: 'SET_TEXT_CONTENT',
+    SET_DOCUMENT_SECTIONS: 'SET_DOCUMENT_SECTIONS',
+    SET_ACTIVE_SECTIONS: 'SET_ACTIVE_SECTIONS',
 
     // Chat Actions
     ADD_PROJECT_MESSAGE: 'ADD_PROJECT_MESSAGE',
     SET_PROJECT_CHAT: 'SET_PROJECT_CHAT',
+    ADD_DOCUMENT_CHAT_MESSAGE: 'ADD_DOCUMENT_CHAT_MESSAGE',
+    CLEAR_DOCUMENT_CHAT: 'CLEAR_DOCUMENT_CHAT',
 
     // Marginalia Actions
     ADD_MARGINALIA: 'ADD_MARGINALIA',
@@ -69,11 +95,20 @@ const ACTIONS = {
     TOGGLE_FULLSCREEN: 'TOGGLE_FULLSCREEN',
     SET_ACTIVE_MARGINALIA: 'SET_ACTIVE_MARGINALIA',
 
+    // Tutor Actions
+    SET_TUTOR_SESSION: 'SET_TUTOR_SESSION',
+    ADD_TUTOR_MESSAGE: 'ADD_TUTOR_MESSAGE',
+    END_TUTOR_SESSION: 'END_TUTOR_SESSION',
+    UPDATE_TUTOR_PROGRESS: 'UPDATE_TUTOR_PROGRESS',
+    COMPLETE_DIAGNOSTIC: 'COMPLETE_DIAGNOSTIC',
+    LOAD_TUTOR_SESSIONS: 'LOAD_TUTOR_SESSIONS',
+
     // UI Actions
     SET_ACTIVE_TAB: 'SET_ACTIVE_TAB',
     SET_SETTINGS: 'SET_SETTINGS',
     SET_SELECTION: 'SET_SELECTION',
     CLEAR_SELECTION: 'CLEAR_SELECTION',
+    UPDATE_READING_POSITION: 'UPDATE_READING_POSITION',
 };
 
 // Reducer
@@ -166,6 +201,24 @@ function appReducer(state, action) {
                 },
             };
 
+        case ACTIONS.SET_DOCUMENT_SECTIONS:
+            return {
+                ...state,
+                documentSections: {
+                    ...state.documentSections,
+                    [action.payload.docId]: action.payload.sections,
+                },
+            };
+
+        case ACTIONS.SET_ACTIVE_SECTIONS:
+            return {
+                ...state,
+                activeSections: {
+                    ...state.activeSections,
+                    [action.payload.docId]: action.payload.sectionIndices,
+                },
+            };
+
         case ACTIONS.ADD_PROJECT_MESSAGE:
             return {
                 ...state,
@@ -174,6 +227,29 @@ function appReducer(state, action) {
 
         case ACTIONS.SET_PROJECT_CHAT:
             return { ...state, projectChat: action.payload };
+
+        case ACTIONS.ADD_DOCUMENT_CHAT_MESSAGE: {
+            const { docId, message } = action.payload;
+            const existing = state.documentChats[docId] || [];
+            return {
+                ...state,
+                documentChats: {
+                    ...state.documentChats,
+                    [docId]: [...existing, message],
+                },
+            };
+        }
+
+        case ACTIONS.CLEAR_DOCUMENT_CHAT: {
+            const docId = action.payload;
+            return {
+                ...state,
+                documentChats: {
+                    ...state.documentChats,
+                    [docId]: [],
+                },
+            };
+        }
 
         case ACTIONS.ADD_MARGINALIA: {
             const docId = action.payload.docId;
@@ -242,6 +318,95 @@ function appReducer(state, action) {
         case ACTIONS.SET_ACTIVE_MARGINALIA:
             return { ...state, activeMarginalia: action.payload, activeTab: 'marginalia' };
 
+        // --- Tutor Reducers ---
+        case ACTIONS.SET_TUTOR_SESSION: {
+            const { docId, session } = action.payload;
+            return {
+                ...state,
+                tutorSessions: {
+                    ...state.tutorSessions,
+                    [docId]: session,
+                },
+            };
+        }
+
+        case ACTIONS.ADD_TUTOR_MESSAGE: {
+            const { docId, message } = action.payload;
+            const existing = state.tutorSessions[docId];
+            if (!existing) return state;
+            return {
+                ...state,
+                tutorSessions: {
+                    ...state.tutorSessions,
+                    [docId]: {
+                        ...existing,
+                        messages: [...existing.messages, message],
+                    },
+                },
+            };
+        }
+
+        case ACTIONS.END_TUTOR_SESSION: {
+            const { docId, completed } = action.payload;
+            const existing = state.tutorSessions[docId];
+            if (!existing) return state;
+            return {
+                ...state,
+                tutorSessions: {
+                    ...state.tutorSessions,
+                    [docId]: {
+                        ...existing,
+                        isActive: false,
+                        completed: !!completed,
+                    },
+                },
+            };
+        }
+
+        case ACTIONS.UPDATE_TUTOR_PROGRESS: {
+            const { docId, evaluationState, advance } = action.payload;
+            const existing = state.tutorSessions[docId];
+            if (!existing) return state;
+            const newIndex = advance ? existing.currentChunkIndex + 1 : existing.currentChunkIndex;
+            const allMastered = advance && newIndex >= (existing.chunks?.length || 0);
+            return {
+                ...state,
+                tutorSessions: {
+                    ...state.tutorSessions,
+                    [docId]: {
+                        ...existing,
+                        evaluationState,
+                        currentChunkIndex: newIndex,
+                        isActive: !allMastered,
+                        completed: allMastered,
+                        sessionPhase: allMastered ? 'COMPLETED' : existing.sessionPhase,
+                    },
+                },
+            };
+        }
+
+        case ACTIONS.COMPLETE_DIAGNOSTIC: {
+            const { docId, baselineKnowledge } = action.payload;
+            const existing = state.tutorSessions[docId];
+            if (!existing) return state;
+            return {
+                ...state,
+                tutorSessions: {
+                    ...state.tutorSessions,
+                    [docId]: {
+                        ...existing,
+                        sessionPhase: 'EVALUATING',
+                        baselineKnowledge,
+                        evaluationState: '',
+                        currentChunkIndex: 0,
+                    },
+                },
+            };
+        }
+
+        case ACTIONS.LOAD_TUTOR_SESSIONS:
+            return { ...state, tutorSessions: action.payload };
+
         case ACTIONS.SET_ACTIVE_TAB:
             return { ...state, activeTab: action.payload };
 
@@ -249,6 +414,15 @@ function appReducer(state, action) {
             return {
                 ...state,
                 settings: { ...state.settings, ...action.payload },
+            };
+
+        case ACTIONS.UPDATE_READING_POSITION:
+            return {
+                ...state,
+                readingPositions: {
+                    ...state.readingPositions,
+                    [action.payload.docId]: action.payload.pageNum,
+                }
             };
 
         case ACTIONS.SET_SELECTION:
@@ -270,31 +444,59 @@ export function AppProvider({ children }) {
     const [state, dispatch] = useReducer(appReducer, initialState);
     const saveTimeoutRef = useRef(null);
 
-    // Load initial state from IndexedDB
+    // Load initial state — try sync server first, fall back to IndexedDB
     useEffect(() => {
         async function loadState() {
             try {
-                const [documents, projects, chats, marginaliaData, settings] = await Promise.all([
-                    storage.getDocuments(),
-                    storage.getProjects(),
-                    storage.getChats(),
-                    storage.getAllMarginalia(),
-                    storage.getSettings(),
-                ]);
+                // Try loading from the filesystem sync server (cross-browser)
+                const syncData = await storage.loadFromSync();
 
-                dispatch({
-                    type: ACTIONS.LOAD_STATE,
-                    payload: {
-                        documents,
-                        projects,
-                        // Load stored chat for initial project if one exists? 
-                        // For now redundant, will be loaded by effect when activeProjectId changes
-                        projectChat: [],
-                        marginalia: marginaliaData,
-                        settings,
-                        activeDocId: null, // Start with no active doc
-                    },
-                });
+                if (syncData && (Object.keys(syncData.documents).length > 0 || Object.keys(syncData.projects).length > 0)) {
+                    // Server has data — use it and backfill IndexedDB
+                    const settings = syncData.settings || await storage.getSettings();
+
+                    dispatch({
+                        type: ACTIONS.LOAD_STATE,
+                        payload: {
+                            documents: syncData.documents,
+                            projects: syncData.projects,
+                            projectChat: [],
+                            marginalia: syncData.marginalia,
+                            tutorSessions: syncData.tutorSessions,
+                            settings,
+                            readingPositions: syncData.readingPositions,
+                            activeDocId: null,
+                        },
+                    });
+
+                    // Backfill IndexedDB in the background
+                    storage.backfillIndexedDB(syncData);
+                } else {
+                    // No sync data — load from IndexedDB (existing behavior)
+                    const [documents, projects, chats, marginaliaData, settings, tutorSessions, readingPositions] = await Promise.all([
+                        storage.getDocuments(),
+                        storage.getProjects(),
+                        storage.getChats(),
+                        storage.getAllMarginalia(),
+                        storage.getSettings(),
+                        storage.getTutorSessions(),
+                        storage.getReadingPositions(),
+                    ]);
+
+                    dispatch({
+                        type: ACTIONS.LOAD_STATE,
+                        payload: {
+                            documents,
+                            projects,
+                            projectChat: [],
+                            marginalia: marginaliaData,
+                            tutorSessions,
+                            settings,
+                            readingPositions,
+                            activeDocId: null,
+                        },
+                    });
+                }
             } catch (error) {
                 console.error('Failed to load state:', error);
                 dispatch({ type: ACTIONS.SET_LOADING, payload: false });
@@ -342,6 +544,9 @@ export function AppProvider({ children }) {
                     case 'settings':
                         await storage.saveSettings(data);
                         break;
+                    case 'readingPositions':
+                        await storage.saveReadingPositions(data);
+                        break;
                 }
             } catch (error) {
                 console.error('Failed to save state:', error);
@@ -358,17 +563,174 @@ export function AppProvider({ children }) {
     const actions = useMemo(() => {
         const actionCreators = {
             // --- Project Actions ---
-            addProject: async (name) => {
+            addProject: async (name, meta = {}) => {
                 const id = `proj-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
                 const project = {
                     id,
                     name,
                     createdAt: Date.now(),
+                    dirHandle: meta.dirHandle || null,
+                    dirPath: meta.dirPath || null,
                 };
 
                 await storage.saveProject(project);
                 dispatch({ type: ACTIONS.ADD_PROJECT, payload: project });
                 return id;
+            },
+
+            /**
+             * Open an OS directory, create a project from it, and import all supported files
+             */
+            openDirectory: async () => {
+                if (!window.showDirectoryPicker) {
+                    alert('Your browser does not support the File System Access API. Please use Chrome, Edge, or another Chromium-based browser.');
+                    return null;
+                }
+
+                try {
+                    const dirHandle = await window.showDirectoryPicker({ mode: 'read' });
+                    const folderName = dirHandle.name;
+
+                    // Create the project
+                    const projId = `proj-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+                    const project = {
+                        id: projId,
+                        name: folderName,
+                        createdAt: Date.now(),
+                        dirHandle,
+                        isDirectory: true,
+                    };
+
+                    await storage.saveProject(project);
+                    dispatch({ type: ACTIONS.ADD_PROJECT, payload: project });
+
+                    // Scan directory for supported files
+                    let addedCount = 0;
+                    for await (const [name, handle] of dirHandle.entries()) {
+                        if (handle.kind !== 'file') continue;
+                        const typeDef = getDocumentTypeByName(name);
+                        if (!typeDef) continue;
+
+                        try {
+                            const file = await handle.getFile();
+                            const arrayBuffer = await file.arrayBuffer();
+                            const blob = new Blob([arrayBuffer], { type: file.type || 'application/octet-stream' });
+
+                            const docId = `doc-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+                            const docData = {
+                                id: docId,
+                                name: file.name,
+                                blob,
+                                type: typeDef.id,
+                                projectId: projId,
+                                uploadedAt: file.lastModified || Date.now(),
+                            };
+
+                            await storage.saveDocument(docId, docData);
+                            dispatch({ type: ACTIONS.ADD_DOCUMENT, payload: docData });
+                            addedCount++;
+                        } catch (err) {
+                            console.warn(`Failed to read file ${name}:`, err);
+                        }
+                    }
+
+                    // Set active to the project (not last document)
+                    dispatch({ type: ACTIONS.SET_ACTIVE_PROJECT, payload: projId });
+                    // Clear activeDocId so we don't auto-navigate to the last added doc
+                    dispatch({ type: ACTIONS.SET_ACTIVE_DOCUMENT, payload: null });
+
+                    console.log(`Opened directory "${folderName}" with ${addedCount} files.`);
+                    return projId;
+                } catch (err) {
+                    if (err.name === 'AbortError') {
+                        // User cancelled the picker
+                        return null;
+                    }
+                    console.error('Failed to open directory:', err);
+                    return null;
+                }
+            },
+
+            /**
+             * Re-scan a directory handle to sync files (add new ones, flag removed)
+             */
+            refreshDirectory: async (projectId) => {
+                const project = state.projects[projectId];
+                if (!project || !project.dirHandle) {
+                    console.warn('No directory handle for project', projectId);
+                    return;
+                }
+
+                const dirHandle = project.dirHandle;
+
+                // Verify we still have permission
+                try {
+                    const perm = await dirHandle.queryPermission({ mode: 'read' });
+                    if (perm !== 'granted') {
+                        const requested = await dirHandle.requestPermission({ mode: 'read' });
+                        if (requested !== 'granted') {
+                            alert('Permission to read this folder was denied.');
+                            return;
+                        }
+                    }
+                } catch (err) {
+                    console.error('Permission check failed:', err);
+                    return;
+                }
+
+                // Get current doc names for this project
+                const existingDocs = Object.values(state.documents)
+                    .filter(d => d.projectId === projectId);
+                const existingNames = new Set(existingDocs.map(d => d.name));
+
+                // Scan directory for files on disk
+                const diskFileNames = new Set();
+                let addedCount = 0;
+
+                for await (const [name, handle] of dirHandle.entries()) {
+                    if (handle.kind !== 'file') continue;
+                    const typeDef = getDocumentTypeByName(name);
+                    if (!typeDef) continue;
+
+                    diskFileNames.add(name);
+
+                    if (!existingNames.has(name)) {
+                        // New file – add it
+                        try {
+                            const file = await handle.getFile();
+                            const arrayBuffer = await file.arrayBuffer();
+                            const blob = new Blob([arrayBuffer], { type: file.type || 'application/octet-stream' });
+
+                            const docId = `doc-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+                            const docData = {
+                                id: docId,
+                                name: file.name,
+                                blob,
+                                type: typeDef.id,
+                                projectId,
+                                uploadedAt: file.lastModified || Date.now(),
+                            };
+
+                            await storage.saveDocument(docId, docData);
+                            dispatch({ type: ACTIONS.ADD_DOCUMENT, payload: docData });
+                            addedCount++;
+                        } catch (err) {
+                            console.warn(`Failed to read file ${name}:`, err);
+                        }
+                    }
+                }
+
+                // Remove docs that are no longer on disk
+                let removedCount = 0;
+                for (const doc of existingDocs) {
+                    if (!diskFileNames.has(doc.name)) {
+                        await storage.deleteDocument(doc.id);
+                        dispatch({ type: ACTIONS.REMOVE_DOCUMENT, payload: doc.id });
+                        removedCount++;
+                    }
+                }
+
+                console.log(`Refreshed directory: ${addedCount} added, ${removedCount} removed.`);
             },
 
             removeProject: async (id) => {
@@ -443,6 +805,14 @@ export function AppProvider({ children }) {
                 }
             },
 
+            addDocumentChatMessage: (docId, message) => {
+                dispatch({ type: ACTIONS.ADD_DOCUMENT_CHAT_MESSAGE, payload: { docId, message } });
+            },
+
+            clearDocumentChat: (docId) => {
+                dispatch({ type: ACTIONS.CLEAR_DOCUMENT_CHAT, payload: docId });
+            },
+
             addMarginalia: (docId, marginaliaData) => {
                 let marginalia;
                 if (marginaliaData.selection || marginaliaData.text) {
@@ -494,6 +864,12 @@ export function AppProvider({ children }) {
                 dispatch({ type: ACTIONS.TOGGLE_FULLSCREEN, payload: forceState });
             },
 
+            updateReadingPosition: (docId, pageNum) => {
+                const updatedPositions = { ...state.readingPositions, [docId]: pageNum };
+                dispatch({ type: ACTIONS.UPDATE_READING_POSITION, payload: { docId, pageNum } });
+                saveState('readingPositions', updatedPositions, null);
+            },
+
             setActiveMarginalia: (id) => {
                 dispatch({ type: ACTIONS.SET_ACTIVE_MARGINALIA, payload: id });
             },
@@ -513,6 +889,67 @@ export function AppProvider({ children }) {
 
             clearSelection: () => {
                 dispatch({ type: ACTIONS.CLEAR_SELECTION });
+            },
+
+            // --- Tutor Actions ---
+            startTutorSession: (docId, scope, depth, chunks = [], learningGoal = '') => {
+                const session = {
+                    isActive: true,
+                    completed: false,
+                    scope,
+                    depth,
+                    learningGoal,
+                    sessionPhase: 'DIAGNOSTIC',
+                    baselineKnowledge: '',
+                    messages: [],
+                    chunks,
+                    currentChunkIndex: 0,
+                    evaluationState: '',
+                    startedAt: Date.now(),
+                };
+                dispatch({ type: ACTIONS.SET_TUTOR_SESSION, payload: { docId, session } });
+            },
+
+            addTutorMessage: (docId, message) => {
+                dispatch({ type: ACTIONS.ADD_TUTOR_MESSAGE, payload: { docId, message } });
+            },
+
+            endTutorSession: (docId, completed = false) => {
+                dispatch({ type: ACTIONS.END_TUTOR_SESSION, payload: { docId, completed } });
+            },
+
+            updateTutorSessionProgress: (docId, evaluationState, advance = false) => {
+                dispatch({ type: ACTIONS.UPDATE_TUTOR_PROGRESS, payload: { docId, evaluationState, advance } });
+            },
+
+            completeDiagnosticPhase: (docId, baselineKnowledge) => {
+                dispatch({ type: ACTIONS.COMPLETE_DIAGNOSTIC, payload: { docId, baselineKnowledge } });
+            },
+
+            setDocumentSections: (docId, sections) => dispatch({ type: ACTIONS.SET_DOCUMENT_SECTIONS, payload: { docId, sections } }),
+            setActiveSections: (docId, sectionIndices) => dispatch({ type: ACTIONS.SET_ACTIVE_SECTIONS, payload: { docId, sectionIndices } }),
+
+            addWebDocument: async (articleData, projectId = null) => {
+                const id = `doc-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+                const blob = new Blob([articleData.content], { type: 'text/html' });
+                const docData = {
+                    id,
+                    name: articleData.title || new URL(articleData.url).hostname,
+                    blob,
+                    type: 'web',
+                    projectId: projectId || state.activeProjectId,
+                    uploadedAt: Date.now(),
+                    meta: {
+                        url: articleData.url,
+                        byline: articleData.byline,
+                        siteName: articleData.siteName,
+                        excerpt: articleData.excerpt,
+                        textContent: articleData.textContent,
+                    },
+                };
+                await storage.saveDocument(id, docData);
+                dispatch({ type: ACTIONS.ADD_DOCUMENT, payload: docData });
+                return id;
             },
         };
 
@@ -538,6 +975,40 @@ export function AppProvider({ children }) {
             saveState('projectChat', state.projectChat, state.activeProjectId);
         }
     }, [state.projectChat, state.activeProjectId, state.isLoading, saveState]);
+
+    // Save tutor sessions when they change
+    useEffect(() => {
+        if (!state.isLoading && Object.keys(state.tutorSessions).length > 0) {
+            storage.saveTutorSessions(state.tutorSessions);
+        }
+    }, [state.tutorSessions, state.isLoading]);
+
+    // Apply Theme to DOM
+    useEffect(() => {
+        if (state.isLoading) return;
+
+        const theme = state.settings?.theme || 'system';
+        const root = document.documentElement;
+
+        const applyTheme = (isDark) => {
+            if (isDark) {
+                root.removeAttribute('data-theme'); // Default is dark
+            } else {
+                root.setAttribute('data-theme', 'light');
+            }
+        };
+
+        if (theme === 'system') {
+            const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+            applyTheme(mediaQuery.matches);
+
+            const listener = (e) => applyTheme(e.matches);
+            mediaQuery.addEventListener('change', listener);
+            return () => mediaQuery.removeEventListener('change', listener);
+        } else {
+            applyTheme(theme === 'dark');
+        }
+    }, [state.settings?.theme, state.isLoading]);
 
     // Derived state for easier consumption
     // Get documents filtered by active project
