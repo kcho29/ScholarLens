@@ -224,6 +224,7 @@ public struct WebLibrary: Sendable {
                 role: role,
                 content: content,
                 isHidden: message["hidden"].bool ?? false,
+                raw: message["raw"].string,
                 createdAt: message["createdAt"].date ?? date(fromID: message["id"].id ?? "") ?? .now
             )
         }
