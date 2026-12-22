@@ -42,6 +42,7 @@ public final class AppModel {
     @ObservationIgnored private(set) lazy var settingsEditor = SettingsEditor(app: self)
     @ObservationIgnored private(set) lazy var quickOpen = QuickOpenModel(app: self)
     @ObservationIgnored private(set) lazy var modelManager = ModelManager(app: self)
+    @ObservationIgnored private(set) lazy var marginalia = MarginaliaThreads(app: self)
 
     public init(services: AppServices) { self.services = services }
 
@@ -280,6 +281,7 @@ public final class AppModel {
 
     /// Waits for queued writes. Call before quitting.
     public func flush() async {
+        marginalia.endNoteEdit(saving: true)
         await settingsEditor.finishSaving()
         await lastWrite?.value
     }

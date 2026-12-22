@@ -1,0 +1,119 @@
+import ScholarCore
+import SwiftUI
+
+extension AppModel {
+    /// Adds to a saved chat as it is at this moment. Ignored once its document or project is gone.
+    func append(_ message: ChatMessage, to key: ChatKey) {
+        switch key {
+        case .document(let id): guard documents.contains(where: { $0.id == id }) else { return }
+        case .project(let id): guard key == .wholeLibrary || projects.contains(where: { $0.id == id }) else { return }
+        }
+        setChat((chats[key] ?? []) + [message], for: key)
+    }
+
+    /// Takes back the last answer, to ask for another. False when it is not the last message.
+    func removeLastAnswer(_ message: ChatMessage, from key: ChatKey) -> Bool {
+        guard var messages = chats[key], messages.last?.id == message.id, message.role == .assistant else { return false }
+        messages.removeLast()
+        guard messages.last?.role == .user else { return false }
+        setChat(messages, for: key)
+        return true
+    }
+}
+
+extension ChatKey {
+    /// The project chat over every document. No project has an empty id.
+    static let wholeLibrary = ChatKey.project("")
+}
+
+enum PreparedAnswer {
+    /// Prepares a request, which may take a while, and passes on its answer. Many models cannot see pictures, so
+    /// a refused one is left out rather than reported.
+    static func events(from chat: any ChatService, settings: AppSettings, _ prepare: @escaping @MainActor () async throws -> ChatRequest) -> AsyncThrowingStream<ChatEvent, Error> {
+        AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    var request = try await prepare()
+                    try Task.checkCancellation()
+                    do {
+                        for try await event in chat.events(request, settings: settings) { continuation.yield(event) }
+                    } catch ChatError.imagesUnsupported where request.image != nil {
+                        request.image = nil
+                        for try await event in chat.events(request, settings: settings) { continuation.yield(event) }
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error is CancellationError ? nil : error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+}
+
+/// The strip above a chat: what it is about, and the button that clears it.
+struct ChatHeader<Title: View>: View {
+    let canClear: Bool
+    let onClear: () -> Void
+    @ViewBuilder let title: Title
+    @State private var isConfirming = false
+
+    var body: some View {
+        HStack(spacing: Space.s) {
+            title
+                .font(.meta)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Spacer(minLength: 0)
+            Button { isConfirming = true } label: {
+                Label("Clear chat", systemImage: "trash").labelStyle(.iconOnly).frame(width: 20, height: 20).contentShape(.rect)
+            }
+            .buttonStyle(.borderless)
+            .keyboardShortcut("k", modifiers: [.command, .shift])
+            .help("Clear chat (⇧⌘K)")
+            .disabled(!canClear)
+            .opacity(canClear ? 1 : 0)
+            .accessibilityHidden(!canClear)
+        }
+        .padding(.horizontal, Space.m)
+        .frame(minHeight: 32)
+        .confirmationDialog("Clear this chat?", isPresented: $isConfirming) {
+            Button("Clear chat", role: .destructive, action: onClear)
+        } message: {
+            Text("Its questions and answers are deleted. You can’t undo this.")
+        }
+    }
+}
+
+/// What an empty chat says.
+struct ChatInvitation: View {
+    let title: String
+    let detail: String
+
+    var body: some View {
+        VStack(spacing: Space.xs) {
+            Text(title)
+            Text(detail).font(.meta).foregroundStyle(.secondary)
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: 320)
+        .padding(Space.l)
+    }
+}
+
+/// A line above the composer about what the next answer can or cannot use.
+struct ChatNotice: View {
+    let text: String
+    var symbol = "info.circle"
+
+    var body: some View {
+        Label(text, systemImage: symbol)
+            .font(.meta)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, Space.m)
+            .padding(.top, Space.s)
+    }
+}

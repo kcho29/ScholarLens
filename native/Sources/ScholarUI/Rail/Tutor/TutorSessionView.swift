@@ -1,0 +1,162 @@
+import ScholarCore
+import SwiftUI
+
+/// A session under way or completed.
+struct TutorSessionView: View {
+    let reader: ReaderSession
+    let tutor: TutorSession
+    let driver: TutorDriver
+
+    @State private var showsMastered = false
+
+    private var conversation: Conversation { driver.conversation }
+    private var reply: StreamingReply { conversation.reply }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            TutorHeader(tutor: tutor, onEnd: driver.end)
+            Divider()
+            if showsMastered {
+                Label("Section mastered. Moving to the next.", systemImage: "checkmark.circle.fill")
+                    .font(.meta)
+                    .symbolRenderingMode(.multicolor)
+                    .padding(.horizontal, Space.m)
+                    .padding(.vertical, Space.s)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .transition(.opacity)
+                Divider()
+            }
+            TranscriptView(messages: tutor.messages, reply: reply, pageCount: reader.pageCount, onPage: reader.go(to:)) {
+                Text("No messages yet").foregroundStyle(.secondary)
+            }
+            if tutor.isCompleted {
+                Divider()
+                TutorResult(tutor: tutor) {
+                    reader.tutorSetup.reset()
+                    driver.end()
+                }
+            } else {
+                if needsContinuing { continueBar }
+                composer
+            }
+        }
+        .task(id: tutor.currentChunk) { await announceSection() }
+    }
+
+    /// The tutor owes a message and nothing is fetching it. After a failure the transcript offers the retry.
+    private var needsContinuing: Bool {
+        guard tutor.awaitsTutor, !reply.isActive else { return false }
+        if case .failed = reply.state { return false }
+        return true
+    }
+
+    private var continueBar: some View {
+        HStack(spacing: Space.s) {
+            Text(tutor.hasQuestion ? "Your answer has no reply yet." : "The next question is not here yet.")
+                .font(.meta)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button("Continue") { driver.ask(documentText: reader.text) }
+                .keyboardShortcut(.return, modifiers: .command)
+                .help("Ask the tutor to go on (⌘Return)")
+        }
+        .padding(.horizontal, Space.m)
+    }
+
+    private var composer: some View {
+        @Bindable var conversation = conversation
+        return RequiresModel {
+            ComposerView(
+                text: $conversation.draft,
+                placeholder: tutor.hasQuestion || reply.isActive ? "Type your answer" : "Waiting for a question",
+                isAnswering: reply.isActive,
+                isEnabled: tutor.hasQuestion || reply.isActive,
+                onSend: { driver.answer($0, documentText: reader.text) },
+                onStop: reply.stop
+            )
+        }
+    }
+
+    @State private var lastChunk: Int?
+
+    private func announceSection() async {
+        defer { lastChunk = tutor.currentChunk }
+        guard let lastChunk, tutor.isUnderWay, tutor.currentChunk > lastChunk else { return showsMastered = false }
+        withAnimation { showsMastered = true }
+        AccessibilityNotification.Announcement("Section mastered").post()
+        try? await Task.sleep(for: .seconds(2.5))
+        // Mastering another section meanwhile starts this again.
+        if !Task.isCancelled { withAnimation { showsMastered = false } }
+    }
+}
+
+private struct TutorHeader: View {
+    let tutor: TutorSession
+    let onEnd: () -> Void
+
+    private var hasProgress: Bool { tutor.phase == .evaluating && tutor.chunks.count > 1 }
+    private var status: String? {
+        if tutor.phase == .diagnostic { return "Establishing baseline…" }
+        return hasProgress ? "Section \(min(tutor.currentChunk + 1, tutor.chunks.count)) of \(tutor.chunks.count)" : nil
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.xs) {
+            HStack(spacing: Space.s) {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: Space.xs) {
+                        Text(tutor.scope.isEmpty ? "Whole document" : tutor.scope).help(tutor.scope)
+                        Text("· \(tutor.depth.rawValue)").foregroundStyle(.secondary).layoutPriority(1)
+                    }
+                    if let status {
+                        Text(status).font(.meta).monospacedDigit().foregroundStyle(.secondary)
+                    }
+                }
+                .lineLimit(1)
+                Spacer(minLength: 0)
+                if tutor.isUnderWay {
+                    Button("End session", action: onEnd)
+                        .controlSize(.small)
+                        .keyboardShortcut(".", modifiers: [.command, .option])
+                        .help("End this session and return to the form (⌥⌘.)")
+                }
+            }
+            if hasProgress {
+                ProgressView(value: Double(min(tutor.currentChunk, tutor.chunks.count)), total: Double(tutor.chunks.count))
+                    .controlSize(.small)
+                    .accessibilityLabel("Sections mastered")
+                    .accessibilityValue("\(tutor.currentChunk) of \(tutor.chunks.count)")
+            }
+        }
+        .padding(.horizontal, Space.m)
+        .padding(.vertical, Space.s)
+    }
+}
+
+private struct TutorResult: View {
+    let tutor: TutorSession
+    let onNew: () -> Void
+
+    private var summary: String {
+        let scope = tutor.scope.isEmpty ? "the document" : tutor.scope.prefix(1).lowercased() + tutor.scope.dropFirst()
+        let sections = tutor.chunks.count > 1 ? "all \(tutor.chunks.count) sections of " : ""
+        return "You’ve demonstrated \(tutor.depth.rawValue.lowercased())-level understanding of \(sections)\(scope)."
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s) {
+            Label("Mastery achieved", systemImage: "checkmark.circle.fill")
+                .font(.paneTitle)
+                .symbolRenderingMode(.multicolor)
+            Text(summary)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("New session", action: onNew)
+                .keyboardShortcut(.return, modifiers: .command)
+                .help("Set up another session (⌘Return)")
+        }
+        .padding(Space.m)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}

@@ -1,0 +1,181 @@
+import ScholarCore
+import SwiftUI
+
+/// The form that begins a session.
+struct TutorSetupView: View {
+    let reader: ReaderSession
+    @Bindable var setup: TutorSetup
+    let onStart: (TutorSession) -> Void
+
+    @State private var problem: String?
+
+    var body: some View {
+        if case .failed(let reason) = reader.loading {
+            ContentUnavailableView("The text could not be read", systemImage: "exclamationmark.triangle", description: Text(reason))
+        } else if let text = reader.text, !text.hasText {
+            ContentUnavailableView(
+                "No text to ask about", systemImage: "text.page.slash",
+                description: Text("The tutor needs readable text. This document may be a scan or empty.")
+            )
+        } else {
+            ScrollView { form.padding(Space.m) }
+        }
+    }
+
+    private var pageCount: Int { reader.text?.pages.count ?? 0 }
+
+    private var form: some View {
+        VStack(alignment: .leading, spacing: Space.l) {
+            VStack(alignment: .leading, spacing: Space.xs) {
+                Text("Socratic tutor").font(.paneTitle)
+                Text("Answer questions on “\(reader.document.name)”, one section at a time.")
+                    .foregroundStyle(.secondary)
+                    .lineLimit(3)
+            }
+            // An article is a single page, so there is nothing to choose.
+            if pageCount != 1 { scope }
+            depth
+            goal
+            VStack(alignment: .leading, spacing: Space.s) {
+                if let problem { InlineError(message: problem) }
+                HStack(spacing: Space.s) {
+                    Button("Start session", action: start)
+                        .buttonStyle(.borderedProminent)
+                        .keyboardShortcut(.return, modifiers: .command)
+                        .help("Start session (⌘Return)")
+                        .disabled(reader.text == nil)
+                    if reader.text == nil {
+                        ProgressView().controlSize(.small)
+                        Text("Waiting for the document’s text…").font(.meta).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: 480, alignment: .leading)
+        .frame(maxWidth: .infinity)
+        .onChange(of: setup.scope) { problem = nil }
+        .onChange(of: setup.sections) { problem = nil }
+    }
+
+    private var scope: some View {
+        VStack(alignment: .leading, spacing: Space.s) {
+            Field("Pages", note: scopeNote) {
+                TextField("Pages", text: $setup.scope, prompt: Text(chosenPages ?? (pageCount > 1 ? "Pages 1-\(pageCount)" : "All pages")))
+                    .labelsHidden()
+                    .disabled(!setup.sections.isEmpty)
+                    .onSubmit(start)
+            }
+            if !reader.sections.isEmpty {
+                HStack {
+                    Text("Or choose sections")
+                    Spacer()
+                    if !setup.sections.isEmpty {
+                        Button("Clear") { setup.sections = [] }.buttonStyle(.link).help("Clear the chosen sections")
+                    }
+                }
+                sectionList
+            }
+        }
+    }
+
+    /// What the ticked sections cover.
+    private var chosenPages: String? {
+        guard !setup.sections.isEmpty, let text = reader.text, let pages = try? setup.pages(in: text, sections: reader.sections) else { return nil }
+        return PageScope.description(of: pages)
+    }
+
+    private var scopeNote: String {
+        guard !setup.sections.isEmpty else { return "Leave blank for the entire document." }
+        guard let chosenPages else { return "The chosen sections have no text." }
+        return "The chosen sections cover \(chosenPages.lowercased())."
+    }
+
+    private var sectionList: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: Space.xs) {
+                ForEach(Array(reader.sections.enumerated()), id: \.offset) { index, section in
+                    Toggle(isOn: isChosen(index)) {
+                        HStack(spacing: Space.s) {
+                            Text(section.title).lineLimit(1).help(section.title)
+                            Spacer(minLength: 0)
+                            Text(section.startPage == section.endPage ? "\(section.startPage)" : "\(section.startPage)-\(section.endPage)")
+                                .foregroundStyle(.secondary)
+                                .monospacedDigit()
+                                .accessibilityLabel("Pages \(section.startPage) to \(section.endPage)")
+                        }
+                    }
+                    .padding(.leading, CGFloat(min(max(section.level, 0), 5)) * Space.m)
+                }
+            }
+            .toggleStyle(.checkbox)
+            .padding(Space.s)
+        }
+        .frame(height: min(CGFloat(reader.sections.count) * 20 + 2 * Space.s, 180))
+        .background(.background, in: .rect(cornerRadius: 6))
+        .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(.separator) }
+    }
+
+    private func isChosen(_ index: Int) -> Binding<Bool> {
+        Binding { setup.sections.contains(index) } set: { isOn in
+            if isOn { setup.sections.insert(index) } else { setup.sections.remove(index) }
+        }
+    }
+
+    private var depth: some View {
+        Field("Depth", note: setup.depth.explanation) {
+            Picker("Depth", selection: $setup.depth) {
+                ForEach(TutorDepth.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+        }
+    }
+
+    private var goal: some View {
+        Field("Learning goal (optional)", note: "Helps the tutor choose questions that suit you.") {
+            TextField("Learning goal", text: $setup.goal, prompt: Text("Studying for a final exam"), axis: .vertical)
+                .labelsHidden()
+                .lineLimit(2...6)
+        }
+    }
+
+    private func start() {
+        guard let text = reader.text else { return }
+        do {
+            onStart(try setup.makeSession(text: text, sections: reader.sections))
+        } catch {
+            problem = error.localizedDescription
+        }
+    }
+}
+
+/// A control with its name above and a hint below.
+private struct Field<Content: View>: View {
+    let name: String
+    let note: String
+    let content: Content
+
+    init(_ name: String, note: String, @ViewBuilder content: () -> Content) {
+        self.name = name
+        self.note = note
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.xs) {
+            Text(name).accessibilityHidden(true)
+            content.textFieldStyle(.roundedBorder)
+            Text(note).font(.meta).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+extension TutorDepth {
+    var explanation: String {
+        switch self {
+        case .recall: "Tests basic facts: definitions, key terms and direct recall."
+        case .comprehension: "Tests understanding: relationships, reasoning and “why” questions."
+        case .mastery: "Tests deep mastery: analysis, synthesis and applying ideas to new situations."
+        }
+    }
+}
