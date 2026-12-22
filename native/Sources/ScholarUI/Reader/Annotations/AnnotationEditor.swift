@@ -64,6 +64,8 @@ public final class AnnotationEditor {
             name = "Cross-Reference"
         }
         add(annotation, actionName: name)
+        // Here and not in the rail, which may be hidden.
+        if annotation.kind.isAssistant { model.marginalia.askFirstQuestion(of: annotation.id, in: documentID) }
         return annotation
     }
 
