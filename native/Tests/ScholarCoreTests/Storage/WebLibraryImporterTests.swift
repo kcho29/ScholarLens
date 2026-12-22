@@ -3,7 +3,7 @@ import Synchronization
 import Testing
 @testable import ScholarCore
 
-private final class FakeSecrets: SecretStore {
+private final class ImporterSecrets: SecretStore {
     private let key: Mutex<String?>
     init(_ key: String? = nil) { self.key = Mutex(key) }
     func geminiKey() -> String? { key.withLock { $0 } }
@@ -70,7 +70,7 @@ private let projectID = "proj-1690000000000-abc"
 @Suite struct WebLibraryImporterTests {
     let folder: TemporaryFolder
     let store: FileLibraryStore
-    private let secrets = FakeSecrets()
+    private let secrets = ImporterSecrets()
 
     init() throws {
         folder = try TemporaryFolder()
@@ -132,6 +132,7 @@ private let projectID = "proj-1690000000000-abc"
         let finished = try #require(saved.tutorSessions[pdfID])
         #expect(finished.phase == .completed && !finished.isActive && finished.depth == .mastery && finished.currentChunk == 2)
         #expect(finished.messages.map(\.isHidden) == [true, false])
+        #expect(finished.messages.map(\.raw) == [nil, "<x>Q1"])
         let legacy = try #require(saved.tutorSessions["old_pdf"])
         #expect(legacy.phase == .evaluating && legacy.isActive && legacy.chunks.isEmpty && legacy.currentChunk == 0)
         #expect(saved.tutorSessions.count == 2)
