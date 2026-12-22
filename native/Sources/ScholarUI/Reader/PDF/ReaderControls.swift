@@ -125,6 +125,7 @@ private struct PageField: View {
                 .textFieldStyle(.roundedBorder)
                 .multilineTextAlignment(.center)
                 .monospacedDigit()
+                .accessibilityLabel("Page")
                 .frame(width: 76)
                 .focused($isFocused)
                 .onSubmit {

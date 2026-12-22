@@ -171,7 +171,7 @@ struct MarkdownBuilder {
             let outer = context
             context.quoteBars.append(context.indent)
             context.indent += MarkdownStyle.quoteIndent
-            context.color = .secondaryLabelColor
+            context.color = .secondaryText
             blocks(quote.children)
             context = outer
             context.marker = nil
@@ -267,7 +267,7 @@ struct MarkdownBuilder {
             style.firstLineHeadIndent = context.indent - MarkdownStyle.listIndent + 2
             style.tabStops = [NSTextTab(textAlignment: .left, location: context.indent)]
             let font = NSFont.monospacedDigitSystemFont(ofSize: MarkdownStyle.body.pointSize, weight: .regular)
-            let drawn = NSMutableAttributedString(string: marker.drawn, attributes: [.font: font, .foregroundColor: NSColor.secondaryLabelColor])
+            let drawn = NSMutableAttributedString(string: marker.drawn, attributes: [.font: font, .foregroundColor: NSColor.secondaryText])
             if let first = marker.drawn.first, first == "\u{2611}" || first == "\u{2610}" {
                 let attachment = NSTextAttachment()
                 attachment.attachmentCell = CheckboxCell(isChecked: first == "\u{2611}")

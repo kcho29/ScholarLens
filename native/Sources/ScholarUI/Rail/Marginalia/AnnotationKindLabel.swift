@@ -24,6 +24,9 @@ extension Annotation.Kind {
 }
 
 extension Annotation {
+    /// Names the colour of a highlight, which the mark alone shows only to those who can tell them apart.
+    var colorTitle: String { kind == .highlight ? "\(color.label) highlight" : kind.title }
+
     var passage: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     /// The colour of the mark on the page. Nil for a note, which has none.

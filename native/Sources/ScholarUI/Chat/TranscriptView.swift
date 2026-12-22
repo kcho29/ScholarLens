@@ -243,6 +243,7 @@ private struct AnswerRow: View {
     let documents: LinkedDocuments
     let onRetry: ((ChatMessage) -> Void)?
     @State private var isHovering = false
+    @FocusState private var isButtonFocused: Bool
 
     private var document: MarkdownDocument {
         message.map { .parsed($0.content, pageCount: pageCount, documents: documents) } ?? reply?.document ?? MarkdownDocument()
@@ -267,8 +268,9 @@ private struct AnswerRow: View {
                         .help("Answer again")
                     }
                 }
+                .focused($isButtonFocused)
                 .foregroundStyle(.secondary)
-                .opacity(isHovering || onRetry != nil ? 1 : 0.001)
+                .opacity(isHovering || isButtonFocused || onRetry != nil ? 1 : 0.001)
             } else if let reply {
                 progress(reply)
             }

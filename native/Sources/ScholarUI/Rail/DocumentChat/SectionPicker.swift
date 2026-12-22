@@ -19,8 +19,8 @@ struct SectionPicker: View {
         Button { isOpen.toggle() } label: {
             HStack(spacing: Space.xs) {
                 Label(Self.title(chosen.count), systemImage: "line.3.horizontal.decrease")
-                    .foregroundStyle(chosen.isEmpty ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
-                if sections.contains(where: \.isHeuristic) { Text("(detected)").foregroundStyle(Color.secondary) }
+                    .foregroundStyle(chosen.isEmpty ? AnyShapeStyle(SecondaryText()) : AnyShapeStyle(.primary))
+                if sections.contains(where: \.isHeuristic) { Text("(detected)").foregroundStyle(SecondaryText()) }
             }
             .contentShape(.rect)
         }

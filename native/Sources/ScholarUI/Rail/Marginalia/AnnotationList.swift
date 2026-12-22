@@ -53,6 +53,7 @@ private struct AnnotationRow: View {
     let open: () -> Void
     let delete: () -> Void
     @State private var isHovering = false
+    @FocusState private var isDeleteFocused: Bool
 
     private var note: String { annotation.note.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var messageCount: Int { annotation.messages.count { !$0.isHidden } }
@@ -62,8 +63,8 @@ private struct AnnotationRow: View {
             VStack(alignment: .leading, spacing: Space.xs) {
                 HStack(spacing: Space.xs) {
                     Image(systemName: annotation.kind.symbol).accessibilityHidden(true)
-                    Text(annotation.kind.title)
-                    Text("p. \(annotation.page)").foregroundStyle(.tertiary).accessibilityLabel("page \(annotation.page)")
+                    Text(annotation.colorTitle)
+                    Text("p. \(annotation.page)").foregroundStyle(.secondary).accessibilityLabel("page \(annotation.page)")
                 }
                 .font(.meta)
                 .foregroundStyle(.secondary)
@@ -88,10 +89,12 @@ private struct AnnotationRow: View {
                 Label("Delete", systemImage: "trash").labelStyle(.iconOnly).frame(width: 20, height: 20).contentShape(.rect)
             }
             .buttonStyle(.borderless)
+            .focused($isDeleteFocused)
             .help("Delete this annotation")
+            .accessibilityLabel("Delete \(annotation.colorTitle), page \(annotation.page)")
             .padding(.trailing, Space.s)
             .padding(.top, 7)
-            .opacity(isHovering ? 1 : 0.001)
+            .opacity(isHovering || isDeleteFocused ? 1 : 0.001)
         }
         .onHover { isHovering = $0 }
         .contextMenu {

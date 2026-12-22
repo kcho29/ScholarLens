@@ -71,7 +71,7 @@ public struct ComposerView: View {
                 ComposerField(text: $text, isFocused: $isFocused, isEnabled: isEnabled, label: placeholder, focusRequest: quote, onReturn: send)
                     .overlay(alignment: .topLeading) {
                         if text.isEmpty {
-                            Text(placeholder).foregroundStyle(.tertiary).lineLimit(1).allowsHitTesting(false).accessibilityHidden(true)
+                            Text(placeholder).foregroundStyle(.secondary).lineLimit(1).allowsHitTesting(false).accessibilityHidden(true)
                         }
                     }
                     .padding(.vertical, 3)
