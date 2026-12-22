@@ -174,6 +174,16 @@ final class SettingsEditor {
         }
     }
 
+    /// Call after something else, such as an import, has replaced the settings or the key.
+    func settingsWereReplaced() {
+        clearConnection()
+        chosenPreset = nil
+        let wasKeyLoaded = keyLoad != nil
+        keyLoad = nil
+        keySave = nil
+        if wasKeyLoaded || provider == .gemini { loadKey() }
+    }
+
     private func saveKey(_ draft: String) {
         let key = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard key != savedKey || pendingKeySaves > 0 else { return drafts[.geminiKey] = nil }

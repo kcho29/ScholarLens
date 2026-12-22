@@ -33,7 +33,7 @@ struct ModelSettings: View {
         .onChange(of: focus) { editor.commit() }
         .onSubmit { editor.commit() }
         // The web app also checks a local server as soon as this page opens.
-        .task { if editor.provider == .endpoint, editor.connection == nil { editor.testConnection() } }
+        .task(id: app.isLoaded) { if app.isLoaded, editor.provider == .endpoint, editor.connection == nil { editor.testConnection() } }
     }
 
     private var explanation: String {
@@ -45,7 +45,7 @@ struct ModelSettings: View {
     }
 }
 
-private struct ServerSection: View {
+struct ServerSection: View {
     @Bindable var editor: SettingsEditor
     var focus: FocusState<SettingsEditor.Field?>.Binding
 

@@ -138,12 +138,12 @@ private struct InstalledRow: View {
     private var details: String {
         var parts = [model.bytes.fileSize]
         switch model.source {
-        case .lmStudio: parts.append("From LM Studio")
-        case .other: parts.append("From another app")
+        case .lmStudio: parts.append("from LM Studio")
+        case .other: parts.append("from another app")
         case .scholarLens: break
         }
-        if model.projectorPath != nil { parts.append("Reads images") }
-        if !manager.fitsInMemory(model.bytes) { parts.append("May be too large for this Mac’s memory") }
+        if model.projectorPath != nil { parts.append("reads images") }
+        if !manager.fitsInMemory(model.bytes) { parts.append("may be too large for this Mac’s memory") }
         return parts.joined(separator: ", ")
     }
 }

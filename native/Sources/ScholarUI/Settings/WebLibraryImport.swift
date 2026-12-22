@@ -1,40 +1,53 @@
 import Foundation
+import Observation
 import ScholarCore
 
-/// The one place to connect `WebLibraryImporter`. Bring everything in `folder` into the library, reload
-/// `app`, and return a sentence saying what arrived.
-@MainActor func importWebLibrary(from folder: URL, into app: AppModel) async throws -> String {
-    throw NotImplemented("Importing a web library")
-}
-
-/// Runs one import and remembers how it went.
+/// Imports a web library into the open one and remembers how it went.
 @MainActor @Observable
 final class WebLibraryImport {
-    enum State: Equatable { case idle, importing, finished(String), failed(String) }
+    struct Outcome: Equatable {
+        var report: WebImportReport
+        /// Set when the web settings replaced the built-in model with another provider.
+        var newProvider: ModelProvider?
 
-    private(set) var state: State = .idle
-    @ObservationIgnored private let run: @MainActor (URL, AppModel) async throws -> String
-
-    init(run: @escaping @MainActor (URL, AppModel) async throws -> String = importWebLibrary) { self.run = run }
-
-    func start(_ picked: URL, into app: AppModel) async {
-        guard state != .importing else { return }
-        state = .importing
-        guard let folder = await Task.detached(operation: { Self.libraryFolder(at: picked) }).value else {
-            return state = .failed("“\(picked.lastPathComponent)” does not contain a web library. Choose the folder the web app ran from, or its .scholarlens-data folder.")
-        }
-        do {
-            await app.flush()
-            state = .finished(try await run(folder, app))
-        } catch {
-            state = .failed(error.localizedDescription)
+        var summary: String {
+            let counts: [(Int, String, String)] = [
+                (report.projects, "project", "projects"),
+                (report.documents, "document", "documents"),
+                (report.annotations, "note or highlight", "notes and highlights"),
+                (report.chats, "chat", "chats"),
+                (report.tutorSessions, "tutor session", "tutor sessions"),
+            ]
+            var parts = counts.filter { $0.0 > 0 }.map { "\($0.0.formatted()) \($0.0 == 1 ? $0.1 : $0.2)" }
+            if report.importedSettings { parts.append("your settings") }
+            if report.importedGeminiKey { parts.append("your Gemini key") }
+            return parts.isEmpty ? "Nothing new to import." : "Imported \(parts.formatted(.list(type: .and).locale(Locale(identifier: "en_US"))))."
         }
     }
 
-    /// Accepts the data folder itself or the project folder around it.
-    nonisolated static func libraryFolder(at url: URL) -> URL? {
-        [url, url.appending(path: ".scholarlens-data")].first { folder in
-            ["state.json", "documents.json"].contains { FileManager.default.fileExists(atPath: folder.appending(path: $0).path) }
+    enum State: Equatable { case idle, importing, finished(Outcome), failed(String) }
+
+    private(set) var state: State = .idle
+
+    func start(_ folder: URL, into app: AppModel) async {
+        guard state != .importing, app.isLoaded else { return }
+        state = .importing
+        await app.flush()
+        let before = app.settings.provider
+        let services = app.services
+        let result: Result<WebImportReport, Error>
+        do { result = .success(try await WebLibraryImporter(store: services.store, secrets: services.secrets).importLibrary(from: folder)) }
+        catch { result = .failure(error) }
+        // A failed import may have saved some items already, so reload either way. Reading may have gone on meanwhile.
+        await app.flush()
+        await app.load()
+        app.settingsEditor.settingsWereReplaced()
+        switch result {
+        case .success(let report):
+            let provider = app.settings.provider
+            state = .finished(Outcome(report: report, newProvider: before == .builtIn && provider != .builtIn ? provider : nil))
+        case .failure(let error):
+            state = .failed(error.localizedDescription)
         }
     }
 }
