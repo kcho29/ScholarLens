@@ -34,7 +34,12 @@ struct ChatTarget: Sendable {
         else { throw ChatError.invalidEndpoint(address) }
         parts.user = nil
         parts.password = nil
-        return ChatTarget(provider: .endpoint, baseURL: url, model: model.trimmingCharacters(in: .whitespacesAndNewlines), name: parts.string ?? "The server", key: nil)
+        let hasQuery = parts.query != nil
+        parts.query = nil
+        let name = parts.string ?? "The server"
+        // Nothing but a key belongs in the query of a server address.
+        if url.exposesPassword || (hasQuery && url.isUnsafeForSecrets) { throw ChatError.insecureEndpoint(name) }
+        return ChatTarget(provider: .endpoint, baseURL: url, model: model.trimmingCharacters(in: .whitespacesAndNewlines), name: name, key: nil)
     }
 
     static func gemini(baseURL: URL, model: String, key: String?) throws -> ChatTarget {
@@ -80,7 +85,7 @@ struct ChatTarget: Sendable {
     func testRequest() throws -> URLRequest {
         switch provider {
         case .builtIn, .endpoint:
-            return authorized(URLRequest(url: baseURL.appending(path: "models"), timeoutInterval: 15))
+            return try authorized(URLRequest(url: baseURL.appending(path: "models"), timeoutInterval: 15))
         case .gemini:
             return try post(
                 geminiURL("generateContent"), timeout: 30,
@@ -94,7 +99,7 @@ struct ChatTarget: Sendable {
     }
 
     private func post(_ url: URL, timeout: TimeInterval, body: some Encodable) throws -> URLRequest {
-        var request = authorized(URLRequest(url: url, timeoutInterval: timeout))
+        var request = try authorized(URLRequest(url: url, timeoutInterval: timeout))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(body)
@@ -102,8 +107,9 @@ struct ChatTarget: Sendable {
     }
 
     /// Keys travel in headers, never the query string: URLs end up in logs and error messages.
-    private func authorized(_ request: URLRequest) -> URLRequest {
+    private func authorized(_ request: URLRequest) throws -> URLRequest {
         guard let key else { return request }
+        guard request.url?.isUnsafeForSecrets == false else { throw ChatError.insecureEndpoint(name) }
         var request = request
         if case .gemini = provider {
             request.setValue(key, forHTTPHeaderField: "x-goog-api-key")
