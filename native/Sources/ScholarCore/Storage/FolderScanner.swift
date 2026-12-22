@@ -5,6 +5,8 @@ public struct ScannedFile: Sendable, Hashable {
     public var kind: DocumentKind
     public var url: URL
     public var modifiedAt: Date
+    /// nil when the file is there but could not be inspected.
+    public var byteCount: Int64?
 
     /// The document to save for this file, along with the bytes at `url`.
     public func document(projectID: String) -> Document {
@@ -12,10 +14,17 @@ public struct ScannedFile: Sendable, Hashable {
     }
 }
 
+public struct ChangedFile: Sendable, Hashable {
+    public var document: Document
+    public var file: ScannedFile
+}
+
 public struct FolderChanges: Sendable, Hashable {
     public var added: [ScannedFile]
     public var removed: [Document]
-    public var isEmpty: Bool { added.isEmpty && removed.isEmpty }
+    /// Files saved again since they were read, with the documents made from them.
+    public var changed: [ChangedFile] = []
+    public var isEmpty: Bool { added.isEmpty && removed.isEmpty && changed.isEmpty }
 }
 
 public enum FolderScanError: LocalizedError, Equatable {
@@ -58,21 +67,34 @@ public enum FolderScanner {
             guard let kind = DocumentKind(filename: url.lastPathComponent) else { return nil }
             let target = url.resolvingSymlinksInPath()
             // Anything that cannot be inspected still counts as present, so it is never taken for removed.
-            let values = try? target.resourceValues(forKeys: [.isDirectoryKey, .contentModificationDateKey])
+            let values = try? target.resourceValues(forKeys: [.isDirectoryKey, .isRegularFileKey, .contentModificationDateKey, .fileSizeKey])
             guard values?.isDirectory != true else { return nil }
-            return ScannedFile(name: url.lastPathComponent, kind: kind, url: url, modifiedAt: values?.contentModificationDate ?? .now)
+            // A link to nothing resolves to itself, and its own size says nothing about the file.
+            let size = values?.isRegularFile == true ? values?.fileSize : nil
+            return ScannedFile(name: url.lastPathComponent, kind: kind, url: url, modifiedAt: values?.contentModificationDate ?? .now, byteCount: size.map(Int64.init))
         }
         .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
-    /// Compares a scan with the documents already in the project. Files are matched by name, so an edited file is
-    /// neither added nor removed. Documents that did not come from the folder are never listed as removed.
-    public static func changes(from files: [ScannedFile], existing documents: [Document]) -> FolderChanges {
+    /// Compares a scan with the documents already in the project. Files are matched by name. Documents that did not
+    /// come from the folder are never listed as removed or changed.
+    ///
+    /// A document carries its file's date, so a different date means the file was saved again. `storedSize` also
+    /// catches a file replaced by another with the same date.
+    public static func changes(from files: [ScannedFile], existing documents: [Document], storedSize: (Document) -> Int64? = { _ in nil }) -> FolderChanges {
         let onDisk = Set(files.map(\.name))
         let known = Set(documents.map { $0.sourceName ?? $0.name })
+        let filesByName = Dictionary(files.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
+        let changed = documents.compactMap { document -> ChangedFile? in
+            guard let file = document.sourceName.flatMap({ filesByName[$0] }), let size = file.byteCount else { return nil }
+            let isSameDate = abs(file.modifiedAt.timeIntervalSince(document.addedAt)) < 0.001
+            let isSameSize = storedSize(document).map { $0 == size } ?? true
+            return isSameDate && isSameSize ? nil : ChangedFile(document: document, file: file)
+        }
         return FolderChanges(
             added: files.filter { !known.contains($0.name) },
-            removed: documents.filter { document in document.sourceName.map { !onDisk.contains($0) } ?? false }
+            removed: documents.filter { document in document.sourceName.map { !onDisk.contains($0) } ?? false },
+            changed: changed
         )
     }
 

@@ -264,12 +264,68 @@ import Testing
         return listener
     }
 
-    @Test func plainHTTPMovesToHTTPSWhenTheSystemBlocksIt() async throws {
+    // MARK: Plain http
+
+    @Test func httpsIsUsedWhenItWorks() async throws {
         let site = Site()
-        site.fail("http://\(site.host)/a", .appTransportSecurityRequiresSecureConnection)
+        site.serve("http://\(site.host)/a", html: Site.article("<p>Plain copy</p>"))
         site.serve("/a", html: Site.article("<p>Secure copy</p>"))
-        let item = try await site.importer.fetch(#require(URL(string: "http://\(site.host)/a")))
-        #expect(item.article?.url == site.url("/a").absoluteString)
+        site.redirect("/moved", to: site.plain("/a"))
+        for link in [site.plain("/a"), site.url("/moved")] {
+            #expect(try await site.importer.fetch(link).article?.url == site.url("/a").absoluteString)
+        }
+        // An error over https is the site's answer, not a reason to try without it.
+        site.serve("/refused", status: 403, html: "no")
+        site.serve("http://\(site.host)/refused", html: Site.article("<p>Plain copy</p>"))
+        await #expect(throws: ImportError.status(403, host: site.host)) { try await site.importer.fetch(site.plain("/refused")) }
+    }
+
+    @Test(arguments: [URLError.Code.cannotConnectToHost, .secureConnectionFailed, .networkConnectionLost, .timedOut])
+    func httpIsUsedWhenThereIsNoHTTPS(code: URLError.Code) async throws {
+        let site = Site()
+        site.fail("/a", code)
+        site.serve("http://\(site.host)/a", html: Site.article("<p>Plain copy</p>"))
+        #expect(try await site.importer.fetch(site.plain("/a")).article?.url == site.plain("/a").absoluteString)
+        // Never for a link that asked for https.
+        await #expect(throws: ImportError.self) { try await site.importer.fetch(site.url("/a")) }
+    }
+
+    @Test func httpIsNeverUsedAfterACertificateError() async throws {
+        let site = Site()
+        for (path, code, info) in [
+            ("/a", URLError.Code.serverCertificateUntrusted, [:]), ("/b", .serverCertificateHasBadDate, [:]),
+            ("/c", .secureConnectionFailed, ["NSErrorPeerCertificateChainKey": "seen"]),
+        ] {
+            site.fail(path, code, info)
+            site.serve("http://\(site.host)\(path)", html: Site.article("<p>Plain copy</p>"))
+            await #expect(throws: ImportError.insecure(site.host)) { try await site.importer.fetch(site.plain(path)) }
+        }
+    }
+
+    @Test func sitesThatSendHTTPSBackToHTTPAreFollowedOnce() async throws {
+        let site = Site()
+        site.redirect("/a", to: site.plain("/a"))
+        site.serve("http://\(site.host)/a", html: Site.article("<p>Plain copy</p>"))
+        #expect(try await site.importer.fetch(site.url("/a")).article?.url == site.plain("/a").absoluteString)
+        site.redirect("/loop", to: site.plain("/loop"))
+        site.redirect("http://\(site.host)/loop", to: site.plain("/loop"))
+        await #expect(throws: ImportError.connectionFailed(site.host)) { try await site.importer.fetch(site.url("/loop")) }
+    }
+
+    @Test func passwordsInLinksAreNotSentOverHTTP() async throws {
+        let site = Site()
+        site.fail("https://me:pw@\(site.host)/a", .cannotConnectToHost)
+        site.serve("http://me:pw@\(site.host)/a", html: Site.article("<p>Plain copy</p>"))
+        await #expect(throws: ImportError.passwordOverHTTP(site.host)) { try await site.importer.fetch(#require(URL(string: "http://me:pw@\(site.host)/a"))) }
+    }
+
+    @Test func loopbackAddressesAreRecognised() throws {
+        for host in ["localhost", "LOCALHOST:80", "a.localhost", "127.0.0.1:1234", "127.9.9.9", "[::1]:8000"] {
+            #expect(try #require(URL(string: "http://\(host)/v1")).isLoopback, "\(host)")
+        }
+        for host in ["127.0.0.1.evil.com", "localhost.evil.com", "192.168.1.2", "10.0.0.1", "lab", "box.local", "[fe80::1]", "0.0.0.0"] {
+            #expect(try !#require(URL(string: "http://\(host)/v1")).isLoopback, "\(host)")
+        }
     }
 
     @MainActor @Test func aStuckReaderTimesOut() async throws {
@@ -292,7 +348,7 @@ final class Site: Sendable {
     enum Answer: Sendable {
         case data(status: Int, headers: [String: String], Data)
         case redirect(URL)
-        case failure(URLError.Code)
+        case failure(URLError.Code, [String: String])
     }
 
     let host = "site-\(UUID().uuidString.lowercased()).example"
@@ -314,6 +370,7 @@ final class Site: Sendable {
     }
 
     func url(_ path: String) -> URL { URL(string: "https://\(host)\(path)")! }
+    func plain(_ path: String) -> URL { URL(string: "http://\(host)\(path)")! }
     func html(_ path: String) async throws -> String { String(decoding: try await importer.fetch(url(path)).data, as: UTF8.self) }
 
     func serve(_ path: String, status: Int = 200, type: String = "text/html", disposition: String? = nil, data: Data) {
@@ -323,7 +380,7 @@ final class Site: Sendable {
     }
     func serve(_ path: String, status: Int = 200, html: String) { serve(path, status: status, data: Data(html.utf8)) }
     func redirect(_ path: String, to url: URL) { set(path, .redirect(url)) }
-    func fail(_ path: String, _ code: URLError.Code) { set(path, .failure(code)) }
+    func fail(_ path: String, _ code: URLError.Code, _ info: [String: String] = [:]) { set(path, .failure(code, info)) }
     private func set(_ path: String, _ answer: Answer) {
         let key = path.hasPrefix("/") ? url(path).absoluteString : path
         Self.all.withLock { $0[host]?[key] = answer }
@@ -378,8 +435,9 @@ private final class SiteProtocol: URLProtocol {
             var next = URLRequest(url: target)
             next.setValue(owner, forHTTPHeaderField: "X-Site")
             client.urlProtocol(self, wasRedirectedTo: next, redirectResponse: respond(302, ["Location": target.absoluteString]))
-        case .failure(let code):
-            client.urlProtocol(self, didFailWithError: URLError(code, userInfo: [NSURLErrorFailingURLErrorKey: url]))
+        case .failure(let code, let info):
+            let info = (info as [String: Any]).merging([NSURLErrorFailingURLErrorKey: url]) { $1 }
+            client.urlProtocol(self, didFailWithError: URLError(code, userInfo: info))
         }
     }
 }
