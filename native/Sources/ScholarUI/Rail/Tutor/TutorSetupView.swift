@@ -62,6 +62,7 @@ struct TutorSetupView: View {
             Field("Pages", note: scopeNote) {
                 TextField("Pages", text: $setup.scope, prompt: Text(chosenPages ?? (pageCount > 1 ? "Pages 1-\(pageCount)" : "All pages")))
                     .labelsHidden()
+                    .accessibilityLabel("Pages")
                     .disabled(!setup.sections.isEmpty)
                     .onSubmit(start)
             }
@@ -70,7 +71,7 @@ struct TutorSetupView: View {
                     Text("Or choose sections")
                     Spacer()
                     if !setup.sections.isEmpty {
-                        Button("Clear") { setup.sections = [] }.buttonStyle(.link).help("Clear the chosen sections")
+                        Button("Clear") { setup.sections = [] }.linkStyle().help("Clear the chosen sections")
                     }
                 }
                 sectionList
@@ -135,6 +136,7 @@ struct TutorSetupView: View {
         Field("Learning goal (optional)", note: "Helps the tutor choose questions that suit you.") {
             TextField("Learning goal", text: $setup.goal, prompt: Text("Studying for a final exam"), axis: .vertical)
                 .labelsHidden()
+                .accessibilityLabel("Learning goal")
                 .lineLimit(2...6)
         }
     }

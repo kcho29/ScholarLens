@@ -317,6 +317,15 @@ struct LiveChatServiceTests {
         #expect(shown.allSatisfy { "What is b?".hasPrefix($0) })
     }
 
+    /// BUG-58: the web app asked Gemini for the local model.
+    @Test func theTutorAsksGeminiForTheGeminiModel() async throws {
+        let server = try await LoopbackServer(.stream(gemini(#"{"candidates":[{"content":{"parts":[{"text":"<response>Q</response>"}]}}]}"#)))
+        var settings = AppSettings.gemini
+        settings.endpointModel = "local-model"
+        #expect(try await LiveChatService.test(key: "k", gemini: server.origin).tutorTurn(session(), settings: settings) { _ in }.content == "Q")
+        #expect(server.requests.first?.target == "/models/gemini-2.5-flash:streamGenerateContent?alt=sse")
+    }
+
     @Test func tutorIgnoresAStatusThatDoesNotFitThePhase() async throws {
         func status(_ status: String, _ session: TutorSession) async throws -> TutorReply.Status {
             let server = try await LoopbackServer(.stream(delta("<response>Q</response><status>\(status)</status>") + done))

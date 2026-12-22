@@ -14,15 +14,15 @@ struct LibrarySettings: View {
     var body: some View {
         Form {
             Section {
-                LabeledContent("Documents", value: app.documents.count.formatted())
-                LabeledContent("Messages", value: app.messageCount.formatted())
+                LabeledContent("Documents") { Text(app.documents.count.formatted()).foregroundStyle(.secondary) }
+                LabeledContent("Messages") { Text(app.messageCount.formatted()).foregroundStyle(.secondary) }
             } footer: {
                 HStack(alignment: .firstTextBaseline) {
                     Caption("Documents, notes and conversations are stored on this Mac.")
                     Spacer(minLength: Space.m)
                     if let root = (app.services.store as? FileLibraryStore)?.root {
                         Button("Show in Finder") { NSWorkspace.shared.open(root) }
-                            .buttonStyle(.link)
+                            .linkStyle()
                             .help(root.path(percentEncoded: false))
                     }
                 }
@@ -35,8 +35,8 @@ struct LibrarySettings: View {
                     }
                     Spacer(minLength: Space.m)
                     Button("Choose folder…") { isPicking = true }
-                        .keyboardShortcut("i")
-                        .help("Choose folder (⌘I)")
+                        .keyboardShortcut("o", modifiers: [.command, .control])
+                        .help("Choose folder (⌃⌘O)")
                         .disabled(webImport.state == .importing || !app.isLoaded)
                 }
                 importResult
@@ -60,7 +60,7 @@ struct LibrarySettings: View {
         }
         .fileDialogMessage("Choose the folder with your exported web library.")
         .confirmationDialog("Clear your library?", isPresented: $isConfirmingClear) {
-            Button("Clear library", role: .destructive) { app.clearLibrary() }
+            Button("Clear library", role: .destructive) { Task { await app.clearLibrary() } }
         } message: {
             Text("All projects, documents, notes and chats in ScholarLens will be deleted. This cannot be undone.")
         }
@@ -122,13 +122,23 @@ extension AppModel {
             + tutorSessions.values.reduce(0) { $0 + $1.messages.count { !$0.isHidden } }
     }
 
-    var isLibraryEmpty: Bool { projects.isEmpty && documents.isEmpty && chats.values.allSatisfy(\.isEmpty) }
+    var isLibraryEmpty: Bool {
+        projects.isEmpty && documents.isEmpty && chats.values.allSatisfy(\.isEmpty)
+            && annotations.values.allSatisfy(\.isEmpty) && tutorSessions.isEmpty && !damagedRecords.contains { !$0.hasPrefix("settings-") }
+    }
 
     /// Settings are kept, as in the web app.
-    func clearLibrary() {
+    func clearLibrary() async {
+        guard isLoaded else { return }
+        clearings += 1
         for key in chats.keys { setChat([], for: key) }
-        for document in documents { deleteDocument(document.id) }
+        // Notes can outlive a document whose record was damaged, so go by everything that names one.
+        let ids = Set(documents.map(\.id)).union(annotations.keys).union(tutorSessions.keys).union(readingPositions.keys)
+        for id in ids { deleteDocument(id) }
         for project in projects { deleteProject(project.id) }
         conversations.discard(.project(nil))
+        await flush()
+        do { try await (services.store as? FileLibraryStore)?.removeLeftovers() }
+        catch { errorMessage = "Some damaged files could not be deleted. \(error.localizedDescription)" }
     }
 }

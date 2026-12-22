@@ -41,7 +41,7 @@ struct NoteDetail: View {
             NoteField(text: $edit.text, finish: end)
                 .frame(minHeight: 84, alignment: .top)
                 .overlay(alignment: .topLeading) {
-                    if edit.text.isEmpty { Text("Write your note…").foregroundStyle(.tertiary).allowsHitTesting(false).accessibilityHidden(true) }
+                    if edit.text.isEmpty { Text("Write your note…").foregroundStyle(.secondary).allowsHitTesting(false).accessibilityHidden(true) }
                 }
                 .padding(Space.s)
                 .background(.background, in: .rect(cornerRadius: 6))

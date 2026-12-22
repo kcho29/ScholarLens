@@ -74,9 +74,13 @@ struct Caption: View {
     init(_ text: String, isError: Bool = false) { self.text = text; self.isError = isError }
 
     var body: some View {
-        Text(text)
+        // The sign says it is a problem to those who cannot tell the red.
+        HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
+            if isError { Image(systemName: "exclamationmark.triangle").accessibilityLabel("Problem") }
+            Text(text)
+        }
             .font(.callout)
-            .foregroundStyle(isError ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+            .foregroundStyle(isError ? AnyShapeStyle(ErrorText()) : AnyShapeStyle(SecondaryText()))
             .fixedSize(horizontal: false, vertical: true)
             .textSelection(.enabled)
     }
