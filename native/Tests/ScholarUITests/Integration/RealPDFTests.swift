@@ -22,7 +22,7 @@ enum SystemPDF: String, CaseIterable, CustomTestStringConvertible {
     static var present: [SystemPDF] { allCases.filter { FileManager.default.isReadableFile(atPath: $0.rawValue) } }
 }
 
-@MainActor @Suite(.serialized, .timeLimit(.minutes(5))) struct RealPDFTests {
+extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) struct RealPDFTests {
     @Test(arguments: SystemPDF.present) func canBeReadSearchedAndMarked(_ file: SystemPDF) async throws {
         let w = try await ReaderWindow()
         let document = try await w.add(file.url)
@@ -100,4 +100,4 @@ enum SystemPDF: String, CaseIterable, CustomTestStringConvertible {
         #expect(session.currentPage == before)
         await w.close()
     }
-}
+} }

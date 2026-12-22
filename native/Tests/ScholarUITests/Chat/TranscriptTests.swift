@@ -93,6 +93,36 @@ private struct ChatView: View {
         view.snapshot("transcript-end")
     }
 
+    /// The end was empty space, because the new rows were taken to be as tall as the long answer.
+    @Test func aQuestionAfterALongAnswerIsShown() async {
+        let chat = Chat([ChatMessage(role: .user, content: "Hello"), ChatMessage(role: .assistant, content: (0..<60).map { "Paragraph \($0)" }.joined(separator: "\n\n"))])
+        let (view, scroll) = await host(chat)
+        func isShown(_ text: String) -> Bool {
+            view.views(ChatTextView.self).contains { $0.string.hasPrefix(text) && scroll.contentView.bounds.contains($0.convert($0.bounds, to: scroll.contentView)) }
+        }
+        for round in 0..<12 {
+            chat.ask("Question \(round)")
+            await view.settle(10)
+            #expect(isShown("Question \(round)"))
+            chat.feed?.yield(.text("Reply \(round)"))
+            chat.feed?.finish()
+            await view.settle(10)
+            #expect(isShown("Reply \(round)") && abs(distance(scroll)) < 2)
+        }
+    }
+
+    /// SwiftUI asks about several widths while a panel slides in, and the last one is not always the one it gives.
+    @Test func textIsLaidOutForTheWidthItGets() throws {
+        let view = ChatTextView.make()
+        view.show([NSAttributedString(string: String(repeating: "some words ", count: 40), attributes: [.font: NSFont.systemFont(ofSize: 13)])])
+        _ = view.measure(width: 250, hugging: true)
+        _ = view.measure(width: 900, hugging: true)
+        view.setFrameSize(CGSize(width: 250, height: 400))
+        let layout = try #require(view.layoutManager), container = try #require(view.textContainer)
+        layout.ensureLayout(for: container)
+        #expect(container.size.width <= 251)
+    }
+
     @Test func fiveHundredMessagesOpenQuickly() async {
         _ = MarkdownDocument.parsed("$x$", pageCount: 0)
         let chat = Chat(history(500))

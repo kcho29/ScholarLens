@@ -5,7 +5,7 @@ import Testing
 @testable import ScholarUI
 
 /// The page, its annotations, the side panel and the window together.
-@MainActor @Suite(.serialized, .timeLimit(.minutes(5))) struct ReaderWindowTests {
+extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) struct ReaderWindowTests {
     private func paper(_ pages: Int = 6) throws -> URL {
         try TestPDF.make((1...pages).map { "This is page \($0).\nAlpha beta gamma on sheet \($0).\nDelta epsilon zeta." })
     }
@@ -44,7 +44,16 @@ import Testing
         await w.wait(0.5)
         w.snapshot("window-thread")
         // The panel has just slid in, and text must not keep the width it had meanwhile.
-        for text in w.views(ChatTextView.self) { #expect((text.textContainer?.size.width ?? .infinity) < text.frame.width + 1) }
+        for text in w.views(ChatTextView.self) {
+            let layout = try #require(text.layoutManager), container = try #require(text.textContainer)
+            var right: CGFloat = 0
+            layout.enumerateLineFragments(forGlyphRange: layout.glyphRange(for: container)) { _, _, _, glyphs, _ in
+                // Without the line break, which reaches to the container's edge.
+                let last = layout.characterIndexForGlyph(at: NSMaxRange(glyphs) - 1), isBreak = (text.string as NSString).character(at: last) == 0x0A
+                right = max(right, layout.boundingRect(forGlyphRange: isBreak ? NSRange(location: glyphs.location, length: glyphs.length - 1) : glyphs, in: container).maxX)
+            }
+            #expect(right > 0 && right < text.frame.width + 1)
+        }
 
         // The page in the answer leads there.
         let text = try #require(w.views(NSTextView.self).first { $0.string.contains("See") })
@@ -357,4 +366,4 @@ import Testing
         #expect(w.pdfView === view)
         await w.close()
     }
-}
+} }

@@ -5,7 +5,7 @@ import Testing
 @testable import ScholarUI
 
 /// Smaller behaviours of the reader and its panels, in the whole window.
-@MainActor @Suite(.serialized, .timeLimit(.minutes(5))) struct ReaderRowsTests {
+extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) struct ReaderRowsTests {
     private func paper(_ pages: Int = 6) throws -> URL {
         try TestPDF.make((1...pages).map { "This is page \($0).\nAlpha beta gamma on sheet \($0).\nDelta epsilon zeta." })
     }
@@ -194,6 +194,29 @@ import Testing
         await w.close()
     }
 
+    @Test func findingInALongDocumentLeavesTheWindowFree() async throws {
+        let w = try await ReaderWindow()
+        try await w.open(w.add(paper(400)))
+        await w.key("f", code: 3, .command)
+        // How long the main thread was ever busy while typing and searching.
+        let clock = ContinuousClock()
+        var longest = Duration.zero
+        let pulse = Task {
+            while !Task.isCancelled {
+                let start = clock.now
+                try? await Task.sleep(for: .milliseconds(5))
+                longest = max(longest, clock.now - start)
+            }
+        }
+        for letter in "sheet 39" { try await w.type(String(letter)) }
+        #expect(await eventually { w.shows("1 of 11") })
+        pulse.cancel()
+        #expect(w.session?.currentPage == 39)
+        print("PERF find in 400 pages, longest pause: \(longest)")
+        #expect(longest < .milliseconds(500))
+        await w.close()
+    }
+
     @Test(arguments: [1, 4]) func theCurrentMatchIsInView(scale: Int) async throws {
         let w = try await ReaderWindow()
         try await w.open(w.add(paper()))
@@ -357,6 +380,163 @@ import Testing
         await w.app.flush()
         #expect(await w.store.load().chats[key]?.isEmpty ?? true)
         await w.close()
+    }
+
+    // MARK: Chats
+
+    @Test func theProjectChatSaysWhatItSearches() async throws {
+        let w = try await ReaderWindow()
+        let project = w.app.addProject(name: "Papers")
+        try await w.add(paper(), name: "Loose.pdf")
+        let session = try await w.open(w.add(paper(), project: project))
+        session.railTab = .project
+        await w.wait()
+        #expect(w.shows("Ask questions about your documents") && w.shows("1 documents"))
+        #expect(w.views(NSButton.self).contains { $0.title.contains("Searching in “Papers”") } || w.shows("Searching in “Papers”"))
+        await w.close()
+        let loose = try #require(w.app.documents.first { $0.name == "Loose.pdf" })
+        let again = try await ReaderWindow()
+        again.app.addProject(name: "Papers")
+        try await again.add(paper(), name: loose.name)
+        try await again.open(again.add(paper(), name: "Second.pdf")).railTab = .project
+        await again.wait()
+        #expect(again.shows("Searching across all documents") && again.shows("2 documents"))
+        await again.close()
+    }
+
+    @Test func quotingKeepsTheDraft() async throws {
+        let w = try await ReaderWindow()
+        let document = try await w.add(paper()), session = try await w.open(document)
+        w.app.setChat([ChatMessage(role: .user, content: "Hello"), ChatMessage(role: .assistant, content: (["One line", "Two lines", "Three lines"] + (0..<60).map { "Paragraph \($0)" }).joined(separator: "\n\n"))], for: .document(document.id))
+        session.railTab = .document
+        await w.wait()
+        let field = try #require(w.views(ComposerTextView.self).first)
+        w.window.makeFirstResponder(field)
+        try await w.type("my draft")
+        let answer = try #require(w.views(ChatTextView.self).first { $0.string.contains("Three lines") })
+        let shown = answer.visibleRect
+        #expect(shown.height > 0)
+        w.window.makeFirstResponder(answer)
+        let range = (answer.string as NSString).range(of: "One line\nTwo lines\nThree lines")
+        answer.scrollRangeToVisible(range)
+        await w.wait()
+        answer.setSelectedRange(range)
+        await w.wait()
+        #expect(w.control("Quote") != nil)
+        w.snapshot("window-quote")
+        // Scrolling takes the button away and leaves the selection.
+        let clip = try #require(answer.enclosingScrollView?.contentView)
+        clip.scroll(to: CGPoint(x: 0, y: clip.bounds.minY + 40))
+        await w.wait()
+        #expect(w.control("Quote") == nil && answer.selectedRange() == range)
+        answer.setSelectedRange(NSRange(location: 0, length: 0))
+        answer.setSelectedRange(range)
+        await w.wait()
+        #expect(await w.press("Quote"))
+        #expect(session.pendingQuote == "One line\nTwo lines\nThree lines")
+        #expect(w.window.firstResponder === field && field.string == "my draft")
+        await w.key("\r", code: 36)
+        try #require(await eventually { w.chat.calls.count == 1 })
+        #expect(w.app.chats[.document(document.id)]?.last?.content == "> One line\n> Two lines\n> Three lines\n\nmy draft")
+        #expect(await eventually { w.shows("Answering") || w.shows("Thinking") })
+        await w.close()
+    }
+
+    @Test(arguments: [RailTab.marginalia, .document, .project]) func stopKeepsWhatHasArrived(tab: RailTab) async throws {
+        let w = try await ReaderWindow()
+        let document = try await w.add(paper()), session = try await w.open(document)
+        if tab == .marginalia {
+            try await w.select("gamma")
+            await w.key("l", code: 37, [.command, .control])
+        } else {
+            session.railTab = tab
+            await w.wait()
+            w.window.makeFirstResponder(w.views(ComposerTextView.self).first)
+            try await w.type("Why?")
+            await w.key("\r", code: 36)
+        }
+        try #require(await eventually { w.chat.calls.count == 1 })
+        #expect(await eventually { w.shows("Answering") })
+        w.chat.calls[0].feed.yield(.text("The start"))
+        await w.wait()
+        #expect(await w.press("Stop"))
+        #expect(await eventually { w.chat.ended == 1 })
+        func messages() -> [ChatMessage] {
+            switch tab {
+            case .document: w.app.chats[.document(document.id)] ?? []
+            case .project: w.app.chats[.wholeLibrary] ?? []
+            default: w.annotations.first?.messages ?? []
+            }
+        }
+        #expect(messages().last?.content == "The start" && messages().count == 2)
+        #expect(w.control("Stop") == nil && w.control("Send") != nil)
+        await w.close()
+    }
+
+    @Test func aTutorSessionInThePanel() async throws {
+        func step(_ text: String, _ status: String = "CONTINUE") -> ScriptedTutor.Step { .raw(tagged(text, evaluation: "hidden", status)) }
+        let tutor = ScriptedTutor([step("What do you know?"), step("Good.", "DIAGNOSTIC_COMPLETE"), step("First question?"), step("Right.", "CHUNK_MASTERED"), step("Second question?"), step("The end.", "CHUNK_MASTERED")])
+        let w = try await ReaderWindow(chat: tutor)
+        // 1,000 words make two sections.
+        let long = try TestPDF.make((0..<10).map { page in (0..<10).map { line in (0..<10).map { "w\(page)\(line)\($0)" }.joined(separator: " ") }.joined(separator: "\n") })
+        let session = try await w.open(w.add(long))
+        session.railTab = .tutor
+        await w.wait()
+        for text in ["Pages", "Depth", "Learning goal", "Leave blank for the entire document.", "Tests understanding"] { #expect(w.shows(text), "\(text)") }
+        #expect(await w.press("Start session"))
+        #expect(await eventually { w.shows("What do you know?") })
+        await w.wait()
+        #expect(w.shows("Establishing baseline…") && w.shows("Pages 1-10") && w.shows("Comprehension"))
+        func answer(_ text: String) async throws {
+            w.window.makeFirstResponder(w.views(ComposerTextView.self).first)
+            try await w.type(text)
+            await w.key("\r", code: 36)
+        }
+        try await answer("A little")
+        #expect(await eventually { w.shows("First question?") })
+        await w.wait()
+        #expect(!w.shows("Establishing baseline…") && w.shows("Section 1 of 2"))
+        try await answer("Because")
+        #expect(await eventually { w.shows("Section mastered") })
+        #expect(await eventually { w.shows("Second question?") && w.shows("Section 2 of 2") })
+        await w.wait(2.8)
+        #expect(!w.shows("Section mastered"))
+        try await answer("So")
+        #expect(await eventually { w.shows("Mastery achieved") && w.shows("all 2 sections of pages 1-10") })
+        let shown = w.texts().joined(separator: "\n")
+        for hidden in ["hidden", "<response>", "[Session started]", "Let's begin", "I am ready"] { #expect(!shown.contains(hidden), "\(hidden)") }
+        #expect(shown.contains("What do you know?"))
+        session.tutorSetup.goal = "exam"
+        #expect(await w.press("New session"))
+        #expect(w.shows("Leave blank for the entire document.") && session.tutorSetup.goal.isEmpty)
+        await w.close()
+    }
+
+    @Test func theTutorWaitsForTheText() async throws {
+        let gate = Gate(open: false)
+        let w = try await ReaderWindow(extractor: SlowExtractor(gate: gate))
+        let document = try await w.add(paper())
+        w.app.open(document)
+        #expect(await eventually { w.session?.pageCount == 6 })
+        w.session?.railTab = .tutor
+        await w.wait()
+        #expect(w.shows("Waiting for the document’s text…"))
+        await w.press("Start session")
+        #expect(w.app.tutorSessions.isEmpty)
+        w.session?.railTab = .document
+        await w.wait()
+        #expect(w.views(ComposerTextView.self).first?.isEditable == false && w.views(ComposerTextView.self).first?.accessibilityLabel() == "Reading the document…")
+        await gate.open()
+        #expect(await eventually { w.views(ComposerTextView.self).first?.isEditable == true })
+        await w.close()
+    }
+} }
+
+private struct SlowExtractor: TextExtracting {
+    let gate: Gate
+    func extract(_ document: Document, at url: URL) async throws -> ExtractedDocument {
+        try await gate.wait()
+        return try await DocumentExtractor().extract(document, at: url)
     }
 }
 

@@ -19,6 +19,8 @@ public struct TranscriptView<Empty: View>: View {
     @State private var isFollowing = true
     @State private var isAway = false
     @State private var width: CGFloat?
+    /// The first of the messages that are always laid out. See `transcript`.
+    @State private var firstRecent: String?
 
     /// - Parameters:
     ///   - onPage: Goes to a page of the document. References outside `pageCount` are not links.
@@ -31,7 +33,9 @@ public struct TranscriptView<Empty: View>: View {
         documents: LinkedDocuments = .none, onDocumentPage: ((String, Int) -> Void)? = nil,
         onQuote: ((String) -> Void)? = nil, onRetry: ((ChatMessage) -> Void)? = nil, @ViewBuilder empty: () -> Empty
     ) {
-        self.messages = messages.filter { !$0.isHidden }
+        let shown = messages.filter { !$0.isHidden }
+        self.messages = shown
+        _firstRecent = State(initialValue: shown.count > 8 ? shown[shown.count - 8].id : nil)
         self.reply = reply
         self.pageCount = pageCount
         self.onPage = onPage
@@ -71,17 +75,14 @@ public struct TranscriptView<Empty: View>: View {
 
     private var transcript: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: Space.m) {
-                ForEach(rows) { row in
-                    if let message = row.message, message.role == .user {
-                        UserRow(message: message, pageCount: pageCount, documents: documents)
-                    } else {
-                        AnswerRow(
-                            message: row.message, reply: row.id == reply.messageID ? reply : nil, pageCount: pageCount, documents: documents,
-                            onRetry: row.id == messages.last?.id && !reply.isActive ? onRetry : nil
-                        )
-                    }
+            // A lazy stack guesses the height of rows it has not shown. After one long answer the guess for a new
+            // question was so far off that the end of the chat was empty space, so only older messages are lazy.
+            let rows = rows, split = rows.firstIndex { $0.id == firstRecent } ?? 0
+            VStack(alignment: .leading, spacing: Space.m) {
+                if split > 0 {
+                    LazyVStack(alignment: .leading, spacing: Space.m) { ForEach(rows[..<split]) { view(of: $0) } }
                 }
+                ForEach(rows[split...]) { view(of: $0) }
             }
             .padding(Space.m)
             .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 - 2 * Space.m }
@@ -113,15 +114,30 @@ public struct TranscriptView<Empty: View>: View {
         }
     }
 
+    @ViewBuilder private func view(of row: Row) -> some View {
+        if let message = row.message, message.role == .user {
+            UserRow(message: message, pageCount: pageCount, documents: documents)
+        } else {
+            AnswerRow(
+                message: row.message, reply: row.id == reply.messageID ? reply : nil, pageCount: pageCount, documents: documents,
+                onRetry: row.id == messages.last?.id && !reply.isActive ? onRetry : nil
+            )
+        }
+    }
+
     private func scrolled(from old: ScrollState, to new: ScrollState) {
         // Growing text also moves the end away. Only the reader's own scrolling changes following.
         if old.content == new.content, old.viewport == new.viewport, old.offset != new.offset {
             selection.hide()
-            // Any step up lets go; coming within reach of the end takes hold again.
-            isFollowing = new.distance < 150 && (new.offset > old.offset || new.distance < 2)
+            // A step up lets go; coming within reach of the end takes hold again. SwiftUI itself corrects the
+            // position by a point or two when it measures older rows.
+            isFollowing = new.distance < 150 && (new.offset > old.offset || new.distance < 6)
         } else if isFollowing, new.distance > 1 {
             // Rows are measured only once they show, so the end can turn out to be further down than the anchor put it.
             goToEnd()
+        } else if new.distance < 2 {
+            // Scrolled to the end while rows on the way there were being measured.
+            isFollowing = true
         }
         let isAway = !isFollowing && new.distance > 150
         if isAway != self.isAway { self.isAway = isAway }

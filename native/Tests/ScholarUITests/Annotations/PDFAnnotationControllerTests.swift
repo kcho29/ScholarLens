@@ -375,6 +375,37 @@ import Testing
         #expect(host.annotations == [saved])
     }
 
+    @Test func marksStayOnTheirWordsAtAnyZoom() async throws {
+        let host = await AnnotationHost()
+        defer { host.close() }
+        await host.select("Page 1 line 6 the quick")
+        host.controller.perform(.highlight(.blue))
+        await host.wait()
+        let words = host.document.findString("Page 1 line 6 the quick", withOptions: [])[0].bounds(for: host.page(1))
+        for zoom in [0.5, 1, 4.0] {
+            host.pdfView.scaleFactor = zoom
+            host.pdfView.go(to: words, on: host.page(1))
+            await host.wait(0.4)
+            let overlay = try #require(host.controller.overlays[0]), shape = try #require(overlay.shapes.first?.rects.first)
+            let shown = overlay.convert(shape, to: host.pdfView), wanted = host.pdfView.convert(words, from: host.page(1))
+            // Within a point of the page.
+            #expect(abs(shown.minX - wanted.minX) <= zoom && abs(shown.maxX - wanted.maxX) <= zoom && abs(shown.minY - wanted.minY) <= zoom && abs(shown.maxY - wanted.maxY) <= zoom, "zoom \(zoom): \(shown) \(wanted)")
+        }
+    }
+
+    @Test func aLongWordWrapsAndTheCrossDeletes() async throws {
+        let saved = note("one\ntwo\n" + String(repeating: "x", count: 80), x: 20, y: 20)
+        let host = await AnnotationHost(saved: [saved])
+        defer { host.close() }
+        let view = try #require(host.note(saved.id))
+        // Three lines, the last one on several.
+        #expect(view.frame.height > 80 && abs(view.frame.width - NoteView.width) < 1)
+        await host.click(view.convert(CGPoint(x: NoteView.width - 10, y: 8), to: nil))
+        #expect(host.annotations.isEmpty)
+        host.undo.undo()
+        #expect(host.annotations == [saved])
+    }
+
     @Test func deleteKeyRemovesAFocusedNote() async throws {
         let saved = note("bye", x: 20, y: 20)
         let host = await AnnotationHost(saved: [saved])

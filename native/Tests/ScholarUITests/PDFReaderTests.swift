@@ -44,6 +44,23 @@ import Testing
         #expect(reader.crop == 0)
     }
 
+    @Test func cropAndLayoutAreRemembered() throws {
+        // A path keeps the file out of the user's own preferences.
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ScholarLensTests-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let path = folder.appending(path: "preferences").path
+        func reader() throws -> PDFReaderController {
+            let session = ReaderSession(document: Document(name: "a.pdf", kind: .pdf), fileURL: try TestPDF.numbered(3), page: 1)
+            return PDFReaderController(session: session, model: AppModel(services: .stub()), preferences: ReaderPreferences(defaults: UserDefaults(suiteName: path)))
+        }
+        let first = try reader()
+        first.setCrop(8)
+        first.setLayout(.book)
+        let second = try reader()
+        #expect(second.crop == 8 && second.layout == .book)
+    }
+
     @Test func theReaderDrawsAndMakesAnnotations() async throws {
         let f = try await open(TestPDF.numbered(4))
         let annotations = try #require(f.reader.annotations)
