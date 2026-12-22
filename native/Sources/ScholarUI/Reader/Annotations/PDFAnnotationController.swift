@@ -281,10 +281,7 @@ public final class PDFAnnotationController {
         return overlay.markIDs(at: AnnotationGeometry(page: page).percentPoint(from: pdfView.convert(point, to: page)))
     }
 
-    private func activate(_ id: String) {
-        session.activeAnnotationID = id
-        session.railTab = .marginalia
-    }
+    private func activate(_ id: String) { session.activate(id) }
 
     /// The PDF view's own menu with items for what was clicked in front.
     private func contextMenu(for event: NSEvent) -> NSMenu? {

@@ -72,8 +72,7 @@ public final class AnnotationEditor {
     /// Adds an annotation and opens it in the rail.
     public func add(_ annotation: Annotation, actionName: String) {
         insert(annotation, at: model.annotations(for: documentID).count, actionName: actionName)
-        session?.activeAnnotationID = annotation.id
-        session?.railTab = .marginalia
+        session?.activate(annotation.id)
     }
 
     public func delete(_ id: String) {

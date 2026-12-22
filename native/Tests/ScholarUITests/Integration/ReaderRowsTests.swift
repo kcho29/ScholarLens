@@ -24,7 +24,7 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
             "<< /Title (Detail) /Parent 9 0 R /Dest [5 0 R /Fit] >>",
             "<< /Title () /Parent 7 0 R /Prev 8 0 R /Dest [6 0 R /Fit] >>",
         ])
-        let w = try await ReaderWindow()
+        let w = try await WholeWindowHost()
         w.library.library.readerTab = .contents
         let session = try await w.open(w.add(file))
         #expect(session.sections.map(\.title) == ["Part one", "Chapter", "Detail", "Untitled"])
@@ -38,7 +38,7 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
     }
 
     @Test func contentsAreGuessedOrMissedOpenly() async throws {
-        let w = try await ReaderWindow()
+        let w = try await WholeWindowHost()
         w.library.library.readerTab = .contents
         let session = try await w.open(w.add(TestPDF.make(SamplePaper.pages)))
         #expect(await w.press("Method, page 2"))
@@ -52,7 +52,7 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
     // MARK: Files
 
     @Test func aBrokenFileDoesNotStopTheNext() async throws {
-        let w = try await ReaderWindow()
+        let w = try await WholeWindowHost()
         let empty = TestPDF.url(), junk = TestPDF.url()
         try Data().write(to: empty)
         try Data("this is not a pdf".utf8).write(to: junk)
@@ -70,7 +70,7 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
     }
 
     @Test func aScanOpensWithoutText() async throws {
-        let w = try await ReaderWindow()
+        let w = try await WholeWindowHost()
         let session = try await w.open(w.add(TestPDF.make(["", "", ""])))
         #expect(session.pageCount == 3 && session.text?.hasText == false)
         await w.key("f", code: 3, .command)
@@ -89,7 +89,7 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
     // MARK: Pages and zoom
 
     @Test func pagesAreDrawnAtEveryZoom() async throws {
-        let w = try await ReaderWindow()
+        let w = try await WholeWindowHost()
         try await w.open(w.add(paper()))
         let view = try #require(w.pdfView)
         w.window.makeFirstResponder(view)
@@ -107,7 +107,7 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
     }
 
     @Test func thePageFieldSaysWhatIsShown() async throws {
-        let w = try await ReaderWindow()
+        let w = try await WholeWindowHost()
         let session = try await w.open(w.add(paper(5)))
         func field() -> String? { w.views(NSTextField.self).first { $0.isEditable && $0.frame.width > 60 && $0.frame.width < 90 }?.stringValue }
         #expect(field() == "1–2" && w.shows("of 5"))
@@ -126,7 +126,7 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
     }
 
     @Test func thumbnailsOfALongDocumentAreDrawnAsNeeded() async throws {
-        let w = try await ReaderWindow()
+        let w = try await WholeWindowHost()
         w.library.library.readerTab = .pages
         let session = try await w.open(w.add(paper(500)))
         await w.wait(0.5)
@@ -142,7 +142,7 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
     }
 
     @Test func selectedWordsAreCopied() async throws {
-        let w = try await ReaderWindow()
+        let w = try await WholeWindowHost()
         try await w.open(w.add(paper()))
         let view = try #require(w.pdfView), document = try #require(view.document), page = try #require(document.page(at: 0)), next = try #require(document.page(at: 1))
         view.setCurrentSelection(document.selection(from: page, atCharacterIndex: 0, to: next, atCharacterIndex: 14), animate: false)
@@ -157,7 +157,7 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
     // MARK: Find
 
     @Test func findFromTheKeyboard() async throws {
-        let w = try await ReaderWindow()
+        let w = try await WholeWindowHost()
         let first = try await w.add(paper(), name: "First.pdf"), second = try await w.add(paper(), name: "Second.pdf")
         let session = try await w.open(first)
         session.railTab = .document
@@ -196,7 +196,7 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
     }
 
     @Test func findTakesTheKeyboardWhileTheWindowIsBusy() async throws {
-        let w = try await ReaderWindow()
+        let w = try await WholeWindowHost()
         try await w.open(w.add(paper()))
         let busy = Timer.scheduledTimer(withTimeInterval: 0.035, repeats: true) { _ in usleep(30_000) }
         for _ in 0..<10 {
@@ -210,7 +210,7 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
     }
 
     @Test func findingInALongDocumentLeavesTheWindowFree() async throws {
-        let w = try await ReaderWindow()
+        let w = try await WholeWindowHost()
         try await w.open(w.add(paper(400)))
         await w.key("f", code: 3, .command)
         // How long the main thread was ever busy while typing and searching.
@@ -233,7 +233,7 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
     }
 
     @Test(arguments: [1, 4]) func theCurrentMatchIsInView(scale: Int) async throws {
-        let w = try await ReaderWindow()
+        let w = try await WholeWindowHost()
         try await w.open(w.add(paper()))
         let view = try #require(w.pdfView), document = try #require(view.document)
         for _ in 0..<(scale - 1) * 5 { await w.zoom("=") }
@@ -253,7 +253,7 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
     // MARK: Annotations
 
     @Test func theAddNoteButtonPlacesOneNoteOrNone() async throws {
-        let w = try await ReaderWindow()
+        let w = try await WholeWindowHost()
         try await w.open(w.add(paper()))
         await w.press("Add note")
         #expect(w.overlays.allSatisfy { $0.isPlacingNote })
@@ -274,7 +274,7 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
     }
 
     @Test func clickingElsewhereClosesTheActions() async throws {
-        let w = try await ReaderWindow()
+        let w = try await WholeWindowHost()
         try await w.open(w.add(paper()))
         try await w.select("Alpha beta")
         let bar = try #require(w.bar)
@@ -287,7 +287,7 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
     }
 
     @Test func theSelectionStaysWhileAskingForAnExplanation() async throws {
-        let w = try await ReaderWindow()
+        let w = try await WholeWindowHost()
         try await w.open(w.add(paper()))
         try await w.select("Alpha beta")
         await w.key("e", code: 14, [.command, .control])
@@ -301,7 +301,7 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
     }
 
     @Test func aHighlightAsksNobodyAndMovesTheEmphasis() async throws {
-        let w = try await ReaderWindow()
+        let w = try await WholeWindowHost()
         let session = try await w.open(w.add(paper()))
         session.railTab = .tutor
         for (text, key, code) in [("Alpha", "1", 18), ("epsilon", "4", 21)] as [(String, String, UInt16)] {
@@ -323,7 +323,7 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
     // MARK: The notes panel
 
     @Test func theNotesPanelListsOpensAndDeletes() async throws {
-        let w = try await ReaderWindow()
+        let w = try await WholeWindowHost()
         let document = try await w.add(paper(60)), other = try await w.add(paper(), name: "Other.pdf")
         let rect = PercentRect(x: 11, y: 10, width: 20, height: 2)
         w.app.setAnnotations([Annotation(kind: .highlight, page: 1, text: "elsewhere", rects: [rect])], for: other.id)
@@ -378,7 +378,7 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
     }
 
     @Test func aChatIsClearedOnlyWhenConfirmed() async throws {
-        let w = try await ReaderWindow()
+        let w = try await WholeWindowHost()
         let document = try await w.add(paper()), session = try await w.open(document)
         let key = ChatKey.document(document.id)
         session.railTab = .document
@@ -400,7 +400,7 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
     // MARK: Chats
 
     @Test func theProjectChatSaysWhatItSearches() async throws {
-        let w = try await ReaderWindow()
+        let w = try await WholeWindowHost()
         let project = w.app.addProject(name: "Papers")
         try await w.add(paper(), name: "Loose.pdf")
         let session = try await w.open(w.add(paper(), project: project))
@@ -410,7 +410,7 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
         #expect(w.views(NSButton.self).contains { $0.title.contains("Searching in “Papers”") } || w.shows("Searching in “Papers”"))
         await w.close()
         let loose = try #require(w.app.documents.first { $0.name == "Loose.pdf" })
-        let again = try await ReaderWindow()
+        let again = try await WholeWindowHost()
         again.app.addProject(name: "Papers")
         try await again.add(paper(), name: loose.name)
         try await again.open(again.add(paper(), name: "Second.pdf")).railTab = .project
@@ -420,7 +420,7 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
     }
 
     @Test func quotingKeepsTheDraft() async throws {
-        let w = try await ReaderWindow()
+        let w = try await WholeWindowHost()
         let document = try await w.add(paper()), session = try await w.open(document)
         w.app.setChat([ChatMessage(role: .user, content: "Hello"), ChatMessage(role: .assistant, content: (["One line", "Two lines", "Three lines"] + (0..<60).map { "Paragraph \($0)" }).joined(separator: "\n\n"))], for: .document(document.id))
         session.railTab = .document
@@ -458,7 +458,7 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
     }
 
     @Test(arguments: [RailTab.marginalia, .document, .project]) func stopKeepsWhatHasArrived(tab: RailTab) async throws {
-        let w = try await ReaderWindow()
+        let w = try await WholeWindowHost()
         let document = try await w.add(paper()), session = try await w.open(document)
         if tab == .marginalia {
             try await w.select("gamma")
@@ -491,7 +491,7 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
     @Test func aTutorSessionInThePanel() async throws {
         func step(_ text: String, _ status: String = "CONTINUE") -> ScriptedTutor.Step { .raw(tagged(text, evaluation: "hidden", status)) }
         let tutor = ScriptedTutor([step("What do you know?"), step("Good.", "DIAGNOSTIC_COMPLETE"), step("First question?"), step("Right.", "CHUNK_MASTERED"), step("Second question?"), step("The end.", "CHUNK_MASTERED")])
-        let w = try await ReaderWindow(chat: tutor)
+        let w = try await WholeWindowHost(chat: tutor)
         // 1,000 words make two sections.
         let long = try TestPDF.make((0..<10).map { page in (0..<10).map { line in (0..<10).map { "w\(page)\(line)\($0)" }.joined(separator: " ") }.joined(separator: "\n") })
         let session = try await w.open(w.add(long))
@@ -529,7 +529,7 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
 
     @Test func theTutorWaitsForTheText() async throws {
         let gate = Gate(open: false)
-        let w = try await ReaderWindow(extractor: SlowExtractor(gate: gate))
+        let w = try await WholeWindowHost(extractor: SlowExtractor(gate: gate))
         let document = try await w.add(paper())
         w.app.open(document)
         #expect(await eventually { w.session?.pageCount == 6 })
@@ -555,7 +555,7 @@ private struct SlowExtractor: TextExtracting {
     }
 }
 
-extension ReaderWindow {
+extension WholeWindowHost {
     /// Command-plus and the like, without the pauses of `key`.
     func zoom(_ character: String) async {
         let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: character, charactersIgnoringModifiers: character, isARepeat: false, keyCode: 0)!

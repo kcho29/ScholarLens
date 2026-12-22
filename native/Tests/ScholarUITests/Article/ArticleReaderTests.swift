@@ -429,9 +429,11 @@ import WebKit
     // MARK: Position, contents and size
 
     @Test func thePositionIsSavedAndRestored() async throws {
-        let suite = "article-tests-" + UUID().uuidString
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        // A path keeps the file out of the user's Preferences folder.
+        let folder = FileManager.default.temporaryDirectory.appending(path: "article-tests-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let defaults = try #require(UserDefaults(suiteName: folder.appending(path: "preferences").path))
         let positions = ArticlePositions(defaults: defaults)
         defaults.set(["gone": 12], forKey: "reader.articlePositions")
         let source = (1...400).map { "Paragraph \($0) of a long file.\n" }.joined(separator: "\n")

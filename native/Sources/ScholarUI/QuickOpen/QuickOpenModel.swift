@@ -248,9 +248,9 @@ final class QuickOpenModel {
         dismiss()
         switch item.target {
         case .document(let document), .unsearchable(let document, _): open(document)
-        case .passage(let document, let page, _):
+        case .passage(let document, let page, let snippet):
             open(document)
-            if app.reader?.document.id == document.id { app.reader?.go(to: page) }
+            if app.reader?.document.id == document.id { app.reader?.go(to: page, showing: snippet) }
         case .project(let project):
             if app.projects.contains(where: { $0.id == project.id }) { openProject(project) }
         case .command(let command): command.run()

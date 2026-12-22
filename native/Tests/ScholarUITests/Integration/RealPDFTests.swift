@@ -24,7 +24,7 @@ enum SystemPDF: String, CaseIterable, CustomTestStringConvertible {
 
 extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) struct RealPDFTests {
     @Test(arguments: SystemPDF.present) func canBeReadSearchedAndMarked(_ file: SystemPDF) async throws {
-        let w = try await ReaderWindow()
+        let w = try await WholeWindowHost()
         let document = try await w.add(file.url)
         let session = try await w.open(document)
         let pdf = try #require(w.pdfView?.document)
@@ -81,7 +81,7 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
     }
 
     @Test(.enabled(if: SystemPDF.present.contains(.pdfTeXLong))) func aLongManualHasItsOutlineAndLinks() async throws {
-        let w = try await ReaderWindow()
+        let w = try await WholeWindowHost()
         let session = try await w.open(w.add(SystemPDF.pdfTeXLong.url))
         #expect(session.sections.count > 20)
         #expect(session.sections.allSatisfy { 1 <= $0.startPage && $0.startPage <= $0.endPage && $0.endPage <= session.pageCount })

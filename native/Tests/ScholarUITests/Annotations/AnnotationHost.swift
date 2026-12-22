@@ -78,7 +78,14 @@ final class AnnotationHost {
     }
 
     /// Lets PDFKit, SwiftUI and the settle timer run, and queued events arrive.
-    func wait(_ seconds: Double = 0.25) async { try? await Task.sleep(for: .seconds(seconds)) }
+    func wait(_ seconds: Double = 0.25) async {
+        await Settling.wait(atLeast: seconds) {
+            [annotations.count, session.activeAnnotationID, window.firstResponder.map(ObjectIdentifier.init), pdfView.currentSelection?.string]
+                + controller.overlays.values.flatMap { overlay in
+                    [AnyHashable(overlay.shapes.count)] + overlay.notes.values.map { AnyHashable(NSStringFromRect($0.frame)) }.sorted { "\($0)" < "\($1)" }
+                }
+        }
+    }
 
     func page(_ number: Int) -> PDFPage { document.page(at: number - 1)! }
 

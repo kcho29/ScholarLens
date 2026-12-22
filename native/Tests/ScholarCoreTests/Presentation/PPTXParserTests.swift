@@ -42,6 +42,15 @@ import ZIPFoundation
         #expect(try PPTXParser().parse(Deck.write(single: Deck.slide(body))).slides.first?.paragraphs == ["Kept"])
     }
 
+    @Test func tablesAndGroupsKeepTheirParagraphsApart() throws {
+        func cell(_ text: String) -> String { "<a:tc><a:txBody><a:p><a:r><a:t>\(text)</a:t></a:r></a:p></a:txBody></a:tc>" }
+        let table = "<p:graphicFrame><a:graphic><a:graphicData><a:tbl><a:tr>\(cell("a"))\(cell("b"))</a:tr><a:tr>\(cell("c"))\(cell("d"))</a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>"
+        let group = "<p:grpSp>\(Deck.shape("Outer"))<p:grpSp>\(Deck.shape("Inner"))</p:grpSp></p:grpSp>"
+        let slide = try PPTXParser().parse(Deck.write(single: Deck.slide(Deck.shape("Title", placeholder: "title") + table + group))).slides.first
+        #expect(slide?.paragraphs == ["Title", "a", "b", "c", "d", "Outer", "Inner"])
+        #expect(slide?.title == "Title")
+    }
+
     @Test func alternateContentIsReadOnce() throws {
         let body = """
         <mc:AlternateContent><mc:Choice Requires="x">\(Deck.shape("New"))</mc:Choice><mc:Fallback>\(Deck.shape("Old"))</mc:Fallback></mc:AlternateContent>

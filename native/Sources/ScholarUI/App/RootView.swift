@@ -16,13 +16,13 @@ public struct RootView: View {
             SidebarView().navigationSplitViewColumnWidth(min: 200, ideal: 280, max: 500)
         } detail: {
             if let reader = model.reader {
-                ReaderView(session: reader)
-                    .id(reader.document.id)
+                ReaderSplit(showsRail: library.showsRail, railWidth: $library.railWidth) {
+                    ReaderView(session: reader).id(reader.document.id)
+                } rail: {
+                    RailView(session: reader)
+                }
                     // The session keeps the document as it was when opened, so look up the current name.
                     .navigationTitle(library.document(reader.document.id)?.name ?? reader.document.name)
-                    .inspector(isPresented: $library.showsRail) {
-                        RailView(session: reader).inspectorColumnWidth(min: 300, ideal: 380, max: 600)
-                    }
                     .toolbar {
                         ToolbarItem(placement: .navigation) {
                             Button("Library", systemImage: "chevron.backward") { model.closeReader() }
@@ -42,9 +42,8 @@ public struct RootView: View {
         .readableText()
         .quickOpen()
         .background(WindowObserver(onActivate: { library.isWindowActive = true }, onLeave: { library.isWindowActive = false }, onClose: {}))
-        .onChange(of: model.reader?.annotationRequests) {
-            // Its thread or note is in the side panel.
-            if model.reader?.activeAnnotationID != nil { library.showsRail = true }
+        .onChange(of: model.reader?.railRequests) { _, count in
+            if let count, count > 0 { library.showsRail = true }
         }
         .onChange(of: model.reader?.isFullScreen ?? false) { _, isFullScreen in
             if isFullScreen {

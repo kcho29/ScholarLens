@@ -11,7 +11,7 @@ import Testing
 
 /// The whole main window far off screen, driven with real events. What it opens are real PDFs.
 @MainActor
-final class ReaderWindow {
+final class WholeWindowHost {
     let chat = ScriptedChat(), store = InMemoryStore()
     let library: LibraryFixture
     let app: AppModel
@@ -75,7 +75,9 @@ final class ReaderWindow {
         return try #require(app.reader)
     }
 
-    func wait(_ seconds: Double = 0.3) async { try? await Task.sleep(for: .seconds(seconds)) }
+    func wait(_ seconds: Double = 0.3) async {
+        await Settling.wait(atLeast: seconds) { [window.firstResponder.map(ObjectIdentifier.init), session?.currentPage, session?.activeAnnotationID] }
+    }
 
     // MARK: Looking
 

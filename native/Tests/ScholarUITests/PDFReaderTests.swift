@@ -432,7 +432,8 @@ extension WholeWindow { @MainActor @Suite(.serialized) struct PDFReaderTests {
             let f = try await open(url)
             #expect(f.reader.phase == .failed(error))
             f.reader.nextPage()
-            #expect(!f.reader.perform(.toggleFullScreen))
+            // Full screen can still be left, but there is no page to turn.
+            #expect(!f.reader.perform(.nextPage))
         }
     }
 

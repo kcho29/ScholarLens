@@ -5,13 +5,13 @@ import Testing
 @testable import ScholarUI
 
 /// The page, its annotations, the side panel and the window together.
-extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) struct ReaderWindowTests {
+extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) struct PDFWindowTests {
     private func paper(_ pages: Int = 6) throws -> URL {
         try TestPDF.make((1...pages).map { "This is page \($0).\nAlpha beta gamma on sheet \($0).\nDelta epsilon zeta." })
     }
 
     @Test func highlightsFromTheKeyboard() async throws {
-        let w = try await ReaderWindow()
+        let w = try await WholeWindowHost()
         try await w.open(w.add(paper()))
         try await w.select("Alpha beta")
         #expect(w.bar != nil)
@@ -25,7 +25,7 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
     }
 
     @Test func aThreadOpensInThePanelAndIsAnswered() async throws {
-        let w = try await ReaderWindow()
+        let w = try await WholeWindowHost()
         w.library.library.showsRail = false
         let document = try await w.add(paper())
         try await w.open(document)
@@ -66,7 +66,7 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
     }
 
     @Test func clickingTheOpenHighlightBringsTheHiddenPanelBack() async throws {
-        let w = try await ReaderWindow()
+        let w = try await WholeWindowHost()
         try await w.open(w.add(paper()))
         try await w.select("Alpha beta")
         await w.key("1", code: 18, [.command, .control])
@@ -79,7 +79,7 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
     }
 
     @Test func aNotePlacedFromTheToolbarSurvivesQuitting() async throws {
-        let w = try await ReaderWindow()
+        let w = try await WholeWindowHost()
         let document = try await w.add(paper())
         try await w.open(document)
         #expect(await w.press("Add note"))
@@ -96,7 +96,7 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
     }
 
     @Test func aPageTurnedJustBeforeQuittingIsRemembered() async throws {
-        let w = try await ReaderWindow()
+        let w = try await WholeWindowHost()
         let document = try await w.add(paper())
         try await w.open(document)
         w.window.makeFirstResponder(w.pdfView)
@@ -108,7 +108,7 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
     }
 
     @Test func leavingADocumentSavesItsOpenNoteWhateverComesNext() async throws {
-        let w = try await ReaderWindow()
+        let w = try await WholeWindowHost()
         let first = try await w.add(paper(), name: "First.pdf"), second = try await w.add(paper(), name: "Second.pdf")
         try await w.open(first)
         #expect(await w.press("Add note"))
@@ -127,7 +127,7 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
     }
 
     @Test func deletingADocumentWithAnOpenNoteLeavesNothingBehind() async throws {
-        let w = try await ReaderWindow()
+        let w = try await WholeWindowHost()
         let document = try await w.add(paper())
         try await w.open(document)
         #expect(await w.press("Add note"))
@@ -142,7 +142,7 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
     }
 
     @Test func undoGoesThroughPageAndPanelInOrder() async throws {
-        let w = try await ReaderWindow()
+        let w = try await WholeWindowHost()
         let document = try await w.add(paper())
         try await w.open(document)
         try await w.select("Alpha beta")
@@ -170,7 +170,7 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
     }
 
     @Test func findingKeepsTheSelectionUsable() async throws {
-        let w = try await ReaderWindow()
+        let w = try await WholeWindowHost()
         try await w.open(w.add(paper()))
         try await w.select("Alpha beta")
         await w.key("f", code: 3, .command)
@@ -191,7 +191,7 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
     }
 
     @Test func turningThePageTakesTheActionsAway() async throws {
-        let w = try await ReaderWindow()
+        let w = try await WholeWindowHost()
         try await w.open(w.add(paper()))
         try await w.select("Alpha beta")
         #expect(w.bar != nil)
@@ -201,8 +201,42 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
         await w.close()
     }
 
+    /// With a Korean layout the F key types ㄹ.
+    @Test func shortcutsWorkWithAKoreanLayout() async throws {
+        let w = try await WholeWindowHost()
+        try await w.open(w.add(paper()))
+        w.window.makeFirstResponder(w.pdfView)
+        await w.key("ㄹ", code: 3, .command)
+        #expect(await eventually { !w.views(FindField.Field.self).isEmpty })
+        await w.escape()
+        await w.key("ㄹ", code: 3)
+        #expect(w.window.isInFullScreen)
+        await w.close()
+    }
+
+    @Test func aPDFThatDoesNotOpenLetsFullScreenGo() async throws {
+        let w = try await WholeWindowHost()
+        let junk = TestPDF.url()
+        try Data("not a PDF".utf8).write(to: junk)
+        let good = try await w.add(paper()), bad = try await w.add(junk, name: "Bad.pdf")
+        try await w.open(good)
+        w.window.makeFirstResponder(w.pdfView)
+        await w.key("f", code: 3)
+        #expect(w.window.isInFullScreen)
+        w.app.open(bad)
+        #expect(await eventually { w.control("Try again") != nil })
+        await w.wait()
+        await w.escape()
+        #expect(!w.window.isInFullScreen)
+        await w.key("f", code: 3)
+        #expect(w.window.isInFullScreen)
+        await w.key("f", code: 3)
+        #expect(!w.window.isInFullScreen)
+        await w.close()
+    }
+
     @Test func escapeClosesWhatIsInFrontFirst() async throws {
-        let w = try await ReaderWindow()
+        let w = try await WholeWindowHost()
         try await w.open(w.add(paper()))
         w.window.makeFirstResponder(w.pdfView)
         await w.key("f", code: 3)
@@ -227,7 +261,7 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
     }
 
     @Test func fullScreenHidesTheSidebarAndPutsItBack() async throws {
-        let w = try await ReaderWindow()
+        let w = try await WholeWindowHost()
         let first = try await w.add(paper(), name: "First.pdf"), second = try await w.add(paper(), name: "Second.pdf")
         try await w.open(first)
         let split = try #require(w.views(NSSplitView.self).first)
@@ -252,7 +286,7 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
     }
 
     @Test func switchingDocumentsQuicklyEndsAtTheLast() async throws {
-        let w = try await ReaderWindow()
+        let w = try await WholeWindowHost()
         var documents: [Document] = []
         for count in 3...7 { documents.append(try await w.add(paper(count), name: "\(count).pdf")) }
         for round in 0..<12 {
@@ -269,7 +303,7 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
     }
 
     @Test func aNewFileReplacesTheOpenOne() async throws {
-        let w = try await ReaderWindow()
+        let w = try await WholeWindowHost()
         let document = try await w.add(paper(3))
         try await w.open(document)
         try await w.select("Alpha beta")
@@ -289,7 +323,7 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
     }
 
     @Test func quickOpenLeavesAnAnswerRunning() async throws {
-        let w = try await ReaderWindow()
+        let w = try await WholeWindowHost()
         let first = try await w.add(paper(), name: "First.pdf"), second = try await w.add(paper(), name: "Second.pdf")
         try await w.open(first)
         try await w.select("gamma")
@@ -313,7 +347,7 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
     }
 
     @Test func quittingMidAnswerKeepsWhatArrived() async throws {
-        let w = try await ReaderWindow()
+        let w = try await WholeWindowHost()
         let document = try await w.add(paper())
         try await w.open(document)
         try await w.select("gamma")
@@ -329,7 +363,7 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
     }
 
     @Test func anUnlockedPDFIsReadForItsThreads() async throws {
-        let w = try await ReaderWindow()
+        let w = try await WholeWindowHost()
         let locked = try TestPDF.edit(paper(), options: [.userPasswordOption: "open", .ownerPasswordOption: "own"]) { _ in }
         let document = try await w.add(locked)
         w.app.open(document)
@@ -347,7 +381,7 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
     }
 
     @Test func changingTheWindowKeepsThePlace() async throws {
-        let w = try await ReaderWindow()
+        let w = try await WholeWindowHost()
         try await w.open(w.add(paper()))
         w.session?.go(to: 2)
         await w.wait()

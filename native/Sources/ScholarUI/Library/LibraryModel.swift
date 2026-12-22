@@ -58,6 +58,8 @@ public final class LibraryModel {
     /// The main window has the keyboard, not Settings, a sheet or a file dialog.
     var isWindowActive = false
     var showsRail = true
+    /// Kept between launches.
+    var railWidth = RailWidth.standard { didSet { defaults.set(Double(railWidth), forKey: Key.railWidth) } }
     var readerTab = ReaderTab.documents
     /// Set to open the Quick Look panel.
     var previewURL: URL?
@@ -86,12 +88,14 @@ public final class LibraryModel {
 
     private enum Key {
         static let appearance = "library.appearance"
+        static let railWidth = "library.railWidth"
         static let scope = "library.scope", openDocument = "library.openDocument", lastOpened = "library.lastOpened"
     }
 
     public init(app: AppModel, defaults: UserDefaults = .standard) {
         self.app = app
         self.defaults = defaults
+        if let width = defaults.object(forKey: Key.railWidth) as? Double { railWidth = width }
         lastOpened = defaults.dictionary(forKey: Key.lastOpened) as? [String: Date] ?? [:]
     }
 

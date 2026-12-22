@@ -41,9 +41,10 @@ struct PDFReaderContent: View {
     var body: some View {
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(SlidesWindowReader { [weak reader] in reader?.attach(to: $0) })
             .task { await reader.open() }
             .onChange(of: session.navigation?.token, initial: true) {
-                if let page = session.navigation?.page { reader.go(to: page) }
+                if let page = session.navigation?.page { reader.go(to: page, showing: session.passage) }
             }
             .windowToolbarFullScreenVisibility(.onHover)
     }
