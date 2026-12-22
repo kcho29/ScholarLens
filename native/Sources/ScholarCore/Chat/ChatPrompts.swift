@@ -1,7 +1,7 @@
 import Foundation
 
-/// The web app's prompts, word for word. `PromptParityTests` compares them with what `llm.js` sends,
-/// so change both or neither.
+/// The web app's prompts, word for word but for the differences that `PromptParityTests` lists, each made because of
+/// what real models answered. The test compares the rest with what `llm.js` sends.
 enum ChatPrompts {
     static let separator = "\n\n---\n\n"
 
@@ -41,7 +41,7 @@ enum ChatPrompts {
             - Explain only what is highlighted - do not elaborate extensively on tangential concepts
             - Use the surrounding document context as background reference, not as content to explain
             - Keep responses brief (2-4 short paragraphs max) unless the user asks for more detail
-            - If they ask about content that hasn't appeared yet, note they'll see it later
+            - The document text you have ends at page \(page). If the answer depends on what comes after it, such as a result or conclusion, say that it has not come up yet and do not guess it
 
             Write clearly and use markdown formatting (such as tables or lists) when it helps organize complex information. Use LaTeX for anything mathematical.
             """
