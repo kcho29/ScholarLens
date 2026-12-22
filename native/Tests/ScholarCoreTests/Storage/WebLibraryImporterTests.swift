@@ -246,4 +246,47 @@ private let projectID = "proj-1690000000000-abc"
         #expect(library.contents.readingPositions.isEmpty)
         #expect(library.contents.settings.tunnel.port == 22)
     }
+
+    // MARK: Changes made while importing
+
+    /// Writes straight to the store before each record, as another part of the app could.
+    @Test func eachRecordIsMergedWithTheStoreAsItIsThen() async throws {
+        _ = try await run()
+        try folder.write(stateJSON.replacingOccurrences(of: #"{"id":"margin-empty"}, null"#, with: #"{"id":"margin-new","type":"highlight","text":"new","page":1}"#), to: "web/.scholarlens-data/state.json")
+        let store = store, secrets = secrets
+        let mine = Annotation(id: "mine", kind: .comment, page: 1)
+        let report = try await WebLibraryImporter(secrets: secrets) { record in
+            if case .annotations = record {
+                try await store.save(store.load().annotations[pdfID]! + [mine], for: pdfID)
+            }
+            return try await store.merge(record)
+        }.importLibrary(from: web)
+        let ids = try #require(try await store.load().annotations[pdfID]).map(\.id)
+        #expect(report.annotations == 1)
+        #expect(ids.suffix(2) == ["mine", "margin-new"] && ids.count == 8)
+    }
+
+    @Test func simultaneousMergesAllLand() async throws {
+        let store = store
+        try await store.save(Document(id: "d", name: "d", kind: .text), data: Data())
+        try await store.save(Project(id: "p", name: "p"))
+        try await withThrowingTaskGroup(of: MergeResult.self) { group in
+            for index in 0..<100 {
+                group.addTask { try await store.merge(.annotations([Annotation(id: "\(index)", kind: .comment, page: 1)], documentID: "d")) }
+                group.addTask { try await store.merge(.tutorSession(TutorSession(scope: "\(index)", depth: .recall, chunks: []), documentID: "d")) }
+            }
+            var added = 0
+            for try await result in group where result == .added(1) { added += 1 }
+            #expect(added == 101)
+        }
+        #expect(try await store.load().annotations["d"]?.count == 100)
+    }
+
+    @Test func aDamagedRecordIsSetAsideBeforeMergingIntoIt() async throws {
+        try await store.save(Document(id: "d", name: "d", kind: .text), data: Data())
+        try folder.write("{", to: "native/annotations/d.json")
+        #expect(try await store.merge(.annotations([Annotation(id: "w", kind: .comment, page: 1)], documentID: "d")) == .added(1))
+        #expect(try await store.load().annotations["d"]?.map(\.id) == ["w"])
+        #expect(folder.files().contains { $0.hasPrefix("native/damaged/annotations-d-") })
+    }
 }

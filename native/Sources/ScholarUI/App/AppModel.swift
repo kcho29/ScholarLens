@@ -4,10 +4,16 @@ import ScholarCore
 
 /// The library and everything saved with it. Views change state only through these methods,
 /// which update memory first and then persist in order.
+///
+/// Edits save whole lists, so memory must always hold everything the store does. Anything else that adds to the
+/// library while it is open goes through `merge`, never straight to the store.
 @MainActor @Observable
 public final class AppModel {
     public private(set) var projects: [Project] = []
-    public private(set) var documents: [Document] = []
+    public private(set) var documents: [Document] = [] {
+        // The one place the search index learns about changes. It compares, so repeated calls cost little.
+        didSet { updateIndex() }
+    }
     public private(set) var annotations: [String: [Annotation]] = [:]
     public private(set) var chats: [ChatKey: [ChatMessage]] = [:]
     public private(set) var tutorSessions: [String: TutorSession] = [:]
@@ -28,17 +34,29 @@ public final class AppModel {
     /// Shown as an alert by the root view.
     public var errorMessage: String?
 
+    /// Drafts and answers in progress. They outlive the views that show them.
+    @ObservationIgnored public let conversations = Conversations()
     @ObservationIgnored public let services: AppServices
     @ObservationIgnored private var lastWrite: Task<Void, Never>?
     @ObservationIgnored private var writeCount = 0
     @ObservationIgnored private(set) lazy var settingsEditor = SettingsEditor(app: self)
+    @ObservationIgnored private(set) lazy var quickOpen = QuickOpenModel(app: self)
     @ObservationIgnored private(set) lazy var modelManager = ModelManager(app: self)
 
     public init(services: AppServices) { self.services = services }
 
+    /// Reads the library from the store. Starts over when something changed meanwhile, because what was read is then
+    /// out of date, and even showing it briefly would let the next edit save it.
     public func load() async {
         do {
-            let saved = try await services.store.load()
+            var saved: LibrarySnapshot
+            var seen: Int
+            repeat {
+                // Counted before waiting, so that a write queued during the wait counts as a change.
+                seen = writeCount
+                await flush()
+                saved = try await services.store.load()
+            } while writeCount != seen
             projects = saved.projects
             documents = saved.documents
             annotations = saved.annotations
@@ -54,15 +72,47 @@ public final class AppModel {
         }
     }
 
-    /// Reads the library again after something else, such as an import, has written to the store.
-    /// Repeats when a change was made meanwhile, so what was read never replaces it.
-    func reload() async {
-        var seen: Int
-        repeat {
-            await flush()
-            seen = writeCount
-            await load()
-        } while writeCount != seen
+    /// Combines one imported record with the library. Memory changes at once and the store repeats the same step in
+    /// its turn, so edits made before are kept and edits made after already include what was imported.
+    /// When this throws, memory may be ahead of the store: call `load()`.
+    func merge(_ record: ImportedRecord) async throws -> MergeResult {
+        guard isLoaded else { throw CocoaError(.fileWriteUnknown) }
+        var library = LibrarySnapshot()
+        library.projects = projects
+        library.documents = documents
+        library.annotations = annotations
+        library.chats = chats
+        library.tutorSessions = tutorSessions
+        library.readingPositions = readingPositions
+        library.settings = settings
+        let result = library.merge(record)
+        guard case .added = result else { return result }
+
+        switch record {
+        case .document(let document, _): return try await mergeDocument(document, record)
+        case .project: projects = library.projects
+        case .annotations: annotations = library.annotations
+        case .chat: chats = library.chats
+        case .tutorSession: tutorSessions = library.tutorSessions
+        case .readingPositions: readingPositions = library.readingPositions
+        case .settings: settings = library.settings
+        }
+        _ = try await enqueue { try await $0.merge(record) }.value
+        return result
+    }
+
+    /// A document appears only once its file is in place, so that it can be opened.
+    private func mergeDocument(_ document: Document, _ record: ImportedRecord) async throws -> MergeResult {
+        let result = try await enqueue { try await $0.merge(record) }.value
+        guard result != .unreadableFile, !documents.contains(where: { $0.id == document.id }) else { return result }
+        documents.append(document)
+        if let id = document.projectID, !projects.contains(where: { $0.id == id }) {
+            // The project was deleted while the file was being copied.
+            var unfiled = document
+            unfiled.projectID = nil
+            update(unfiled)
+        }
+        return result
     }
 
     // MARK: Projects
@@ -84,6 +134,7 @@ public final class AppModel {
     /// Documents in the project are kept and become unfiled.
     public func deleteProject(_ id: String) {
         projects.removeAll { $0.id == id }
+        conversations.discard(.project(id))
         chats[.project(id)] = nil
         if selectedProjectID == id { selectedProjectID = nil }
         for document in documents where document.projectID == id {
@@ -104,21 +155,32 @@ public final class AppModel {
     /// Like `addDocument`, for callers that report failures themselves.
     public func importDocument(_ document: Document, data: Data) async throws {
         try await services.store.save(document, data: data)
+        // A load may have picked it up already, or may be about to finish without it.
         writeCount += 1
-        documents.append(document)
+        if !documents.contains(where: { $0.id == document.id }) { documents.append(document) }
     }
 
     /// Swaps a document's file for a newer version. Its notes, chats and position are kept.
     public func replaceContents(of document: Document, with data: Data) async throws {
-        try await services.store.save(document, data: data)
-        writeCount += 1
         guard let index = documents.firstIndex(where: { $0.id == document.id }) else { return }
+        let old = documents[index]
         documents[index] = document
+        do {
+            // In the queue, so that renaming or deleting the document meanwhile has the last word.
+            try await enqueue { try await $0.save(document, data: data) }.value
+        } catch {
+            if let index = documents.firstIndex(of: document) { documents[index] = old }
+            throw error
+        }
+        // The index may have looked before the new file was in place.
+        updateIndex()
         if reader?.document.id == document.id {
             reader = nil
-            open(document)
+            open(documents.first { $0.id == document.id } ?? document)
         }
     }
+
+    private func updateIndex() { services.index?.follow(documents, in: services.store, using: services.extractor) }
 
     @discardableResult
     public func addDocument(_ document: Document, data: Data) async -> Bool {
@@ -140,6 +202,7 @@ public final class AppModel {
     public func deleteDocument(_ id: String) {
         if reader?.document.id == id { reader = nil }
         documents.removeAll { $0.id == id }
+        conversations.discardAll(of: id)
         annotations[id] = nil
         chats[.document(id)] = nil
         tutorSessions[id] = nil
@@ -167,6 +230,7 @@ public final class AppModel {
 
     public func setAnnotations(_ list: [Annotation], for documentID: String) {
         annotations[documentID] = list
+        conversations.discardThreads(of: documentID, except: Set(list.map(\.id)))
         persist { try await $0.save(list, for: documentID) }
     }
 
@@ -194,6 +258,8 @@ public final class AppModel {
 
     public func setTutorSession(_ session: TutorSession?, for documentID: String) {
         tutorSessions[documentID] = session
+        // An answer still on its way must not bring an ended session back.
+        if session?.isActive != true { conversations.discard(.tutor(documentID)) }
         persist { try await $0.save(session, for: documentID) }
     }
 
@@ -220,13 +286,27 @@ public final class AppModel {
 
     private func persist(_ write: @escaping @Sendable (any LibraryStore) async throws -> Void) {
         guard isLoaded else { return }
+        enqueue { [weak self] store in
+            do { try await write(store) }
+            catch { await self?.reportUnsaved(error) }
+        }
+    }
+
+    private func reportUnsaved(_ error: any Error) {
+        errorMessage = "A change could not be saved. \(error.localizedDescription)"
+    }
+
+    /// Runs after every earlier write, and before every later one.
+    @discardableResult
+    private func enqueue<Value: Sendable>(_ write: @escaping @Sendable (any LibraryStore) async throws -> Value) -> Task<Value, any Error> {
         writeCount += 1
         let store = services.store
         let previous = lastWrite
-        lastWrite = Task { [weak self] in
+        let task = Task {
             await previous?.value
-            do { try await write(store) }
-            catch { self?.errorMessage = "A change could not be saved. \(error.localizedDescription)" }
+            return try await write(store)
         }
+        lastWrite = Task { _ = await task.result }
+        return task
     }
 }

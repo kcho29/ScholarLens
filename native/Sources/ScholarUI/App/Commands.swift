@@ -38,6 +38,7 @@ public struct AppCommands: Commands {
                 }
             }
             .disabled(library.recentDocuments.isEmpty)
+            QuickOpenMenuItem(app: app)
             Divider()
             Group {
                 Button("Open") { if let first = library.selectedDocuments.first { library.open(first.id) } }

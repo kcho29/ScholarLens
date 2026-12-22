@@ -20,11 +20,20 @@ public struct LiveChatService: ChatService {
     }
 
     public func stream(_ request: ChatRequest, settings: AppSettings) -> AsyncThrowingStream<String, Error> {
+        answer(request, settings: settings, text: { $0 }, cutOff: nil)
+    }
+
+    public func events(_ request: ChatRequest, settings: AppSettings) -> AsyncThrowingStream<ChatEvent, Error> {
+        answer(request, settings: settings, text: ChatEvent.text, cutOff: .cutOff)
+    }
+
+    private func answer<Element: Sendable>(_ request: ChatRequest, settings: AppSettings, text: @escaping @Sendable (String) -> Element, cutOff: Element?) -> AsyncThrowingStream<Element, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
                 do {
-                    let result = try await run(request, settings: settings) { continuation.yield($0) }
+                    let result = try await run(request, settings: settings) { continuation.yield(text($0)) }
                     if result.isEmpty { throw result.emptyError }
+                    if result.hitLimit, let cutOff { continuation.yield(cutOff) }
                     continuation.finish()
                 } catch {
                     // Stopping on purpose is not a failure.
@@ -44,6 +53,7 @@ public struct LiveChatService: ChatService {
             }
             var reply = parser.finish()
             reply.status = turn.accepted(reply.status)
+            reply.isCutOff = result.hitLimit
             if reply.content.isEmpty, reply.status == .continue { throw result.emptyError }
             if !reply.content.isEmpty { onPartial(reply.content) }
             return reply

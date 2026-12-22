@@ -95,10 +95,12 @@ final class ArticleReader: NSObject {
 
     /// `Bundle.module` traps when an app was assembled by hand, so look inside the app first.
     nonisolated private static func readabilitySource() throws -> String {
-        let path = "Resources/Readability.js"
-        let packaged = Bundle.main.resourceURL?.appending(path: "ScholarLens_ScholarCore.bundle/\(path)")
-        if let packaged, let source = try? String(contentsOf: packaged, encoding: .utf8) { return source }
-        return try String(contentsOf: Bundle.module.bundleURL.appending(path: path), encoding: .utf8)
+        let packaged = Bundle.main.resourceURL.flatMap { Bundle(url: $0.appending(path: "ScholarLens_ScholarCore.bundle")) }
+        // Asking the bundle finds the file whichever build system laid it out.
+        guard let url = (packaged ?? .module).url(forResource: "Readability", withExtension: "js", subdirectory: "Resources") else {
+            throw CocoaError(.fileNoSuchFile)
+        }
+        return try String(contentsOf: url, encoding: .utf8)
     }
 }
 

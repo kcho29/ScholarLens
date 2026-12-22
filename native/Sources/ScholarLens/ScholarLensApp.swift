@@ -43,6 +43,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let model = Self.model else { return .terminateNow }
         Self.library?.saveSession()
+        // Keeps the text of an answer that is still arriving.
+        model.conversations.stopAll()
         Task {
             await model.flush()
             LibraryModel.removePreviews()

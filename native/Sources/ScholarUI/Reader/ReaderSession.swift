@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import Observation
 import ScholarCore
@@ -39,6 +40,8 @@ public final class ReaderSession {
 
     public var railTab: RailTab = .marginalia
     public var activeAnnotationID: String?
+    /// Set by viewers with a full-screen mode, so the window can hide what surrounds the page.
+    public var isFullScreen = false
     /// Quoted into the composer of whichever chat is showing.
     public var pendingQuote: String?
 
@@ -47,6 +50,8 @@ public final class ReaderSession {
 
     /// Set by viewers that can picture the current page, for vision models.
     @ObservationIgnored public var renderCurrentPage: (@MainActor () async -> Data?)?
+    /// Set by viewers with page thumbnails, once they can draw them. Takes a 1-based page.
+    public var thumbnail: (@MainActor (Int) async -> CGImage?)?
 
     public init(document: Document, fileURL: URL, page: Int) {
         self.document = document

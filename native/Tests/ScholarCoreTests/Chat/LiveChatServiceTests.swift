@@ -52,6 +52,18 @@ struct LiveChatServiceTests {
         #expect(try await LiveChatService.test().answer(.endpoint(partial.baseURL)) == "Some text")
     }
 
+    @Test func reportsAnswersCutOffByTheLengthLimit() async throws {
+        func events(_ chat: LiveChatService, _ settings: AppSettings) async throws -> [ChatEvent] {
+            try await chat.events(.init(messages: [.init(role: .user, content: "Hi")]), settings: settings).reduce(into: []) { $0.append($1) }
+        }
+        let cut = try await LoopbackServer(.stream(delta("Some text", finish: "length") + done))
+        #expect(try await events(.test(), .endpoint(cut.baseURL)) == [.text("Some text"), .cutOff])
+        let whole = try await LoopbackServer(.stream(delta("Some text", finish: "stop") + done))
+        #expect(try await events(.test(), .endpoint(whole.baseURL)) == [.text("Some text")])
+        let gemini = try await LoopbackServer(.stream(#"data: {"candidates":[{"content":{"parts":[{"text":"Hi"}]},"finishReason":"MAX_TOKENS"}]}"# + "\n\n"))
+        #expect(try await events(.test(key: "k", gemini: gemini.origin), .gemini) == [.text("Hi"), .cutOff])
+    }
+
     @Test func readsServersThatIgnoreStreaming() async throws {
         let server = try await LoopbackServer(.json(#"{"choices":[{"message":{"content":"<think>x</think>Whole"},"finish_reason":"stop"}]}"#))
         #expect(try await LiveChatService.test().answer(.endpoint(server.baseURL)) == "Whole")

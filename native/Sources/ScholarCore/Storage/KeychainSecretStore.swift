@@ -28,46 +28,58 @@ public final class KeychainSecretStore: SecretStore {
     }
 
     public func geminiKey() -> String? {
-        cached.withLock { cached in
-            if case .value(let key) = cached { return key }
-            var query = query
-            query[kSecReturnData] = true
-            query[kSecMatchLimit] = kSecMatchLimitOne
-            var result: CFTypeRef?
-            switch SecItemCopyMatching(query as CFDictionary, &result) {
-            case errSecSuccess:
-                let key = (result as? Data).flatMap { String(data: $0, encoding: .utf8) }
-                cached = .value(key)
-                return key
-            case errSecItemNotFound:
-                cached = .value(nil)
-                return nil
-            default:
-                // Locked or refused. Ask again next time.
-                return nil
-            }
+        // Locked or refused reads as no key. The next call asks again.
+        cached.withLock { try? read(&$0) }
+    }
+
+    private func read(_ cached: inout Cached) throws -> String? {
+        if case .value(let key) = cached { return key }
+        var query = query
+        query[kSecReturnData] = true
+        query[kSecMatchLimit] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        switch SecItemCopyMatching(query as CFDictionary, &result) {
+        case errSecSuccess:
+            let key = (result as? Data).flatMap { String(data: $0, encoding: .utf8) }
+            cached = .value(key)
+            return key
+        case errSecItemNotFound:
+            cached = .value(nil)
+            return nil
+        case let status:
+            throw KeychainError(status: status)
         }
     }
 
     /// nil or a blank string removes the key.
     public func setGeminiKey(_ key: String?) throws {
         let trimmed = key?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        try cached.withLock { try write(trimmed, &$0) }
+    }
+
+    public func mergeGeminiKey(_ key: String) throws -> MergeResult {
         try cached.withLock { cached in
-            if trimmed.isEmpty {
-                let status = SecItemDelete(query as CFDictionary)
-                guard status == errSecSuccess || status == errSecItemNotFound else { throw KeychainError(status: status) }
-                cached = .value(nil)
-                return
-            }
-            let value = [kSecValueData: Data(trimmed.utf8)] as [CFString: Any]
-            var status = SecItemUpdate(query as CFDictionary, value as CFDictionary)
-            if status == errSecItemNotFound {
-                let item = query.merging(value) { $1 }.merging([kSecAttrLabel: "ScholarLens Gemini key"]) { $1 }
-                status = SecItemAdd(item as CFDictionary, nil)
-            }
-            guard status == errSecSuccess else { throw KeychainError(status: status) }
-            cached = .value(trimmed)
+            if let existing = try read(&cached) { return existing == key ? .unchanged : .conflict }
+            try write(key, &cached)
+            return .added(1)
         }
+    }
+
+    private func write(_ trimmed: String, _ cached: inout Cached) throws {
+        if trimmed.isEmpty {
+            let status = SecItemDelete(query as CFDictionary)
+            guard status == errSecSuccess || status == errSecItemNotFound else { throw KeychainError(status: status) }
+            cached = .value(nil)
+            return
+        }
+        let value = [kSecValueData: Data(trimmed.utf8)] as [CFString: Any]
+        var status = SecItemUpdate(query as CFDictionary, value as CFDictionary)
+        if status == errSecItemNotFound {
+            let item = query.merging(value) { $1 }.merging([kSecAttrLabel: "ScholarLens Gemini key"]) { $1 }
+            status = SecItemAdd(item as CFDictionary, nil)
+        }
+        guard status == errSecSuccess else { throw KeychainError(status: status) }
+        cached = .value(trimmed)
     }
 
     private var query: [CFString: Any] {

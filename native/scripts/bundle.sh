@@ -3,8 +3,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 config="${1:-release}"
-swift build -c "$config" --product ScholarLens
-bin="$(swift build -c "$config" --show-bin-path)"
+# The default build system makes packages look for their resources beside Contents, where a signed app may
+# not keep anything, and falls back to this machine's build folder. SwiftMath then crashes on other machines.
+# The swiftbuild system looks in Contents/Resources.
+build=(swift build -c "$config" --build-system swiftbuild --scratch-path .build/bundle)
+"${build[@]}" --product ScholarLens
+bin="$("${build[@]}" --show-bin-path)"
 app="build/ScholarLens.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
@@ -12,5 +16,7 @@ cp "$bin/ScholarLens" "$app/Contents/MacOS/"
 cp Support/Info.plist "$app/Contents/"
 [ -f Support/AppIcon.icns ] && cp Support/AppIcon.icns "$app/Contents/Resources/"
 find "$bin" -maxdepth 1 -name '*.bundle' -exec cp -R {} "$app/Contents/Resources/" \;
+[ -d "$app/Contents/Resources/SwiftMath_SwiftMath.bundle" ] || { echo "The maths fonts are missing from $bin" >&2; exit 1; }
 codesign --force --sign - "$app"
+codesign --verify --strict "$app"
 echo "$PWD/$app"

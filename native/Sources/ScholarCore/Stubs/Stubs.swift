@@ -18,7 +18,10 @@ public actor InMemoryStore: LibraryStore, SecretStore {
         snapshot.projects.removeAll { $0.id == project.id }
         snapshot.projects.append(project)
     }
-    public func deleteProject(_ id: String) { snapshot.projects.removeAll { $0.id == id } }
+    public func deleteProject(_ id: String) {
+        snapshot.projects.removeAll { $0.id == id }
+        snapshot.chats[.project(id)] = nil
+    }
     public func save(_ document: Document, data: Data?) throws {
         snapshot.documents.removeAll { $0.id == document.id }
         snapshot.documents.append(document)
@@ -40,6 +43,16 @@ public actor InMemoryStore: LibraryStore, SecretStore {
     public func save(_ session: TutorSession?, for documentID: String) { snapshot.tutorSessions[documentID] = session }
     public func save(readingPositions: [String: Int]) { snapshot.readingPositions = readingPositions }
     public func save(_ settings: AppSettings) { snapshot.settings = settings }
+    public func merge(_ record: ImportedRecord) throws -> MergeResult {
+        var merged = snapshot
+        let result = merged.merge(record)
+        if case .document(let document, let file) = record, case .added = result {
+            guard let data = try? Data(contentsOf: file) else { return .unreadableFile }
+            try save(document, data: data)
+        }
+        snapshot = merged
+        return result
+    }
     public nonisolated func geminiKey() -> String? { nil }
     public nonisolated func setGeminiKey(_ key: String?) throws {}
 }

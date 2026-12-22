@@ -14,6 +14,18 @@ public struct PercentRect: Codable, Sendable, Hashable {
     }
 }
 
+/// The part of a passage that falls on one page.
+public struct PageRects: Codable, Sendable, Hashable {
+    /// 1-based.
+    public var page: Int
+    public var rects: [PercentRect]
+
+    public init(page: Int, rects: [PercentRect]) {
+        self.page = page
+        self.rects = rects
+    }
+}
+
 public enum HighlightColor: String, Codable, Sendable, CaseIterable {
     case yellow, green, blue, pink
 }
@@ -43,6 +55,8 @@ public struct Annotation: Identifiable, Codable, Sendable, Hashable {
     /// Spoiler Guard stops at the right one.
     public var before: String?
     public var rects: [PercentRect]
+    /// The rest of a passage that runs past `page`. nil when it does not, and in older data.
+    public var continuation: [PageRects]?
     public var frame: PercentRect?
     public var color: HighlightColor
     public var note: String
@@ -51,13 +65,14 @@ public struct Annotation: Identifiable, Codable, Sendable, Hashable {
     public var messages: [ChatMessage]
     public var createdAt: Date
 
-    public init(id: String = "margin-" + UUID().uuidString, kind: Kind, page: Int, text: String = "", before: String? = nil, rects: [PercentRect] = [], frame: PercentRect? = nil, color: HighlightColor = .yellow, note: String = "", prompt: String? = nil, messages: [ChatMessage] = [], createdAt: Date = .now) {
+    public init(id: String = "margin-" + UUID().uuidString, kind: Kind, page: Int, text: String = "", before: String? = nil, rects: [PercentRect] = [], continuation: [PageRects]? = nil, frame: PercentRect? = nil, color: HighlightColor = .yellow, note: String = "", prompt: String? = nil, messages: [ChatMessage] = [], createdAt: Date = .now) {
         self.id = id
         self.kind = kind
         self.page = page
         self.text = text
         self.before = before
         self.rects = rects
+        self.continuation = continuation
         self.frame = frame
         self.color = color
         self.note = note

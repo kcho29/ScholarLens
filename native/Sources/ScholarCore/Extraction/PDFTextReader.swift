@@ -3,13 +3,14 @@ import PDFKit
 
 /// Reads text and outline from a PDF. `PDFDocument` is not thread-safe, so each call opens its own.
 enum PDFTextReader {
-    static func read(_ url: URL) throws -> ExtractedDocument {
+    /// With `wholeText` nothing is cut at the references and the outline is not worked out, which suits searching.
+    static func read(_ url: URL, password: String = "", wholeText: Bool = false) throws -> ExtractedDocument {
         guard let document = PDFDocument(url: url) else { throw ExtractionError.damagedPDF }
-        if document.isLocked, !document.unlock(withPassword: "") { throw ExtractionError.lockedPDF }
+        if document.isLocked, !document.unlock(withPassword: password) { throw ExtractionError.lockedPDF }
         guard document.pageCount > 0 else { throw ExtractionError.damagedPDF }
 
-        var sections = PDFOutlineReader.sections(of: document)
-        let needsHeadings = sections.isEmpty
+        var sections = wholeText ? [] : PDFOutlineReader.sections(of: document)
+        let needsHeadings = !wholeText && sections.isEmpty
         var pages: [DocumentText.Page] = []
         var lines: [HeadingDetector.Line] = []
         pages.reserveCapacity(document.pageCount)
@@ -22,7 +23,7 @@ enum PDFTextReader {
                 if needsHeadings { lines += self.lines(of: text, on: page, number: index + 1) }
             }
         }
-        pages = References.strip(from: pages, pageCount: document.pageCount)
+        if !wholeText { pages = References.strip(from: pages, pageCount: document.pageCount) }
         if needsHeadings { sections = HeadingDetector.headings(in: lines) }
         let text = DocumentText(pages: pages.map { .init(number: $0.number, text: normalized($0.text)) })
         return ExtractedDocument(text: text, sections: OutlineBuilder.closeSections(sections, pageCount: document.pageCount))
@@ -52,6 +53,13 @@ enum PDFTextReader {
 
     private static func normalized(_ text: String) -> String {
         UTF16Text(text.replacingOccurrences(of: "\0", with: "")).collapsingWhitespace().string
+    }
+}
+
+extension DocumentExtractor {
+    /// Reads a protected PDF once the reader has asked for its password. Nothing is cached.
+    public static func extractPDF(at url: URL, password: String) async throws -> ExtractedDocument {
+        try PDFTextReader.read(url, password: password)
     }
 }
 
