@@ -98,8 +98,8 @@ struct DocumentExtractorTests {
         let result = try await extract(.pdf, PDFMaker.write([[], [], []]))
         #expect(result.text.pages.count == 3)
         #expect(!result.text.hasText)
-        #expect(ContextBuilder.documentContext(result.text, query: "Which attention model?") == "")
-        #expect(ContextBuilder.projectContext([.init(id: "a", name: "Scan", text: result.text)], query: "x") == "")
+        #expect(ContextBuilder.documentContext(result.text, query: "Which attention model?").text == "")
+        #expect(ContextBuilder.projectContext([.init(id: "a", name: "Scan", text: result.text)], query: "x") == .init(text: "", unreadable: ["Scan"]))
     }
 
     @Test func badPDFsExplainThemselves() async throws {
@@ -134,9 +134,10 @@ struct DocumentExtractorTests {
         let length = page.numberOfCharacters
         var checked = 0
         for start in stride(from: 0, to: length - 200, by: 37) {
+            let before = page.selection(for: NSRange(location: 0, length: start))?.string
             for size in [5, 30, 190] {
                 guard let selection = page.selection(for: NSRange(location: start, length: size))?.string, let last = selection.split(whereSeparator: \.isWhitespace).last(where: { $0.hasPrefix("w") }) else { continue }
-                let context = ContextBuilder.precedingText(text, selection: selection.trimmingCharacters(in: .whitespacesAndNewlines), page: 2, limit: 100_000)
+                let context = ContextBuilder.precedingText(text, selection: selection.trimmingCharacters(in: .whitespacesAndNewlines), page: 2, before: before, limit: 100_000)
                 #expect(context.hasPrefix("[Page 1]\nFirst page\n\n[Page 2]\n"))
                 #expect(!context.contains("secret"))
                 // The context stops at the selection's last word.
@@ -149,9 +150,10 @@ struct DocumentExtractorTests {
 
     // MARK: Other formats
 
-    @Test func readsTextAndMarkdownAsWritten() async throws {
+    @Test func readsTextAsWrittenAndMarkdownAsShown() async throws {
         let source = "# Title\r\n\r\nSome *text* 😀\n"
-        #expect(try await extract(.markdown, write(Data(source.utf8), "md")).text.fullText == source)
+        #expect(try await extract(.text, write(Data(source.utf8), "txt")).text.fullText == source)
+        #expect(try await extract(.markdown, write(Data(source.utf8), "md")).text.fullText == "Title\n\nSome text 😀")
         #expect(try await extract(.text, write(Data(), "txt")).text == DocumentText(pages: [.init(number: 1, text: "")]))
     }
 
@@ -168,6 +170,24 @@ struct DocumentExtractorTests {
         let extractor = DocumentExtractor(readPresentation: { _ in expected })
         #expect(try await extractor.extract(Document(name: "a", kind: .pptx), at: url).text == expected)
         await #expect(throws: NotImplemented.self) { try await extract(.pptx, url) }
+    }
+
+    @Test func everyDocumentInAProjectIsRead() async throws {
+        let good = try write(Data("Some notes".utf8), "txt"), bad = try write(Data("junk".utf8), "pdf")
+        let documents = (0..<9).map { Document(id: "\($0)", name: "Doc \($0)", kind: $0 == 4 ? .pdf : .text) }
+        let steps = Steps()
+        let sources = try await DocumentExtractor().sources(for: documents, at: { $0.kind == .pdf ? bad : good }, lastReadPages: ["2": 7]) { done, total in await steps.add(done, total) }
+        #expect(sources.map(\.id) == documents.map(\.id))
+        #expect(sources.map(\.text.hasText) == documents.map { $0.kind == .text })
+        #expect(sources[2].lastReadPage == 7 && sources[3].lastReadPage == nil)
+        #expect(await steps.seen == Array(1...9))
+        #expect(ContextBuilder.projectContext(sources, query: "notes").unreadable == ["Doc 4"])
+        #expect(try await DocumentExtractor().sources(for: [], at: { _ in good }).isEmpty)
+    }
+
+    private actor Steps {
+        private(set) var seen: [Int] = []
+        func add(_ done: Int, _ total: Int) { if total == 9 { seen.append(done) } }
     }
 
     // MARK: Caching and cancellation
@@ -258,7 +278,7 @@ struct DocumentExtractorTests {
         let text = try #require(result?.text)
         #expect(text.pages.count == 300)
         var context = ""
-        let search = clock.measure { context = ContextBuilder.documentContext(text, query: "How do attention networks use query vectors?") }
+        let search = clock.measure { context = ContextBuilder.documentContext(text, query: "How do attention networks use query vectors?").text }
         #expect(!context.isEmpty)
         print("300 pages, \(text.fullText.count) characters: read \(first), cached \(second), cancelled after \(stopped), context \(search)")
         #expect(first < .seconds(30))

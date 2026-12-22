@@ -6,10 +6,13 @@ public enum DocumentSearch {
         public var id: String
         public var name: String
         public var text: DocumentText
-        public init(id: String, name: String, text: DocumentText) {
+        /// Where the reader stopped, if known. Used only when Spoiler Guard applies.
+        public var lastReadPage: Int?
+        public init(id: String, name: String, text: DocumentText, lastReadPage: Int? = nil) {
             self.id = id
             self.name = name
             self.text = text
+            self.lastReadPage = lastReadPage
         }
     }
 
@@ -26,10 +29,19 @@ public enum DocumentSearch {
 
     /// The best passages, highest score first. Passages overlap by half so a match is never cut in two.
     public static func search(_ query: String, in sources: [Source], maxResults: Int = 5, windowSize: Int = 800) -> [Match] {
-        let keywords = Keywords(query, ignoring: stopWords)
+        search(Keywords(query, ignoring: stopWords).terms, in: sources, maxResults: maxResults, windowSize: windowSize)
+    }
+
+    /// Passages about a selected phrase. Short terms such as "BN" count when there is nothing longer to look for.
+    static func passages(about selection: String, in sources: [Source]) -> [Match] {
+        let keywords = Keywords(selection, ignoring: stopWords)
+        return search((keywords.isEmpty ? Keywords(selection, ignoring: stopWords, minimumLength: 2) : keywords).terms, in: sources, maxResults: 5, windowSize: 800)
+    }
+
+    private static func search(_ keywords: [String], in sources: [Source], maxResults: Int, windowSize: Int) -> [Match] {
         guard !keywords.isEmpty, windowSize > 1 else { return [] }
         let matches = sources.flatMap { source in
-            source.text.pages.flatMap { matchesOnPage($0, of: source, keywords: keywords.terms, windowSize: windowSize) }
+            source.text.pages.flatMap { matchesOnPage($0, of: source, keywords: keywords, windowSize: windowSize) }
         }
         return Array(bestFirst(matches).prefix(max(0, maxResults)))
     }

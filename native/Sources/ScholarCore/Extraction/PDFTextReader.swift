@@ -8,20 +8,46 @@ enum PDFTextReader {
         if document.isLocked, !document.unlock(withPassword: "") { throw ExtractionError.lockedPDF }
         guard document.pageCount > 0 else { throw ExtractionError.damagedPDF }
 
-        // Line breaks are kept until headings have been looked for.
+        var sections = PDFOutlineReader.sections(of: document)
+        let needsHeadings = sections.isEmpty
         var pages: [DocumentText.Page] = []
+        var lines: [HeadingDetector.Line] = []
         pages.reserveCapacity(document.pageCount)
         for index in 0..<document.pageCount {
             try Task.checkCancellation()
-            let text = autoreleasepool { document.page(at: index)?.string ?? "" }
-            pages.append(.init(number: index + 1, text: text))
+            autoreleasepool {
+                guard let page = document.page(at: index) else { return }
+                let text = page.string ?? ""
+                pages.append(.init(number: index + 1, text: text))
+                if needsHeadings { lines += self.lines(of: text, on: page, number: index + 1) }
+            }
         }
         pages = References.strip(from: pages, pageCount: document.pageCount)
-
-        var sections = PDFOutlineReader.sections(of: document)
-        if sections.isEmpty { sections = HeadingDetector.headings(in: pages) }
+        if needsHeadings { sections = HeadingDetector.headings(in: lines) }
         let text = DocumentText(pages: pages.map { .init(number: $0.number, text: normalized($0.text)) })
         return ExtractedDocument(text: text, sections: OutlineBuilder.closeSections(sections, pageCount: document.pageCount))
+    }
+
+    /// Lines with the height they are printed at. `attributedString` has the font sizes but is four times slower.
+    private static func lines(of text: String, on page: PDFPage, number: Int) -> [HeadingDetector.Line] {
+        var lines: [HeadingDetector.Line] = []
+        let string = text as NSString
+        func height(_ range: NSRange) -> Double? {
+            page.selection(for: range).map { Double($0.bounds(for: page).height) }.flatMap { $0 > 0 ? $0 : nil }
+        }
+        string.enumerateSubstrings(in: NSRange(location: 0, length: string.length), options: .byLines) { line, range, _, _ in
+            guard let line, range.length > 3 else { return }
+            // A symbol can make a line look tall, so a short one is as large as its smallest word.
+            var size = height(range)
+            if range.length < 80 {
+                for word in line.split(separator: " ") where word.utf16.count > 2 {
+                    let offset = line.utf16.distance(from: line.startIndex, to: word.startIndex)
+                    if let wordHeight = height(NSRange(location: range.location + offset, length: word.utf16.count)) { size = min(size ?? wordHeight, wordHeight) }
+                }
+            }
+            lines.append(.init(page: number, text: line, size: size))
+        }
+        return lines
     }
 
     private static func normalized(_ text: String) -> String {

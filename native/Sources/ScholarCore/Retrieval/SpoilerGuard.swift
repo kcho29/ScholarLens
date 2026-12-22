@@ -2,20 +2,24 @@ import Foundation
 
 extension ContextBuilder {
     /// What the assistant is told about a highlighted passage: the passage and what comes before it, never after.
-    public static func spoilerSafeContext(_ text: DocumentText, selection: String, page: Int) -> String {
-        let preceding = precedingText(text, selection: selection, page: page)
+    /// - Parameter before: Text shown just before the selection on its page; see `precedingText`.
+    public static func spoilerSafeContext(_ text: DocumentText, selection: String, page: Int, before: String? = nil) -> String {
+        let preceding = precedingText(text, selection: selection, page: page, before: before)
         return "Selected text: \"\(selection)\"" + (preceding.isEmpty ? "" : "\n\n" + preceding)
     }
 
     /// The document up to the end of the selection, keeping the last `limit` units.
     ///
-    /// Rendered text and extracted text often differ in line breaks, ligatures or Markdown marks, so the
-    /// selection is matched on its letters and digits. If it still cannot be found on its page, that page is
-    /// left out: the web app sent the whole page in that case, which revealed what follows.
-    public static func precedingText(_ text: DocumentText, selection: String, page: Int, limit: Int = 4000) -> String {
+    /// Rendered and extracted text differ in line breaks and ligatures, so the selection is matched on its
+    /// letters and digits. If it cannot be found on its page, that page is left out: the web app sent the whole
+    /// page in that case, which revealed what follows.
+    /// - Parameter before: Text shown just before the selection on its page. It tells repeated words apart;
+    ///   100 characters are plenty, and more does no harm. Without it the first occurrence is used, which can
+    ///   leave out context but never reveals more.
+    public static func precedingText(_ text: DocumentText, selection: String, page: Int, before: String? = nil, limit: Int = 4000) -> String {
         guard !UTF16Text(selection).trimmed().isEmpty else { return "" }
         var visible = text.pages.filter { $0.number < page }
-        if let current = text.pages.first(where: { $0.number == page }), let end = selectionEnd(selection, in: current.text) {
+        if let current = text.pages.first(where: { $0.number == page }), let end = selectionEnd(selection, before: before, in: current.text) {
             visible.append(.init(number: page, text: UTF16Text(current.text).prefix(end).string))
         }
         var result = UTF16Text(labelled(visible))
@@ -27,20 +31,24 @@ extension ContextBuilder {
         return result.trimmed().string
     }
 
-    /// Where the first occurrence of `selection` ends in `page`. An occurrence before the one that was
-    /// selected gives less context, which is safe.
-    static func selectionEnd(_ selection: String, in page: String) -> Int? {
+    /// Where `selection` ends in `page`, or nil if it is not there.
+    private static func selectionEnd(_ selection: String, before: String?, in page: String) -> Int? {
         let needle = LetterStream(selection), haystack = LetterStream(page)
+        let before = before.map(LetterStream.init)
         let pageUnits = UTF16Text(page)
-        guard !needle.letters.isEmpty else {
+        guard let lastLetter = needle.letters.last else {
             let symbols = UTF16Text(selection).trimmed()
-            return pageUnits.firstIndex(of: symbols.string).map { $0 + symbols.count }
+            var places: [Int] = []
+            while let next = pageUnits.firstIndex(of: symbols.string, from: places.last.map { $0 + 1 } ?? 0) { places.append(next) }
+            return haystack.best(places.map { place in haystack.letters.count { $0.end <= place } }, before: before)
+                .map { places[$0] + symbols.count }
         }
-        if let last = haystack.firstMatch(of: needle) {
+        let starts = haystack.matches(of: needle)
+        if let choice = haystack.best(starts, before: before) {
             // Take in closing punctuation that was selected too.
-            var end = haystack.letters[last].end
+            var end = haystack.letters[starts[choice] + needle.letters.count - 1].end
             var cursor = end
-            for unit in UTF16Text(selection).units[needle.letters[needle.letters.count - 1].end...] where !UTF16Text.isSpace(unit) {
+            for unit in UTF16Text(selection).units[lastLetter.end...] where !UTF16Text.isSpace(unit) {
                 while cursor < pageUnits.count, UTF16Text.isSpace(pageUnits.units[cursor]) { cursor += 1 }
                 guard cursor < pageUnits.count, pageUnits.units[cursor] == unit else { break }
                 cursor += 1
@@ -67,21 +75,13 @@ private struct LetterStream {
 
     init(_ text: String) {
         var folded: [Unicode.Scalar: [Unicode.Scalar]] = [:]
-        let linkTargets = Self.linkTargets(in: text)
-        var nextTarget = 0
         var offset = 0
         var startsWord = true
         for scalar in text.unicodeScalars {
             let end = offset + UTF16.width(scalar)
             defer { offset = end }
-            while nextTarget < linkTargets.count, linkTargets[nextTarget].upperBound <= offset { nextTarget += 1 }
-            if nextTarget < linkTargets.count, linkTargets[nextTarget].contains(offset) {
-                startsWord = true
-                continue
-            }
             if scalar.isASCII, !scalar.properties.isAlphabetic, !("0"..."9").contains(scalar) {
-                // Markdown marks can sit inside a word without breaking it.
-                if !"*_`~".unicodeScalars.contains(scalar) { startsWord = true }
+                startsWord = true
                 continue
             }
             if scalar.properties.isDefaultIgnorableCodePoint { continue } // Soft hyphens and joiners.
@@ -95,15 +95,23 @@ private struct LetterStream {
         }
     }
 
-    /// Index of the last matched letter. Long selections may differ in spacing; short ones must also agree on
-    /// word breaks, or "here" would match "he reads". The first and last words may be partial.
-    func firstMatch(of needle: LetterStream) -> Int? {
-        let ignoresBreaks = needle.letters.count >= 12
-        guard letters.count >= needle.letters.count else { return nil }
-        for start in 0...(letters.count - needle.letters.count) where matches(needle, at: start, count: needle.letters.count, ignoringBreaks: ignoresBreaks) {
-            return start + needle.letters.count - 1
+    /// Indices of the letters where `needle` begins. Long selections may differ in spacing; short ones must also
+    /// agree on word breaks, or "here" would match "he reads". The first and last words may be partial.
+    func matches(of needle: LetterStream) -> [Int] {
+        let length = needle.letters.count
+        guard length > 0, letters.count >= length else { return [] }
+        return (0...(letters.count - length)).filter { matches(needle, at: $0, count: length, ignoringBreaks: length >= 12) }
+    }
+
+    /// Which of the ascending `starts` follows `before` most closely: the first one, unless `before` clearly
+    /// belongs to another.
+    func best(_ starts: [Int], before: LetterStream?) -> Int? {
+        guard let before, !before.letters.isEmpty, starts.count > 1 else { return starts.isEmpty ? nil : 0 }
+        let agreement = starts.map { start in
+            zip(letters[..<start].reversed(), before.letters.reversed()).prefix { $0.scalar == $1.scalar }.count
         }
-        return nil
+        guard let highest = agreement.max(), highest >= min(8, before.letters.count) else { return 0 }
+        return agreement.firstIndex(of: highest)
     }
 
     /// Whether this text ends with at least the first 12 letters of `needle`.
@@ -126,11 +134,5 @@ private struct LetterStream {
         String(scalar).decomposedStringWithCompatibilityMapping.unicodeScalars.filter {
             $0.properties.isAlphabetic || $0.properties.numericType != nil || $0.properties.canonicalCombiningClass != .notReordered
         }
-    }
-
-    /// The "](address)" part of Markdown links, which the reader does not see.
-    private static func linkTargets(in text: String) -> [Range<Int>] {
-        guard text.contains("]("), let expression = try? NSRegularExpression(pattern: #"\]\([^()\s]*(?:\([^()\s]*\)[^()\s]*)*(?:\s+"[^"\n]*")?\)"#) else { return [] }
-        return expression.matches(in: text, range: NSRange(location: 0, length: text.utf16.count)).map { $0.range.location..<$0.range.upperBound }
     }
 }

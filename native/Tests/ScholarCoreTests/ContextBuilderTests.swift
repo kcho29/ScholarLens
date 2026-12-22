@@ -25,12 +25,32 @@ struct ContextBuilderTests {
         #expect(ContextBuilder.spoilerSafeContext(document("SECRET"), selection: "missing", page: 1) == "Selected text: \"missing\"")
     }
 
-    @Test func renderedMarkdownIsFoundInItsSource() {
-        let text = document("Intro. The **Transformer** relies on [self-attention](https://a.b/c_(d) \"T\") and `code` *only*. Later the Transformer relies on self-attention and code. SECRET")
-        let context = ContextBuilder.precedingText(text, selection: "Transformer relies on self-attention and code only.", page: 1)
-        #expect(context.hasSuffix("`code` *only"))
-        // The plain sentence further on also matches, but the first occurrence wins.
-        #expect(ContextBuilder.precedingText(text, selection: "relies on self-attention and code", page: 1).hasSuffix("and `code"))
+    @Test func markdownSelectionsAreFoundAsShown() {
+        let shown = MarkdownText.visibleText("Intro. The **Transformer** relies on [self-attention](https://a.b \"T\") and `code` *only*. SECRET")
+        let context = ContextBuilder.precedingText(document(shown), selection: "Transformer relies on self-attention and code only.", page: 1)
+        #expect(context == "[Page 1]\nIntro. The Transformer relies on self-attention and code only.")
+    }
+
+    @Test func theSelectedOccurrenceOfRepeatedWordsIsUsed() {
+        let page = "The model is small. Then the model grows by layers. Finally the model stops. SECRET"
+        let text = document(page)
+        func context(_ before: String?) -> String { ContextBuilder.precedingText(text, selection: "model", page: 1, before: before) }
+        #expect(context(nil) == "[Page 1]\nThe model")
+        #expect(context("The ") == "[Page 1]\nThe model")
+        #expect(context("small.\nThen the ") == "[Page 1]\nThe model is small. Then the model")
+        #expect(context("The model is small. Then the model grows by\nlayers. Finally the ").hasSuffix("Finally the model"))
+        #expect(context("text from somewhere else entirely") == "[Page 1]\nThe model")
+        #expect(context("") == "[Page 1]\nThe model")
+        #expect(ContextBuilder.precedingText(document("a = b, then c = d. SECRET"), selection: "=", page: 1, before: "a = b, then c ") == "[Page 1]\na = b, then c =")
+    }
+
+    @Test func labelsAndCutsAtTheLimit() {
+        let short = document(String(repeating: "x ", count: 1994) + "end")
+        #expect(ContextBuilder.precedingText(short, selection: "end", page: 1).utf16.count == 4000)
+        let long = document("first " + String(repeating: "y ", count: 3000), "The end")
+        let context = ContextBuilder.precedingText(long, selection: "end", page: 2)
+        #expect(context.hasPrefix("...") && context.utf16.count == 4003)
+        #expect(ContextBuilder.precedingText(document(String(repeating: "y ", count: 50), "z end"), selection: "end", page: 2, limit: 60) == "[Page 2]\nz end")
     }
 
     @Test func aSelectionAcrossPagesStopsAtThePageEnd() {
@@ -54,7 +74,7 @@ struct ContextBuilderTests {
     @Test func longArticlesAreSearchedInsteadOfDropped() {
         let filler = Array(repeating: "Filler words about nothing much.", count: 1200).joined(separator: " ")
         let text = document("Opening line. " + filler + " The zebra result is here. " + filler)
-        let context = ContextBuilder.relevantPages(text, query: "What is the zebra result?")
+        let context = ContextBuilder.relevantPages(text, query: "What is the zebra result?").text
         #expect(context.hasPrefix("[Page 1]\nOpening line."))
         #expect(context.contains("The zebra result is here."))
         #expect(context.contains("\n...\n"))
@@ -63,53 +83,127 @@ struct ContextBuilderTests {
 
     @Test func questionsInOtherScriptsFindTheirPages() {
         let text = document("Intro.", "Nothing.", "어텐션은 문장을 번역한다.", "注意力机制很重要。", "Le café est là.")
-        #expect(ContextBuilder.relevantPages(text, query: "어텐션 설명").contains("[Page 3]"))
-        #expect(ContextBuilder.relevantPages(text, query: "注意力").contains("[Page 4]"))
-        #expect(ContextBuilder.relevantPages(text, query: "CAFÉ?").contains("[Page 5]"))
+        #expect(ContextBuilder.relevantPages(text, query: "어텐션 설명").text.contains("[Page 3]"))
+        #expect(ContextBuilder.relevantPages(text, query: "注意力").text.contains("[Page 4]"))
+        #expect(ContextBuilder.relevantPages(text, query: "CAFÉ?").text.contains("[Page 5]"))
+        #expect(ContextBuilder.relevantPages(text, query: "어텐션을 요약해 줘").text.contains("[Page 3]"))
+        #expect(ContextBuilder.relevantPages(text, query: "什么是注意力机制").text.contains("[Page 4]"))
         #expect(DocumentSearch.search("어텐션", in: [.init(id: "a", name: "A", text: text)]).map(\.page) == [3])
     }
 
     @Test func sectionsWithoutTextFallBackToTheDocument() {
         let section = DocumentSection(title: "References", startPage: 8, endPage: 9, level: 0)
-        #expect(ContextBuilder.documentContext(document("Attention."), sections: [section], query: "attention") == "[Page 1]\nAttention.")
+        #expect(ContextBuilder.documentContext(document("Attention."), sections: [section], query: "attention").text == "[Page 1]\nAttention.")
     }
 
     @Test func longSectionsAreCutAtTheBudget() {
         let section = DocumentSection(title: "All", startPage: 1, endPage: 1, level: 0)
-        let context = ContextBuilder.documentContext(document(String(repeating: "x", count: 20_000)), sections: [section], query: "")
+        let context = ContextBuilder.documentContext(document(String(repeating: "x", count: 20_000)), sections: [section], query: "").text
         #expect(context.hasSuffix("x\n\n[Section text truncated...]"))
         #expect(context.count == 10_000 + "\n\n[Section text truncated...]".count)
     }
 
+    @Test func aBlankFirstPageDoesNotHideTheRest() {
+        let retrieved = ContextBuilder.relevantPages(document("", "Real text."), query: "zebra")
+        #expect(retrieved == .init(text: "Real text.", passages: [0, 1], isComplete: true))
+    }
+
+    @Test func laterQuestionsAddOnlyNewPages() {
+        let text = document("Intro.", "About zebras.", "About lions.", "About zebras and lions.")
+        let first = ContextBuilder.documentContext(text, query: "zebras")
+        #expect(first.passages == [0, 1, 3] && !first.isComplete)
+        let second = ContextBuilder.documentContext(text, query: "lions", excluding: first.passages)
+        #expect(second == .init(text: "[Page 3]\nAbout lions.", passages: [2], isComplete: true))
+        #expect(ContextBuilder.documentContext(text, query: "zebras", excluding: first.passages).text == "")
+        #expect(ContextBuilder.documentContext(text, query: "what is this", excluding: first.passages).text == "")
+        #expect(ContextBuilder.documentContext(text, query: "what is this").isComplete)
+    }
+
+    // MARK: Projects
+
+    private func source(_ name: String, _ text: DocumentText, page: Int? = nil) -> DocumentSearch.Source { .init(id: name, name: name, text: text, lastReadPage: page) }
+
+    @Test func spoilerGuardStopsAtTheLastReadPage() {
+        let filler = String(repeating: "zebra words ", count: 2000)
+        let sources = [source("A", document(filler, "zebra SECRET")), source("B", document("Seen.", "zebra SECRET"), page: 1), source("C", document("Whole.", "Ending."))]
+        var read = sources
+        read[0].lastReadPage = 1
+        let guarded = ContextBuilder.projectContext(read, query: "secret zebra", spoilerGuard: true)
+        #expect(!guarded.text.contains("SECRET"))
+        #expect(guarded.text.contains("Seen.") && guarded.text.contains("Ending."))
+        #expect(guarded.unreadable.isEmpty)
+        #expect(ContextBuilder.projectContext(read, query: "secret zebra").text.components(separatedBy: "SECRET").count == 3)
+    }
+
+    @Test func documentsWithoutTextAreNamed() {
+        let context = ContextBuilder.projectContext([source("Scan.pdf", document("", " ")), source("Notes", document("Hello."))], query: "x")
+        #expect(context.unreadable == ["Scan.pdf"])
+        #expect(context.text == "Full text from project documents:\n\n--- Notes ---\nHello.\n\nThese documents have no readable text: Scan.pdf")
+    }
+
+    @Test func crossReferenceQuotesOtherDocumentsOnly() {
+        let text = document("We use BN here. SECRET")
+        func context(_ others: [DocumentSearch.Source]) -> String { ContextBuilder.crossReferenceContext(text, selection: "BN", page: 1, others: others) }
+        let start = "Selected text: \"BN\"\n\n[Page 1]\nWe use BN\n\n"
+        #expect(context([source("Other", document("Nothing.", "BN is batch normalisation."))]) == start + "Excerpts from the other documents in this folder:\n\n[Source 1: Other, Page 2]\nBN is batch normalisation.")
+        #expect(context([source("Other", document("Nothing."))]) == start + "The other documents in this folder do not mention this passage.")
+        #expect(context([]) == start + "There are no other documents in this folder.")
+        #expect(context([source("Scan", document(""))]).hasSuffix("no readable text: Scan"))
+    }
+
     // MARK: Tutor
 
-    @Test(arguments: [
-        ("Pages 4-2", 2...4), ("Pages 8-99", 8...10), ("Pages 0-3", 1...3), ("3-5", 3...5), ("p. 7", 7...7), ("pp. 2–4", 2...4), ("6", 6...6),
-        ("Pages 50-60", 1...10), ("Page 0", 1...10), ("Page 99999999999999999999", 1...10), ("Pages 2-99999999999999999999", 2...10),
-        ("chapter 3", 1...10), ("", 1...10),
-    ])
-    func scopesStayInsideTheDocument(scope: String, expected: ClosedRange<Int>) {
-        let text = DocumentText(pages: (1...10).map { .init(number: $0, text: "Page") })
-        #expect(ContextBuilder.pageRange(for: scope, in: text) == expected)
+    @Test(arguments: [(800, [800]), (801, [800, 101]), (1600, [800, 800, 200])])
+    func chunkSizes(words: Int, expected: [Int]) {
+        let chunks = ContextBuilder.chunks(document(Array(repeating: "w", count: words).joined(separator: " ")), pages: [1])
+        #expect(chunks.map { $0.split(separator: " ").count } == expected)
     }
 
     @Test func emptyDocumentsGiveEmptyResults() {
         let empty = DocumentText(pages: [])
-        #expect(ContextBuilder.pageRange(for: "Pages 1-3", in: empty) == 1...1)
-        #expect(ContextBuilder.chunks(empty, pages: 1...1) == [])
-        #expect(ContextBuilder.scopeOutline(empty, pages: 1...1) == "")
-        #expect(ContextBuilder.relevantPages(empty, query: "attention") == "")
-        #expect(ContextBuilder.projectContext([], query: "attention") == "")
-        #expect(ContextBuilder.scope(for: []) == nil)
-    }
-
-    @Test func selectedSectionsBecomeAScope() {
-        let sections = [DocumentSection(title: "B", startPage: 6, endPage: 9, level: 0), DocumentSection(title: "A", startPage: 2, endPage: 3, level: 0)]
-        #expect(ContextBuilder.scope(for: sections) == "Pages 2-9")
+        #expect(ContextBuilder.chunks(empty, pages: [1]) == [])
+        #expect(ContextBuilder.scopeOutline(empty, pages: [1]) == "")
+        #expect(ContextBuilder.relevantPages(empty, query: "attention").text == "")
+        #expect(ContextBuilder.projectContext([], query: "attention") == .init(text: "", unreadable: []))
     }
 
     @Test func overlapLargerThanTheChunkStillEnds() {
-        #expect(ContextBuilder.chunks(document("a b c"), pages: 1...1, size: 2, overlap: 5) == ["a b", "b c"])
+        #expect(ContextBuilder.chunks(document("a b c"), pages: [1], size: 2, overlap: 5) == ["a b", "b c"])
+    }
+}
+
+struct PageScopeTests {
+    private let text = DocumentText(pages: (1...10).map { .init(number: $0, text: "Page") })
+
+    @Test(arguments: [
+        ("Pages 5-10", [5...10]), ("pages 5 to 10", [5...10]), ("Slides 2–4", [2...4]), ("PAGE 3", [3...3]), ("read page 3 please", [3...3]),
+        ("Pages 4-2", [2...4]), ("Pages 8-99", [8...10]), ("Pages 0-3", [1...3]), ("3-5", [3...5]), ("p. 7", [7...7]), ("pp. 2–4", [2...4]), ("6", [6...6]),
+        ("Page 3, 5", [3...3, 5...5]), ("pages 1-2, 4 and 6-7", [1...2, 4...4, 6...7]), ("page 1 & page 9", [1...1, 9...9]),
+        ("Pages 2-99999999999999999999", [2...10]), (" ", [1...10]),
+    ])
+    func accepts(scope: String, expected: [ClosedRange<Int>]) throws {
+        var pages = IndexSet()
+        for range in expected { pages.insert(integersIn: range) }
+        #expect(try PageScope.pages(for: scope, in: text) == pages)
+        #expect(try PageScope.pages(for: PageScope.description(of: pages), in: text) == pages)
+    }
+
+    @Test(arguments: ["the introduction", "chapter 3", "page three", "pages 3 of 9 in part 2", "3x", "-", "map 3"])
+    func refusesWhatItCannotRead(scope: String) {
+        #expect(throws: PageScope.Problem.unreadable) { try PageScope.pages(for: scope, in: text) }
+    }
+
+    @Test func refusesPagesOutsideTheDocument() {
+        for scope in ["Pages 50-60", "Page 0", "Page 99999999999999999999"] {
+            #expect(throws: PageScope.Problem.outside(last: 10)) { try PageScope.pages(for: scope, in: text) }
+        }
+        #expect(throws: PageScope.Problem.outside(last: 0)) { try PageScope.pages(for: "", in: DocumentText(pages: [])) }
+    }
+
+    @Test func distantSectionsLeaveOutThePagesBetween() throws {
+        let sections = [DocumentSection(title: "B", startPage: 6, endPage: 99, level: 0), DocumentSection(title: "A", startPage: 2, endPage: 3, level: 0)]
+        let pages = try PageScope.pages(for: sections, in: text)
+        #expect(PageScope.description(of: pages) == "Pages 2-3, 6-10")
     }
 }
 

@@ -1,0 +1,86 @@
+import Foundation
+
+public struct ScannedFile: Sendable, Hashable {
+    public var name: String
+    public var kind: DocumentKind
+    public var url: URL
+    public var modifiedAt: Date
+
+    /// The document to save for this file, along with the bytes at `url`.
+    public func document(projectID: String) -> Document {
+        Document(name: name, kind: kind, projectID: projectID, addedAt: modifiedAt, sourceName: name)
+    }
+}
+
+public struct FolderChanges: Sendable, Hashable {
+    public var added: [ScannedFile]
+    public var removed: [Document]
+    public var isEmpty: Bool { added.isEmpty && removed.isEmpty }
+}
+
+public enum FolderScanError: LocalizedError, Equatable {
+    case notFound(String)
+    case volumeNotMounted(String)
+    case unreadable(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .notFound(let name): "The folder “\(name)” could not be found. If it was moved or renamed, open it again from its new location."
+        case .volumeNotMounted(let name): "The disk with the folder “\(name)” is not connected. Connect it and try again."
+        case .unreadable(let name): "ScholarLens could not read the folder “\(name)”. Allow access in System Settings > Privacy & Security > Files and Folders, then try again."
+        }
+    }
+}
+
+/// Reads folders and never changes them.
+public enum FolderScanner {
+    /// Supported files directly inside the folder, in Finder order. Throws rather than report a folder it could not
+    /// read as empty.
+    public static func scan(_ folder: URL) throws -> [ScannedFile] {
+        let name = folder.lastPathComponent
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: folder.path(percentEncoded: false), isDirectory: &isDirectory), isDirectory.boolValue else {
+            // The disk may be connected even though the folder is gone from it.
+            let disk = URL(filePath: "/" + folder.pathComponents.dropFirst().prefix(2).joined(separator: "/"))
+            throw isOnMissingVolume(folder, volume: volume(of: disk)) ? FolderScanError.volumeNotMounted(name) : .notFound(name)
+        }
+        let resolved = folder.resolvingSymlinksInPath()
+        guard !isOnMissingVolume(resolved, volume: volume(of: resolved)) else {
+            throw FolderScanError.volumeNotMounted(name)
+        }
+        let urls: [URL]
+        do {
+            urls = try FileManager.default.contentsOfDirectory(at: resolved, includingPropertiesForKeys: [.contentModificationDateKey], options: .skipsHiddenFiles)
+        } catch {
+            throw FolderScanError.unreadable(name)
+        }
+        return urls.compactMap { url in
+            guard let kind = DocumentKind(filename: url.lastPathComponent) else { return nil }
+            let target = url.resolvingSymlinksInPath()
+            // Anything that cannot be inspected still counts as present, so it is never taken for removed.
+            let values = try? target.resourceValues(forKeys: [.isDirectoryKey, .contentModificationDateKey])
+            guard values?.isDirectory != true else { return nil }
+            return ScannedFile(name: url.lastPathComponent, kind: kind, url: url, modifiedAt: values?.contentModificationDate ?? .now)
+        }
+        .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    /// Compares a scan with the documents already in the project. Files are matched by name, so an edited file is
+    /// neither added nor removed. Documents that did not come from the folder are never listed as removed.
+    public static func changes(from files: [ScannedFile], existing documents: [Document]) -> FolderChanges {
+        let onDisk = Set(files.map(\.name))
+        let known = Set(documents.map { $0.sourceName ?? $0.name })
+        return FolderChanges(
+            added: files.filter { !known.contains($0.name) },
+            removed: documents.filter { document in document.sourceName.map { !onDisk.contains($0) } ?? false }
+        )
+    }
+
+    private static func volume(of url: URL) -> URL? { try? url.resourceValues(forKeys: [.volumeURLKey]).volume }
+
+    /// An ejected disk can leave an empty folder in /Volumes, which really belongs to the startup disk.
+    static func isOnMissingVolume(_ folder: URL, volume: URL?) -> Bool {
+        folder.pathComponents.starts(with: ["/", "Volumes"]) && folder.pathComponents.count > 2
+            && (volume == nil || volume?.path(percentEncoded: false) == "/")
+    }
+}

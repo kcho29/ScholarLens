@@ -5,38 +5,71 @@ import Foundation
 public enum ContextBuilder {
     // MARK: Document chat
 
-    /// Context for a question about one document: the chosen sections, or the pages that best match the question.
-    public static func documentContext(_ text: DocumentText, sections: [DocumentSection] = [], query: String) -> String {
-        guard text.hasText else { return "" }
-        let chosen = sections.isEmpty ? "" : sectionText(text, sections: sections)
-        // Sections after the references have no text left, so fall back to the rest of the document.
-        guard !chosen.isEmpty else { return relevantPages(text, query: query) }
-        let units = UTF16Text(chosen)
-        return units.count > 10_000 ? units.prefix(10_000).string + "\n\n[Section text truncated...]" : chosen
+    /// Text chosen for a question.
+    public struct Retrieved: Sendable, Hashable {
+        public var text: String
+        /// Which passages of the document are in `text`. Pass them as `excluding` for the next question.
+        public var passages: Set<Int>
+        /// Whether `text` is the whole document. If not, call it "relevant pages", not "the full text".
+        public var isComplete: Bool
+
+        static let nothing = Retrieved(text: "", passages: [], isComplete: false)
+    }
+
+    /// Context for a question about one document: the chosen sections, or else the pages that best match.
+    /// For a later question, pass what was already sent as `excluding` to get only what is new. The start of the
+    /// conversation then stays the same, and a local server can reuse its work.
+    public static func documentContext(_ text: DocumentText, sections: [DocumentSection] = [], query: String, excluding sent: Set<Int> = []) -> Retrieved {
+        guard text.hasText else { return .nothing }
+        let chosen = pages(of: sections, in: text)
+        // Sections after the references have no text left, so those fall back to the rest of the document.
+        guard DocumentText(pages: chosen).hasText else { return relevantPages(text, query: query, excluding: sent) }
+        guard sent.isEmpty else { return .nothing }
+        let units = UTF16Text(labelled(chosen))
+        let isCut = units.count > 10_000
+        let numbers = Set(chosen.map(\.number))
+        return Retrieved(
+            text: isCut ? units.prefix(10_000).string + "\n\n[Section text truncated...]" : units.string,
+            passages: Set(Passage.all(in: text, limit: 8000).filter { numbers.contains($0.page) }.map(\.order)),
+            isComplete: !isCut && chosen.count == text.pages.count
+        )
     }
 
     /// Page text for the given sections, each page once. No sections means the whole document.
     public static func sectionText(_ text: DocumentText, sections: [DocumentSection]) -> String {
-        guard !sections.isEmpty else { return text.webFullText }
-        return labelled(text.pages.filter { page in
-            sections.contains { $0.startPage <= page.number && page.number <= $0.endPage }
-        })
+        sections.isEmpty ? text.webFullText : labelled(pages(of: sections, in: text))
+    }
+
+    private static func pages(of sections: [DocumentSection], in text: DocumentText) -> [DocumentText.Page] {
+        text.pages.filter { page in sections.contains { $0.startPage <= page.number && page.number <= $0.endPage } }
     }
 
     /// The first page plus the pages that mention the question's keywords most, within `limit`, in reading order.
-    public static func relevantPages(_ text: DocumentText, query: String, limit: Int = 8000) -> String {
-        let keywords = Keywords(query, ignoring: stopWords)
-        guard !keywords.isEmpty else { return UTF16Text(text.webFullText).prefix(limit).string }
-
+    /// Never empty for a document with text, unless `excluding` leaves nothing new.
+    public static func relevantPages(_ text: DocumentText, query: String, limit: Int = 8000, excluding sent: Set<Int> = []) -> Retrieved {
         let passages = Passage.all(in: text, limit: limit)
+        let withText = Set(passages.filter { !$0.text.trimmed().isEmpty }.map(\.order))
+        func opening() -> Retrieved {
+            guard sent.isEmpty else { return .nothing }
+            var end = 0
+            let whole = passages.prefix { passage in
+                end += passage.text.count + 2
+                return end - 2 <= limit
+            }
+            let orders = Set(whole.map(\.order))
+            return Retrieved(text: UTF16Text(text.webFullText).prefix(limit).string, passages: orders, isComplete: withText.isSubset(of: orders))
+        }
+        let keywords = Keywords(query, ignoring: stopWords)
+        guard !keywords.isEmpty else { return opening() }
+
         let label = 20
         var selected: [Passage] = []
         var used = 0
-        if let first = passages.first, first.page == 1 {
+        if sent.isEmpty, let first = passages.first, first.page == 1 {
             selected.append(first)
             used = first.text.count + label
         }
-        let scored = passages.dropFirst(selected.count)
+        let scored = passages.dropFirst(selected.count).filter { !sent.contains($0.order) }
             .map { passage in
                 let index = KeywordIndex(passage.text.string)
                 return (passage: passage, score: keywords.terms.reduce(0) { $0 + index.wholeWordCount($1) })
@@ -47,16 +80,36 @@ public enum ContextBuilder {
             selected.append(passage)
             used += passage.text.count + label
         }
-        return Passage.join(selected.sorted { $0.order < $1.order })
+        let orders = Set(selected.map(\.order))
+        guard sent.isEmpty || !selected.isEmpty else { return .nothing }
+        // A blank first page and no match elsewhere would leave nothing to read.
+        guard !orders.isDisjoint(with: withText) else { return opening() }
+        return Retrieved(text: Passage.join(selected.sorted { $0.order < $1.order }), passages: orders, isComplete: withText.isSubset(of: orders.union(sent)))
     }
 
     // MARK: Project chat
 
+    public struct ProjectContext: Sendable, Hashable {
+        /// Empty when no document has text.
+        public var text: String
+        /// Documents that could not contribute, such as scans. They are also named in `text`.
+        public var unreadable: [String]
+    }
+
     /// Context for a question about several documents. Each gets an equal share of `limit`; the ones that do
     /// not fit are cut and supplemented with the passages that best match the question.
-    public static func projectContext(_ documents: [DocumentSearch.Source], query: String, limit: Int = 20_000) -> String {
-        let readable = documents.map { (source: $0, text: UTF16Text($0.text.webFullText)) }.filter { !$0.text.isEmpty }
-        guard !readable.isEmpty else { return "" }
+    ///
+    /// With `spoilerGuard`, a document with a last-read page stops at that page, for the excerpts too.
+    public static func projectContext(_ documents: [DocumentSearch.Source], query: String, spoilerGuard: Bool = false, limit: Int = 20_000) -> ProjectContext {
+        let unreadable = documents.filter { !$0.text.hasText }.map(\.name)
+        let visible = documents.map { document in
+            guard spoilerGuard, let page = document.lastReadPage else { return document }
+            var read = document
+            read.text.pages.removeAll { $0.number > page }
+            return read
+        }
+        let readable = visible.map { (source: $0, text: UTF16Text($0.text.webFullText)) }.filter { $0.source.text.hasText }
+        guard !readable.isEmpty else { return ProjectContext(text: "", unreadable: unreadable) }
         let share = limit / readable.count
         var truncated: [DocumentSearch.Source] = []
         let parts = readable.map { source, text in
@@ -67,38 +120,31 @@ public enum ContextBuilder {
         var context = "Full text from project documents:\n\n" + parts.joined(separator: "\n\n")
         let excerpts = DocumentSearch.format(DocumentSearch.search(query, in: truncated))
         if !excerpts.isEmpty { context += "\n\nAdditional relevant excerpts from larger documents:\n\n" + excerpts }
-        return context
+        return ProjectContext(text: context + unreadableNote(unreadable), unreadable: unreadable)
+    }
+
+    // MARK: Cross-reference
+
+    /// What the assistant needs to compare a passage with the other documents in the folder. The document being
+    /// read stays limited to the text before the selection.
+    public static func crossReferenceContext(_ text: DocumentText, selection: String, page: Int, before: String? = nil, others: [DocumentSearch.Source]) -> String {
+        let matches = DocumentSearch.passages(about: selection, in: others)
+        let excerpts = matches.isEmpty
+            ? "The other documents in this folder do not mention this passage."
+            : "Excerpts from the other documents in this folder:\n\n" + DocumentSearch.format(matches)
+        return spoilerSafeContext(text, selection: selection, page: page, before: before)
+            + "\n\n" + (others.isEmpty ? "There are no other documents in this folder." : excerpts)
+            + unreadableNote(others.filter { !$0.text.hasText }.map(\.name))
+    }
+
+    private static func unreadableNote(_ names: [String]) -> String {
+        names.isEmpty ? "" : "\n\nThese documents have no readable text: " + names.joined(separator: ", ")
     }
 
     // MARK: Tutor
 
-    /// Turns "Pages 5-10", "Slide 3" or "5-10" into pages that exist in the document. Reversed ranges are
-    /// swapped. Anything else, or a range entirely outside the document, means the whole document.
-    public static func pageRange(for scope: String, in text: DocumentText) -> ClosedRange<Int> {
-        let numbers = text.pages.map(\.number)
-        guard let first = numbers.min(), let last = numbers.max() else { return 1...1 }
-        let patterns = [
-            #"(?:pages?|slides?)\s*([0-9]+)\s*[-–—to]+\s*([0-9]+)"#,
-            #"(?:pages?|slides?)\s*([0-9]+)"#,
-            #"^\s*(?:pp?\.?)?\s*([0-9]+)\s*(?:(?:[-–—]|to)\s*([0-9]+)\s*)?$"#,
-        ]
-        for pattern in patterns {
-            guard let groups = scope.firstMatch(of: pattern, options: .caseInsensitive) else { continue }
-            let bounds = groups.dropFirst().compactMap(\.self).map { Int($0) ?? .max }
-            guard let low = bounds.min(), let high = bounds.max(), low <= last, high >= first else { break }
-            return max(low, first)...min(high, last)
-        }
-        return first...last
-    }
-
-    /// The scope sent to the tutor when sections are chosen instead of typed.
-    public static func scope(for sections: [DocumentSection]) -> String? {
-        guard let first = sections.map(\.startPage).min(), let last = sections.map(\.endPage).max() else { return nil }
-        return "Pages \(first)-\(last)"
-    }
-
     /// Splits pages into chunks of about `size` words. Each repeats the last `overlap` words of the one before.
-    public static func chunks(_ text: DocumentText, pages: ClosedRange<Int>, size: Int = 800, overlap: Int = 100) -> [String] {
+    public static func chunks(_ text: DocumentText, pages: IndexSet, size: Int = 800, overlap: Int = 100) -> [String] {
         let words = words(in: text, pages: pages)
         guard !words.isEmpty, size > 0 else { return [] }
         let step = max(1, size - max(0, overlap))
@@ -111,7 +157,7 @@ public enum ContextBuilder {
     }
 
     /// The opening words of the scope, for the tutor's diagnostic questions.
-    public static func scopeOutline(_ text: DocumentText, pages: ClosedRange<Int>, maxWords: Int = 200) -> String {
+    public static func scopeOutline(_ text: DocumentText, pages: IndexSet, maxWords: Int = 200) -> String {
         let words = words(in: text, pages: pages)
         return words.prefix(maxWords).map(\.string).joined(separator: " ") + (words.count > maxWords ? "..." : "")
     }
@@ -148,7 +194,7 @@ public enum ContextBuilder {
         pages.map { "[Page \($0.number)]\n\($0.text)" }.joined(separator: "\n\n")
     }
 
-    private static func words(in text: DocumentText, pages: ClosedRange<Int>) -> [UTF16Text] {
+    private static func words(in text: DocumentText, pages: IndexSet) -> [UTF16Text] {
         text.pages.filter { pages.contains($0.number) }.flatMap { UTF16Text($0.text).words() }
     }
 

@@ -66,3 +66,20 @@ struct HTMLTextTests {
         #expect(text == "before\n\ndeep")
     }
 }
+
+struct MarkdownTextTests {
+    @Test(arguments: [
+        ("# Title\n\nSome *very* **bold** `code`.\nSame line", "Title\n\nSome very bold code. Same line"),
+        ("- one\n- two\n\n1. first\n2. second", "one\ntwo\n\nfirst\nsecond"),
+        ("[link](https://a.b) and ![alt text](x.png)", "link and alt text"),
+        ("```swift\nlet a = 1\n\nlet b = $2$ * 3\n```\nafter", "let a = 1\n\nlet b = $2$ * 3\n\nafter"),
+        ("| A | B |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |", "A | B\n1 | 2\n3 | 4"),
+        ("Loss $L_a * x_b * y$ and\n\n$$\\sum_{i} \\{x_i\\}$$\n\n\\(a_1\\)", "Loss $L_a * x_b * y$ and\n\n$$\\sum_{i} \\{x_i\\}$$\n\n\\(a_1\\)"),
+        ("costs $5 and *$10* today", "costs $5 and $10 today"),
+        ("> quoted\n\nsnake_case_name 模型 😀", "quoted\n\nsnake_case_name 模型 😀"),
+        ("a<br>b <b>c</b>", "ab c"), ("", ""), ("plain", "plain"),
+    ])
+    func visibleText(markdown: String, expected: String) {
+        #expect(MarkdownText.visibleText(markdown) == expected)
+    }
+}

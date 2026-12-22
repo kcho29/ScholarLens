@@ -8,15 +8,17 @@ struct WebParityTests {
     let web = Fixture.shared
 
     @Test func relevantPages() {
-        for item in web.relevantPages {
-            expectSame(ContextBuilder.relevantPages(web.text(item.document), query: item.query, limit: item.limit), item.output, "\(item.document) \(item.query)")
+        // The web app sent a blank page 1 alone when nothing else matched.
+        for item in web.relevantPages where item.output != "[Page 1]\n" {
+            expectSame(ContextBuilder.relevantPages(web.text(item.document), query: item.query, limit: item.limit).text, item.output, "\(item.document) \(item.query)")
         }
     }
 
     @Test func sectionTextAndDocumentChat() {
         for item in web.sectionText { expectSame(ContextBuilder.sectionText(web.text(item.document), sections: item.sections), item.output) }
-        for item in web.documentChat {
-            expectSame(ContextBuilder.documentContext(web.text(item.document), sections: item.sections, query: item.query ?? ""), item.output)
+        // The web app sent only a label for sections without text.
+        for item in web.documentChat where item.output.utf16.count > 10 {
+            expectSame(ContextBuilder.documentContext(web.text(item.document), sections: item.sections, query: item.query ?? "").text, item.output)
         }
     }
 
@@ -40,18 +42,18 @@ struct WebParityTests {
         }
     }
 
-    @Test func scopesChunksAndOutline() {
+    @Test func scopesChunksAndOutline() throws {
         for item in web.scopes {
             let text = web.text(item.document), last = text.pages.count
-            // The web app returned pages past the end; those are covered in ContextBuilderTests.
-            guard item.startPage <= last else { continue }
-            #expect(ContextBuilder.pageRange(for: item.scope, in: text) == item.startPage...min(item.endPage, last), "\(item.scope)")
+            // Pages past the end and scopes without a number are refused; see PageScopeTests.
+            guard item.startPage <= last, item.scope != "the introduction" else { continue }
+            #expect(try PageScope.pages(for: item.scope, in: text) == IndexSet(item.startPage...min(item.endPage, last)), "\(item.scope)")
         }
         for item in web.chunks where item.start <= item.end {
             let text = web.text(item.document)
-            let chunks = ContextBuilder.chunks(text, pages: item.start...item.end, size: item.size, overlap: item.overlap)
+            let chunks = ContextBuilder.chunks(text, pages: IndexSet(item.start...item.end), size: item.size, overlap: item.overlap)
             #expect(chunks.map(Fixture.shortened) == item.output)
-            expectSame(ContextBuilder.scopeOutline(text, pages: item.start...item.end, maxWords: item.size), item.outline)
+            expectSame(ContextBuilder.scopeOutline(text, pages: IndexSet(item.start...item.end), maxWords: item.size), item.outline)
         }
     }
 
@@ -68,7 +70,7 @@ struct WebParityTests {
     }
 
     @Test func projectChatBudget() {
-        for item in web.project { expectSame(ContextBuilder.projectContext(web.sources(item.ids), query: item.query), item.output) }
+        for item in web.project { expectSame(ContextBuilder.projectContext(web.sources(item.ids), query: item.query).text, item.output) }
     }
 
     @Test func referenceStripping() {
@@ -82,7 +84,7 @@ struct WebParityTests {
 
     @Test func headingsAndEndPages() {
         for item in web.headings {
-            let headings = HeadingDetector.headings(in: item.pages.map { .init(number: $0.pageNum, text: $0.text) })
+            let headings = HeadingDetector.headings(in: HeadingDetector.lines(in: item.pages.map { .init(number: $0.pageNum, text: $0.text) }))
             let closed = OutlineBuilder.closeSections(headings, pageCount: item.pages.count)
             #expect(closed == item.output.map { DocumentSection(title: $0.title, startPage: $0.startPage, endPage: $0.endPage, level: $0.level, isHeuristic: true) })
         }

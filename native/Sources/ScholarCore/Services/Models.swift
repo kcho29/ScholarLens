@@ -32,10 +32,13 @@ public struct TutorReply: Sendable, Hashable {
     public var content: String
     public var evaluationState: String
     public var status: Status
-    public init(content: String, evaluationState: String, status: Status) {
+    /// The whole reply, tags included. Keep it in `ChatMessage.raw`; never show it.
+    public var raw: String
+    public init(content: String, evaluationState: String, status: Status, raw: String = "") {
         self.content = content
         self.evaluationState = evaluationState
         self.status = status
+        self.raw = raw
     }
 }
 
@@ -98,6 +101,8 @@ public protocol ModelEngine: Sendable {
     func install() async throws
     /// Starts the server if needed and returns its OpenAI-compatible base URL (ending in /v1).
     func ensureRunning(modelPath: String) async throws -> URL
+    /// Key the running server expects as a bearer token. Changes when the server restarts.
+    func apiKey() async -> String?
     func stop() async
     func installedModels() async -> [LocalModel]
     func catalog() -> [DownloadableModel]
@@ -105,6 +110,10 @@ public protocol ModelEngine: Sendable {
     func download(_ model: DownloadableModel) -> AsyncThrowingStream<Double, Error>
     /// Only removes models ScholarLens downloaded.
     func delete(_ model: LocalModel) async throws
+}
+
+extension ModelEngine {
+    public func apiKey() async -> String? { nil }
 }
 
 public enum TunnelState: Sendable, Hashable {

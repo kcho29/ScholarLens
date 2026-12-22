@@ -90,8 +90,10 @@ public actor DocumentExtractor: TextExtracting {
         case .pptx:
             if isEmpty { throw ExtractionError.emptyFile }
             return ExtractedDocument(text: try await readPresentation(url))
-        case .text, .markdown:
+        case .text:
             return page(TextDecoder.decode(try contents(of: url)))
+        case .markdown:
+            return page(MarkdownText.visibleText(TextDecoder.decode(try contents(of: url))))
         case .html, .web:
             return page(HTMLText.visibleText(TextDecoder.decode(try contents(of: url), isHTML: true)))
         }
