@@ -85,7 +85,7 @@ struct SearchSnippetTests {
 
     @Test func marksEveryMatch() {
         let result = snippet("The Transformer  relies on\nself-attention. Transformers scale.", "transf \"self attention\"")
-        #expect(result?.text == "The Transformer relies on self-attention. Transformers scale")
+        #expect(result?.text == "The Transformer relies on self-attention. Transformers scale.")
         #expect(result?.marked == ["Transformer", "self-attention", "Transformers"])
     }
 

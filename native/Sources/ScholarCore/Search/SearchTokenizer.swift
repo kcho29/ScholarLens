@@ -58,6 +58,15 @@ struct SearchTokenizer {
         return text.withUTF8 { tokenize($0) }
     }
 
+    /// A character folded like the index does, with Korean syllables taken apart into letters. Empty for punctuation.
+    mutating func letters(of character: Character) -> (units: [UInt32], isSingle: Bool) {
+        let split = tokenize(Self.normalized(String(character)))
+        let units = split.tokens.flatMap { token in
+            String(decoding: split.word(token), as: UTF8.self).unicodeScalars.flatMap { Hangul.letters(of: $0.value) }
+        }
+        return (units, split.tokens.first?.isSingle == true)
+    }
+
     private mutating func tokenize(_ utf8: UnsafeBufferPointer<UInt8>) -> TokenizedText {
         let ascii = Self.asciiFolding
         var result = TokenizedText()
@@ -246,6 +255,9 @@ enum Hangul {
 
     /// The letters in typing order. Initial and final consonants look the same, so "간" is a start of "가나".
     static func letters(of value: UInt32) -> [UInt32] {
+        // Folding turns a letter on its own into the initial or the vowel of an unfinished syllable.
+        if (0x1100...0x1112).contains(value) { return [initials[Int(value - 0x1100)]] }
+        if (0x1161...0x1175).contains(value) { return [0x314F + value - 0x1161] }
         guard isSyllable(value) else { return [value] }
         let index = value - 0xAC00
         return [initials[Int(index / 588)], 0x314F + index % 588 / finalCount] + finals[Int(index % finalCount)]

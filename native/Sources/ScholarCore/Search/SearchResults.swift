@@ -94,7 +94,9 @@ extension SearchSnippet {
             builder.appendMatch(match.range)
             position = match.range.upperBound
         }
-        builder.append(position..<max(position, to))
+        // The last word keeps its full stop.
+        let bytes = page.utf8.count
+        builder.append(position..<max(position, isAtEnd && bytes - to <= 8 ? bytes : to))
         self = builder.finish(isAtEnd: isAtEnd)
     }
 
