@@ -150,6 +150,7 @@ struct LinkSheet: View {
             TextField("Address", text: $text, prompt: Text("https://"))
                 .textFieldStyle(.roundedBorder)
                 .labelsHidden()
+                .accessibilityLabel("Address")
                 .focused($isAddressFocused)
                 .disabled(work != nil)
                 .onChange(of: text) {

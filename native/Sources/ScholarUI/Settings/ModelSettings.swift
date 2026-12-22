@@ -111,6 +111,7 @@ private struct GeminiSection: View {
             VStack(alignment: .leading, spacing: Space.xs) {
                 Caption("Flash models are faster and cheaper. Pro is more capable. The key is kept in your Keychain.")
                 Link("Get a key from Google AI Studio", destination: URL(string: "https://aistudio.google.com/apikey")!)
+                    .foregroundStyle(Color(nsColor: .linkColor))
                     .font(.callout)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -163,7 +164,7 @@ private struct TunnelSection: View {
         Section {
             Toggle(isOn: $editor.usesTunnel) {
                 Text("Reach the server through SSH")
-                Text("For a model running on another computer you can sign in to.")
+                Text("For a model running on another computer you can sign in to.").foregroundStyle(.secondary)
             }
             if editor.usesTunnel {
                 Group {

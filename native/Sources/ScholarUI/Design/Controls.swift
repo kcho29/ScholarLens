@@ -7,7 +7,7 @@ struct InlineError: View {
     var body: some View {
         Label(message, systemImage: "exclamationmark.triangle")
             .font(.meta)
-            .foregroundStyle(.red)
+            .foregroundStyle(ErrorText())
             .fixedSize(horizontal: false, vertical: true)
     }
 }

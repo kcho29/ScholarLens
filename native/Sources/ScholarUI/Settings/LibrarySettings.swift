@@ -14,15 +14,15 @@ struct LibrarySettings: View {
     var body: some View {
         Form {
             Section {
-                LabeledContent("Documents", value: app.documents.count.formatted())
-                LabeledContent("Messages", value: app.messageCount.formatted())
+                LabeledContent("Documents") { Text(app.documents.count.formatted()).foregroundStyle(.secondary) }
+                LabeledContent("Messages") { Text(app.messageCount.formatted()).foregroundStyle(.secondary) }
             } footer: {
                 HStack(alignment: .firstTextBaseline) {
                     Caption("Documents, notes and conversations are stored on this Mac.")
                     Spacer(minLength: Space.m)
                     if let root = (app.services.store as? FileLibraryStore)?.root {
                         Button("Show in Finder") { NSWorkspace.shared.open(root) }
-                            .buttonStyle(.link)
+                            .linkStyle()
                             .help(root.path(percentEncoded: false))
                     }
                 }

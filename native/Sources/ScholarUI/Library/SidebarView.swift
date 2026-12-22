@@ -136,13 +136,13 @@ private struct ReaderSidebar: View {
                 ForEach(library.readerDocuments) { document in
                     Label {
                         VStack(alignment: .leading) {
-                            Text(document.name).truncationMode(.middle)
+                            Text(document.name).truncationMode(.middle).accessibilityLabel("\(document.name), \(document.kind.label)")
                             Text(document.addedAt, format: .dateTime.day().month(.abbreviated).year())
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
                     } icon: {
-                        Image(systemName: document.kind.symbol).accessibilityLabel(document.kind.label)
+                        Image(systemName: document.kind.symbol).accessibilityHidden(true)
                     }
                         .help(document.name)
                         .contextMenu {
@@ -203,6 +203,7 @@ private struct ContentsList: View {
                     .buttonStyle(.plain)
                     .help(section.title)
                     .accessibilityLabel("\(section.title), page \(section.startPage)")
+                    .accessibilityAddTraits(index == current ? .isSelected : [])
                 }
                 if session.sections.contains(where: \.isHeuristic) {
                     Text("Found from headings, so it may not be exact.")

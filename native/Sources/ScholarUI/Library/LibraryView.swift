@@ -73,13 +73,13 @@ private struct LibraryTable: View {
         Table(of: LibraryRow.self, selection: $library.selection, sortOrder: $library.sortOrder) {
             TableColumn("Name", value: \.name, comparator: .localizedStandard) { row in
                 Label {
-                    Text(row.name).truncationMode(.middle)
+                    Text(row.name).truncationMode(.middle).accessibilityLabel("\(row.name), \(row.document.kind.label)")
                 } icon: {
                     Image(systemName: row.document.kind.symbol)
                         .foregroundStyle(.secondary)
                         // Symbols differ in width; names should still line up.
                         .frame(width: 20)
-                        .accessibilityLabel(row.document.kind.label)
+                        .accessibilityHidden(true)
                 }
                 .help(row.name)
             }
@@ -191,6 +191,7 @@ private struct LibraryStatusBar: View {
             if let progress = library.progress {
                 ProgressView(value: Double(progress.done), total: Double(max(progress.total, 1)))
                     .frame(width: 120)
+                    .accessibilityLabel("Adding documents")
                 Text(progress.label).monospacedDigit()
                 Spacer()
                 Button("Cancel") { library.cancelImport() }.controlSize(.small)
