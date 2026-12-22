@@ -33,9 +33,12 @@ public final class AppModel {
     @ObservationIgnored private var railTab = RailTab.marginalia
     /// Shown as an alert by the root view.
     public var errorMessage: String?
+    /// Goes up when the library is cleared. An import that began under an earlier count must add nothing more.
+    @ObservationIgnored public internal(set) var clearings = 0
 
     /// Drafts and answers in progress. They outlive the views that show them.
     @ObservationIgnored public let conversations = Conversations()
+    @ObservationIgnored let paneActions = PaneActions()
     @ObservationIgnored public let services: AppServices
     @ObservationIgnored private var lastWrite: Task<Void, Never>?
     @ObservationIgnored private var writeCount = 0
@@ -104,7 +107,9 @@ public final class AppModel {
 
     /// A document appears only once its file is in place, so that it can be opened.
     private func mergeDocument(_ document: Document, _ record: ImportedRecord) async throws -> MergeResult {
+        let clearing = clearings
         let result = try await enqueue { try await $0.merge(record) }.value
+        if clearings != clearing { throw await undoAdding(document) }
         guard result != .unreadableFile, !documents.contains(where: { $0.id == document.id }) else { return result }
         documents.append(document)
         if let id = document.projectID, !projects.contains(where: { $0.id == id }) {
@@ -155,10 +160,18 @@ public final class AppModel {
 
     /// Like `addDocument`, for callers that report failures themselves.
     public func importDocument(_ document: Document, data: Data) async throws {
+        let clearing = clearings
         try await services.store.save(document, data: data)
+        if clearings != clearing { throw await undoAdding(document) }
         // A load may have picked it up already, or may be about to finish without it.
         writeCount += 1
         if !documents.contains(where: { $0.id == document.id }) { documents.append(document) }
+    }
+
+    /// The library was cleared while this document's file was being written, too early for the clearing to know of it.
+    private func undoAdding(_ document: Document) async -> LibraryCleared {
+        _ = await enqueue { try await $0.deleteDocument(document.id) }.result
+        return LibraryCleared()
     }
 
     /// Swaps a document's file for a newer version. Its notes, chats and position are kept.
@@ -316,4 +329,9 @@ public final class AppModel {
         lastWrite = Task { _ = await task.result }
         return task
     }
+}
+
+/// Ends an import that was still running when the library was cleared.
+struct LibraryCleared: LocalizedError {
+    var errorDescription: String? { "The import stopped because the library was cleared." }
 }

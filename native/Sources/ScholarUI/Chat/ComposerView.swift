@@ -71,7 +71,7 @@ public struct ComposerView: View {
                 ComposerField(text: $text, isFocused: $isFocused, isEnabled: isEnabled, label: placeholder, focusRequest: quote, onReturn: send)
                     .overlay(alignment: .topLeading) {
                         if text.isEmpty {
-                            Text(placeholder).foregroundStyle(.tertiary).lineLimit(1).allowsHitTesting(false).accessibilityHidden(true)
+                            Text(placeholder).foregroundStyle(.secondary).lineLimit(1).allowsHitTesting(false).accessibilityHidden(true)
                         }
                     }
                     .padding(.vertical, 3)
@@ -79,6 +79,7 @@ public struct ComposerView: View {
                     Button(action: onStop) { Label("Stop", systemImage: "stop.circle.fill").labelStyle(.iconOnly).font(.system(size: 20)) }
                         .keyboardShortcut(".", modifiers: .command)
                         .help("Stop answering (⌘.)")
+                        .menuAction(.stopAnswering, run: onStop)
                 } else {
                     Button(action: send) { Label("Send", systemImage: "arrow.up.circle.fill").labelStyle(.iconOnly).font(.system(size: 20)) }
                         .foregroundStyle(canSend ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))

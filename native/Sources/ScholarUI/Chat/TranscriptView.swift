@@ -163,6 +163,10 @@ private struct QuoteButton: View {
                 .shadow(color: .black.opacity(0.15), radius: 3, y: 1)
                 .keyboardShortcut("'", modifiers: .command)
                 .help("Quote in your reply (⌘')")
+                .menuAction(.quoteInReply) {
+                    onQuote(text)
+                    selection.clear()
+                }
                 .fixedSize()
                 .position(
                     x: min(max(selection.rect.midX, 44), max(44, geometry.size.width - 44)),
@@ -239,6 +243,7 @@ private struct AnswerRow: View {
     let documents: LinkedDocuments
     let onRetry: ((ChatMessage) -> Void)?
     @State private var isHovering = false
+    @FocusState private var isButtonFocused: Bool
 
     private var document: MarkdownDocument {
         message.map { .parsed($0.content, pageCount: pageCount, documents: documents) } ?? reply?.document ?? MarkdownDocument()
@@ -263,8 +268,9 @@ private struct AnswerRow: View {
                         .help("Answer again")
                     }
                 }
+                .focused($isButtonFocused)
                 .foregroundStyle(.secondary)
-                .opacity(isHovering || onRetry != nil ? 1 : 0.001)
+                .opacity(isHovering || isButtonFocused || onRetry != nil ? 1 : 0.001)
             } else if let reply {
                 progress(reply)
             }

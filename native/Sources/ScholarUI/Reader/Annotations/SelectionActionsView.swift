@@ -180,7 +180,8 @@ private struct SubmitField: NSViewRepresentable {
         field.backgroundColor = .textBackgroundColor
         field.font = .systemFont(ofSize: NSFont.systemFontSize)
         field.delegate = context.coordinator
-        field.setAccessibilityLabel(label)
+        // The cell is what VoiceOver reads.
+        field.cell?.setAccessibilityLabel(label)
         return field
     }
 

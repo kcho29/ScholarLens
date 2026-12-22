@@ -1,17 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// "Quick open…" for a menu, with Command-K.
-struct QuickOpenMenuItem: View {
-    let app: AppModel
-
-    var body: some View {
-        Button("Quick open…") { app.quickOpen.toggle() }
-            .keyboardShortcut("k")
-            .disabled(!app.isLoaded)
-    }
-}
-
 extension View {
     /// Lets Command-K open the panel over this window. Attach once, at the root, inside the app and library environments.
     func quickOpen() -> some View { modifier(QuickOpenHost()) }

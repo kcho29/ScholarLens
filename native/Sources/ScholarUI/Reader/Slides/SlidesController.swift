@@ -43,6 +43,7 @@ final class SlidesController {
         self.session = session
         self.model = model
         find.onSelect = { [weak self] in self?.go(to: $0.page) }
+        session.commands = self
     }
 
     // MARK: Opening
@@ -92,6 +93,7 @@ final class SlidesController {
         detach()
         session.renderCurrentPage = nil
         session.thumbnail = nil
+        if session.commands === self { session.commands = nil }
         session.isFullScreen = false
         artist = nil
         thumbnailArtist = nil
@@ -266,5 +268,18 @@ final class SlidesController {
         case .zoomIn, .zoomOut, .actualSize, .fitWidth, .fitPage, .layout, .goToPage: return false
         }
         return true
+    }
+}
+
+extension SlidesController: ReaderCommands {
+    func can(_ shortcut: ReaderShortcut) -> Bool {
+        guard phase == .ready else { return false }
+        return switch shortcut {
+        case .previousPage: canGoBack
+        case .nextPage: canGoForward
+        case .find: true
+        case .findNext, .findPrevious: !find.matches.isEmpty
+        default: false
+        }
     }
 }

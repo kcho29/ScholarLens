@@ -16,7 +16,7 @@ struct GeneralSettings: View {
             Section {
                 Toggle(isOn: Binding(get: { app.settings.spoilerGuardInProjectChat }, set: { value in app.updateSettings { $0.spoilerGuardInProjectChat = value } })) {
                     Text("Spoiler Guard in project chat")
-                    Text("Answers leave out findings from pages you have not reached. Turn it off when you have finished reading and want to discuss the whole paper.")
+                    Text("Answers leave out findings from pages you have not reached. Turn it off when you have finished reading and want to discuss the whole paper.").foregroundStyle(.secondary)
                 }
             } footer: {
                 Caption("Questions about a selected passage are always guarded. Document chat always uses the full text.")

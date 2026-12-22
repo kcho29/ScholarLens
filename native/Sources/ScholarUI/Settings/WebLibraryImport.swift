@@ -37,8 +37,13 @@ final class WebLibraryImport {
         state = .importing
         await app.flush()
         let before = app.settings.provider
+        let clearing = app.clearings
+        let merge: @MainActor @Sendable (ImportedRecord) async throws -> MergeResult = { record in
+            guard app.clearings == clearing else { throw LibraryCleared() }
+            return try await app.merge(record)
+        }
         let result: Result<WebImportReport, Error>
-        do { result = .success(try await WebLibraryImporter(secrets: app.services.secrets, merge: { try await app.merge($0) }).importLibrary(from: folder)) }
+        do { result = .success(try await WebLibraryImporter(secrets: app.services.secrets, merge: merge).importLibrary(from: folder)) }
         catch {
             result = .failure(error)
             // The record that failed may be in memory only.

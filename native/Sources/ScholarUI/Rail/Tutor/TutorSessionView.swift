@@ -3,6 +3,7 @@ import SwiftUI
 
 /// A session under way or completed.
 struct TutorSessionView: View {
+    @Environment(AppModel.self) private var app
     let reader: ReaderSession
     let tutor: TutorSession
     let driver: TutorDriver
@@ -58,7 +59,8 @@ struct TutorSessionView: View {
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             Button("Continue") { driver.ask(documentText: reader.text) }
-                .keyboardShortcut(.return, modifiers: .command)
+                // Until there is a model, setting one up has this shortcut.
+                .keyboardShortcut(app.modelManager.readiness == .ready ? .init(.return) : nil)
                 .help("Ask the tutor to go on (⌘Return)")
         }
         .padding(.horizontal, Space.m)
@@ -120,6 +122,7 @@ private struct TutorHeader: View {
                         .controlSize(.small)
                         .keyboardShortcut(".", modifiers: [.command, .option])
                         .help("End this session and return to the form (⌥⌘.)")
+                        .menuAction(.endTutorSession, run: onEnd)
                 }
             }
             if hasProgress {

@@ -5,6 +5,18 @@ A local-first reader for academic papers, slides, and web articles with an LLM a
 <!-- TODO: add a screenshot at docs/screenshot.png and uncomment -->
 <!-- ![ScholarLens reader view](docs/screenshot.png) -->
 
+## Mac app
+
+There is also a native Mac app, in [`native/`](native/README.md). It reads the same kinds of documents, has the same assistant and tutor, and can run a model on your Mac without another program. It keeps its own library as files on your Mac, and it can import the library you have in the web app.
+
+```bash
+native/scripts/bundle.sh release && open native/build/ScholarLens.app
+```
+
+It needs macOS 15 or later, and Xcode to build it. See [native/README.md](native/README.md) for models, shortcuts and tests, and for how to bring over a web library **before you start the web app again**.
+
+The rest of this page is about the web app.
+
 ## Features
 
 - **Multi-format reading.** PDF (single page, paired spreads, or book spreads with a margin-crop slider), PPTX slideshows with embedded images and speaker notes, Markdown with KaTeX, HTML, plain text, and web articles imported by URL.
@@ -136,6 +148,9 @@ npm run dev        # http://localhost:5173
 npm run build      # production bundle in dist/
 npm run lint
 ```
+
+> [!WARNING]
+> **Starting the web app can cost you papers if `.scholarlens-data/` has been lost or is incomplete.** Under `npm run dev` the app keeps a copy of the library in that folder and trusts the copy over the browser. If the folder was deleted, or the repository was cloned again, or some papers are older than the folder, the copy lists those papers without their files. The app then saves the empty records over the good ones in the browser, with no message. Do not delete the folder. If it is missing or you are not sure, do not run `npm run dev`: [export the library](native/scripts/web-export/README.md) first, which never loads the web app. That page also explains [how it happens](native/scripts/web-export/README.md#why-the-web-app-must-stay-stopped).
 
 Node 18+ is required. Directory import uses the File System Access API, which is currently Chromium-only.
 

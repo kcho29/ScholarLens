@@ -8,14 +8,14 @@ struct SlideControls: View {
         HStack(spacing: Space.m) {
             HStack(spacing: Space.xs) {
                 Button("Previous slide", systemImage: "chevron.left") { slides.previousSlide() }
-                    .help("Previous slide (←)")
+                    .help("Previous slide (← or ⌥⌘←)")
                     .disabled(!slides.canGoBack)
                 Text(slides.slide == nil ? "No slides" : "Slide \(slides.number) of \(slides.slideCount)")
                     .monospacedDigit()
                     .lineLimit(1)
                     .frame(minWidth: 110)
                 Button("Next slide", systemImage: "chevron.right") { slides.nextSlide() }
-                    .help("Next slide (→)")
+                    .help("Next slide (→ or ⌥⌘→)")
                     .disabled(!slides.canGoForward)
             }
             Spacer(minLength: 0)
