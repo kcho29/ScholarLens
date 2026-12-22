@@ -9,7 +9,7 @@ struct WebParityTests {
 
     @Test func relevantPages() {
         // The web app sent a blank page 1 alone when nothing else matched.
-        for item in web.relevantPages where item.output != "[Page 1]\n" {
+        for item in web.relevantPages where item.output != "[Page 1]\n" && !leavesOutTheBestPage(item.document, item.query, limit: item.limit) {
             expectSame(ContextBuilder.relevantPages(web.text(item.document), query: item.query, limit: item.limit).text, item.output, "\(item.document) \(item.query)")
         }
     }
@@ -17,9 +17,17 @@ struct WebParityTests {
     @Test func sectionTextAndDocumentChat() {
         for item in web.sectionText { expectSame(ContextBuilder.sectionText(web.text(item.document), sections: item.sections), item.output) }
         // The web app sent only a label for sections without text.
-        for item in web.documentChat where item.output.utf16.count > 10 {
+        for item in web.documentChat where item.output.utf16.count > 10 && !(item.sections.isEmpty && leavesOutTheBestPage(item.document, item.query ?? "", limit: 8000)) {
             expectSame(ContextBuilder.documentContext(web.text(item.document), sections: item.sections, query: item.query ?? "").text, item.output)
         }
+    }
+
+    /// The web app then sent the first page and not the one with the answer. The Mac app sends that one, and the
+    /// start of the first; see `theBestPageIsNeverLeftOut`.
+    private func leavesOutTheBestPage(_ document: Int, _ query: String, limit: Int) -> Bool {
+        let pages = web.text(document).pages
+        // Only the one document with full pages has pages that do not fit together.
+        return document == 1 && !ContextBuilder.relevantPages(DocumentText(pages: pages), query: query, limit: limit).text.contains(pages[0].text)
     }
 
     @Test func precedingText() {
@@ -70,7 +78,13 @@ struct WebParityTests {
     }
 
     @Test func projectChatBudget() {
-        for item in web.project { expectSame(ContextBuilder.projectContext(web.sources(item.ids), query: item.query).text, item.output) }
+        for item in web.project {
+            // The Mac app adds page numbers, which take a little of the space of documents that are cut.
+            let sources = web.sources(item.ids)
+            guard sources.allSatisfy({ UTF16Text($0.text.webFullText).count < 20_000 / sources.count - 20 * $0.text.pages.count }) else { continue }
+            let text = ContextBuilder.projectContext(sources, query: item.query).text
+            expectSame(text.replacing(#/\[Page \d+\]\n/#, with: ""), item.output)
+        }
     }
 
     @Test func referenceStripping() {

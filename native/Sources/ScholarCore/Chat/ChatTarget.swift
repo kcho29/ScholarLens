@@ -10,7 +10,9 @@ struct ChatTarget: Sendable {
     }
 
     static let temperature = 0.7
-    static let maxTokens = 2048
+    /// The web app's 2,048 cut off most answers to broad requests, such as a summary of every section, which take a 9B
+    /// model up to about 3,100. Added to the longest prompt, about 4,400, this still fits the smallest context, 8,192.
+    static let maxTokens = 3584
 
     let provider: Provider
     let baseURL: URL

@@ -13,7 +13,7 @@ struct MemoryBudget: Sendable {
         return .init(physicalBytes: physical, gpuBytes: gpu)
     }()
 
-    /// The app sends up to about 20,000 characters of context plus the conversation, and allows 2,048 tokens of reply.
+    /// The app sends up to about 20,000 characters of context plus the conversation, and allows 3,584 tokens of reply.
     /// 32K leaves room for long conversations; 8K is the least that works.
     static let contextRange = 8192...32768
 

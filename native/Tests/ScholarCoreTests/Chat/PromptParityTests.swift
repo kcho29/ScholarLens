@@ -40,8 +40,12 @@ struct PromptParityTests {
         bodies = try #require(try JSONSerialization.jsonObject(with: data) as? NSDictionary)
     }
 
-    private func body(_ target: ChatTarget, _ request: ChatRequest) throws -> NSDictionary {
-        let data = try #require(try target.chatRequest(request).httpBody)
+    /// - Parameter change: Our wording and the web app's, which is put back before comparing.
+    private func body(_ target: ChatTarget, _ request: ChatRequest, replacing change: (ours: String, theirs: String)? = nil) throws -> NSDictionary {
+        var data = try #require(try target.chatRequest(request).httpBody)
+        // The limit differs on purpose. See `ChatTarget.maxTokens`.
+        data = Data(String(decoding: data, as: UTF8.self).replacing(/"(max_tokens|maxOutputTokens)":3584/) { "\"\($0.1)\":2048" }.utf8)
+        if let change { data = Data(String(decoding: data, as: UTF8.self).replacingOccurrences(of: change.ours, with: change.theirs).utf8) }
         return try #require(try JSONSerialization.jsonObject(with: data) as? NSDictionary)
     }
 
@@ -58,9 +62,14 @@ struct PromptParityTests {
                 messages: chat.messages.map { .init(role: $0.role, content: $0.content) },
                 context: chat.context, guidance: guidance, image: chat.hasImage ? Self.png : nil
             )
-            #expect(try body(endpoint, request) == web["endpoint"] as? NSDictionary, "\(chat.name)")
+            // The one deliberate difference: told only that it may lack later content, a 9B model still guessed the paper's results.
+            let laterContent = (
+                "The document text you have ends at page \(chat.selectionPage). If the answer depends on what comes after it, such as a result or conclusion, say that it has not come up yet and do not guess it",
+                "If they ask about content that hasn't appeared yet, note they'll see it later"
+            )
+            #expect(try body(endpoint, request, replacing: laterContent) == web["endpoint"] as? NSDictionary, "\(chat.name)")
             if let webGemini = web["gemini"] as? NSDictionary {
-                #expect(try body(gemini, request) == webGemini, "\(chat.name), Gemini")
+                #expect(try body(gemini, request, replacing: laterContent) == webGemini, "\(chat.name), Gemini")
             }
         }
     }

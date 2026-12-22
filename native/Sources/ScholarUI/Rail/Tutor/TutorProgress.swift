@@ -27,9 +27,7 @@ extension TutorSession {
             if currentChunk < chunks.count {
                 messages.append(ChatMessage(role: .user, content: "I am ready for the next section.", isHidden: true))
             } else {
-                currentChunk = chunks.count
-                phase = .completed
-                isActive = false
+                complete()
             }
         case (.evaluating, _):
             // A reply without an evaluation must not make the model forget what was tested.
@@ -37,6 +35,32 @@ extension TutorSession {
         case (.diagnostic, _), (.completed, _):
             break
         }
+    }
+
+    private mutating func complete() {
+        currentChunk = chunks.count
+        phase = .completed
+        isActive = false
+    }
+
+    private static let skip = "Let's move on to the next section."
+
+    /// Sections the reader left without the tutor calling them mastered.
+    var skippedSections: Int { messages.count { $0.isHidden && $0.content == Self.skip } }
+    var hasJustSkipped: Bool { messages.last { $0.isHidden }?.content == Self.skip }
+
+    /// Small models never call a section mastered, whatever the reader answers. After a few answers the reader may decide.
+    var canSkipSection: Bool {
+        guard phase == .evaluating, hasQuestion else { return false }
+        return messages.reversed().prefix { !$0.isHidden }.count { $0.role == .user } >= 3
+    }
+
+    mutating func skipSection() {
+        guard canSkipSection else { return }
+        messages.append(ChatMessage(role: .user, content: Self.skip, isHidden: true))
+        currentChunk += 1
+        evaluationState = ""
+        if currentChunk >= chunks.count { complete() }
     }
 
     /// Fills in what sessions from the web app may lack.

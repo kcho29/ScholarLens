@@ -64,6 +64,24 @@ struct LiveChatServiceTests {
         #expect(try await events(.test(key: "k", gemini: gemini.origin), .gemini) == [.text("Hi"), .cutOff])
     }
 
+    /// An answer that ran into the end of the context looks like a long one, except for its length.
+    @Test func tellsAFullContextFromALongAnswer() async throws {
+        func outcome(_ written: Int, builtIn: Bool = true) async throws -> ([ChatEvent], ChatError?) {
+            let last = #"data: {"choices":[{"delta":{},"finish_reason":"length"}],"timings":{"predicted_n":\#(written)}}"# + "\n\n"
+            let server = try await LoopbackServer(.stream(delta("Some text") + last + done))
+            let chat = LiveChatService.test(engine: FakeEngine([(server.baseURL, "key")]))
+            var events: [ChatEvent] = []
+            do {
+                for try await event in chat.events(.init(messages: [.init(role: .user, content: "Hi")]), settings: builtIn ? .builtIn : .endpoint(server.baseURL)) { events.append(event) }
+            } catch { return (events, error as? ChatError) }
+            return (events, nil)
+        }
+        #expect(try await outcome(300) == ([.text("Some text")], .contextTooLong))
+        #expect(try await outcome(ChatTarget.maxTokens) == ([.text("Some text"), .cutOff], nil))
+        // Another server may have a limit of its own.
+        #expect(try await outcome(300, builtIn: false) == ([.text("Some text"), .cutOff], nil))
+    }
+
     @Test func readsServersThatIgnoreStreaming() async throws {
         let server = try await LoopbackServer(.json(#"{"choices":[{"message":{"content":"<think>x</think>Whole"},"finish_reason":"stop"}]}"#))
         #expect(try await LiveChatService.test().answer(.endpoint(server.baseURL)) == "Whole")
@@ -204,6 +222,14 @@ struct LiveChatServiceTests {
         #expect(third.requests.first?.target == "/v1/models")
         #expect(try #require(fourth.requests.first).headers["authorization"] == nil)
         #expect(engine.paths.withLock { $0 } == Array(repeating: "/models/tiny.gguf", count: 4))
+    }
+
+    /// When it crashes, the connection closes as cleanly as after a whole answer.
+    @Test func aBuiltInAnswerWithoutAnEndIsAFailure() async throws {
+        let crashed = try await LoopbackServer(.stream(delta("Half an") + delta(" ans")))
+        #expect(await error { try await LiveChatService.test(engine: FakeEngine([(crashed.baseURL, "k")])).answer(.builtIn) } as? ChatError == .builtInStopped)
+        let unbroken = try await LoopbackServer(.stream(delta("Whole") + delta("", finish: "stop").trimmingCharacters(in: .newlines)))
+        #expect(try await LiveChatService.test(engine: FakeEngine([(unbroken.baseURL, "k")])).answer(.builtIn) == "Whole")
     }
 
     @Test func builtInErrors() async throws {

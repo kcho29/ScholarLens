@@ -27,6 +27,14 @@ struct TutorDriver {
         ask(documentText: documentText)
     }
 
+    /// Goes to the next section, or completes the session after the last, without waiting for the tutor's verdict.
+    func skipSection() {
+        guard var session, session.canSkipSection, !conversation.reply.isActive else { return }
+        session.skipSection()
+        model.setTutorSession(session, for: documentID)
+        ask()
+    }
+
     /// Ends the session and forgets it. A message on its way never arrives.
     func end() { model.setTutorSession(nil, for: documentID) }
 

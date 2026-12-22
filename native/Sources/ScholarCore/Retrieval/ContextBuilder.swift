@@ -19,18 +19,20 @@ public enum ContextBuilder {
     /// Context for a question about one document: the chosen sections, or else the pages that best match.
     /// For a later question, pass what was already sent as `excluding` to get only what is new. The start of the
     /// conversation then stays the same, and a local server can reuse its work.
-    public static func documentContext(_ text: DocumentText, sections: [DocumentSection] = [], query: String, excluding sent: Set<Int> = []) -> Retrieved {
+    /// Sections may take a quarter more than `limit`.
+    public static func documentContext(_ text: DocumentText, sections: [DocumentSection] = [], query: String, limit: Int = 8000, excluding sent: Set<Int> = []) -> Retrieved {
         guard text.hasText else { return .nothing }
         let chosen = pages(of: sections, in: text)
         // Sections after the references have no text left, so those fall back to the rest of the document.
-        guard DocumentText(pages: chosen).hasText else { return relevantPages(text, query: query, excluding: sent) }
+        guard DocumentText(pages: chosen).hasText else { return relevantPages(text, query: query, limit: limit, excluding: sent) }
         guard sent.isEmpty else { return .nothing }
         let units = UTF16Text(labelled(chosen))
-        let isCut = units.count > 10_000
+        let sectionLimit = limit / 4 * 5
+        let isCut = units.count > sectionLimit
         let numbers = Set(chosen.map(\.number))
         return Retrieved(
-            text: isCut ? units.prefix(10_000).string + "\n\n[Section text truncated...]" : units.string,
-            passages: Set(Passage.all(in: text, limit: 8000).filter { numbers.contains($0.page) }.map(\.order)),
+            text: isCut ? units.prefix(sectionLimit).string + "\n\n[Section text truncated...]" : units.string,
+            passages: Set(Passage.all(in: text, limit: limit).filter { numbers.contains($0.page) }.map(\.order)),
             isComplete: !isCut && chosen.count == text.pages.count
         )
     }
@@ -45,6 +47,8 @@ public enum ContextBuilder {
     }
 
     /// The first page plus the pages that mention the question's keywords most, within `limit`, in reading order.
+    /// The web app sent the first page even when that left no room for the best match, and with two columns to a page
+    /// it often does. Here the best match always goes, and then only the opening of the first page.
     /// Never empty for a document with text, unless `excluding` leaves nothing new.
     public static func relevantPages(_ text: DocumentText, query: String, limit: Int = 8000, excluding sent: Set<Int> = []) -> Retrieved {
         let passages = Passage.all(in: text, limit: limit)
@@ -63,20 +67,24 @@ public enum ContextBuilder {
         guard !keywords.isEmpty else { return opening() }
 
         let label = 20
-        var selected: [Passage] = []
-        var used = 0
-        if sent.isEmpty, let first = passages.first, first.page == 1 {
-            selected.append(first)
-            used = first.text.count + label
-        }
-        let scored = passages.dropFirst(selected.count).filter { !sent.contains($0.order) }
+        let scored = passages.filter { !sent.contains($0.order) }
             .map { passage in
                 let index = KeywordIndex(passage.text.string)
                 return (passage: passage, score: keywords.terms.reduce(0) { $0 + index.wholeWordCount($1) })
             }
             .filter { $0.score > 0 }
             .sorted { ($1.score, $0.passage.order) < ($0.score, $1.passage.order) }
-        for (passage, _) in scored where used + passage.text.count + label <= limit {
+        var selected: [Passage] = []
+        var used = 0
+        if sent.isEmpty {
+            let first = passages.filter { $0.page == 1 }
+            let length = first.reduce(label) { $0 + $1.text.count }
+            let best = scored.first { $0.passage.page != 1 }.map { $0.passage.text.count + label } ?? 0
+            selected = length + best <= limit ? first : Array(first.prefix(1))
+            used = selected.reduce(label) { $0 + $1.text.count }
+        }
+        let opened = Set(selected.map(\.order))
+        for (passage, _) in scored where !opened.contains(passage.order) && used + passage.text.count + label <= limit {
             selected.append(passage)
             used += passage.text.count + label
         }
@@ -96,8 +104,9 @@ public enum ContextBuilder {
         public var unreadable: [String]
     }
 
-    /// Context for a question about several documents. Each gets an equal share of `limit`; the ones that do
-    /// not fit are cut and supplemented with the passages that best match the question.
+    /// Context for a question about several documents. Each gets an equal share of `limit`, plus what shorter ones
+    /// leave over, which the web app wasted. The ones that do not fit are cut and supplemented with the passages that
+    /// best match the question.
     ///
     /// With `spoilerGuard`, a document with a last-read page stops at that page, for the excerpts too.
     public static func projectContext(_ documents: [DocumentSearch.Source], query: String, spoilerGuard: Bool = false, limit: Int = 20_000) -> ProjectContext {
@@ -108,9 +117,9 @@ public enum ContextBuilder {
             read.text.pages.removeAll { $0.number > page }
             return read
         }
-        let readable = visible.map { (source: $0, text: UTF16Text($0.text.webFullText)) }.filter { $0.source.text.hasText }
+        let readable = visible.filter(\.text.hasText).map { (source: $0, text: UTF16Text(numbered($0.text))) }
         guard !readable.isEmpty else { return ProjectContext(text: "", unreadable: unreadable) }
-        let share = limit / readable.count
+        let share = share(of: limit, for: readable.map(\.text.count))
         var truncated: [DocumentSearch.Source] = []
         let parts = readable.map { source, text in
             if text.count <= share { return "--- \(source.name) ---\n\(text.string)" }
@@ -123,16 +132,34 @@ public enum ContextBuilder {
         return ProjectContext(text: context + unreadableNote(unreadable), unreadable: unreadable)
     }
 
+    /// The most any one document may take, so that together they fill `limit` or all fit.
+    private static func share(of limit: Int, for lengths: [Int]) -> Int {
+        var left = limit, waiting = lengths.count
+        for length in lengths.sorted() {
+            guard length <= left / waiting else { return left / waiting }
+            left -= length
+            waiting -= 1
+        }
+        return limit
+    }
+
+    /// The web app sent the text without page numbers here, so the pages in the answers were guesses.
+    private static func numbered(_ text: DocumentText) -> String {
+        text.pages.count == 1 ? text.webFullText : labelled(text.pages.filter { !UTF16Text($0.text).trimmed().isEmpty })
+    }
+
     // MARK: Cross-reference
 
     /// What the assistant needs to compare a passage with the other documents in the folder. The document being
     /// read stays limited to the text before the selection.
-    public static func crossReferenceContext(_ text: DocumentText, selection: String, page: Int, before: String? = nil, others: [DocumentSearch.Source]) -> String {
+    /// - Parameter name: Of the document being read. Without it models took one of the others for it.
+    public static func crossReferenceContext(_ text: DocumentText, name: String, selection: String, page: Int, before: String? = nil, others: [DocumentSearch.Source]) -> String {
         let matches = DocumentSearch.passages(about: selection, in: others)
         let excerpts = matches.isEmpty
             ? "The other documents in this folder do not mention this passage."
             : "Excerpts from the other documents in this folder:\n\n" + DocumentSearch.format(matches)
-        return spoilerSafeContext(text, selection: selection, page: page, before: before)
+        return "The reader is reading \"\(name)\". When you mention a page of another document, name that document beside it.\n\n"
+            + spoilerSafeContext(text, selection: selection, page: page, before: before)
             + "\n\n" + (others.isEmpty ? "There are no other documents in this folder." : excerpts)
             + unreadableNote(others.filter { !$0.text.hasText }.map(\.name))
     }
@@ -207,7 +234,7 @@ public enum ContextBuilder {
         """.split(separator: " ").map(String.init))
 }
 
-/// A page, or a piece of one too long for the budget. The web app skipped long pages, so an article
+/// A page, or a piece of the first page or of one too long for the budget. The web app skipped long pages, so an article
 /// of more than 8000 characters, which is a single page, reached the model with no text at all.
 private struct Passage {
     var page: Int
@@ -216,14 +243,15 @@ private struct Passage {
     var order: Int
 
     static func all(in document: DocumentText, limit: Int) -> [Passage] {
-        document.pages.flatMap { page in split(UTF16Text(page.text), limit: page.number == 1 ? limit : limit - 20).map { (page.number, $0) } }
+        let size = max(2, min(2000, limit / 4))
+        // Any other page fits beside a piece of the first one, with a label for each.
+        return document.pages.flatMap { page in split(UTF16Text(page.text), into: size, above: page.number == 1 ? size : limit - size - 40).map { (page.number, $0) } }
             .enumerated()
             .map { Passage(page: $0.element.0, text: $0.element.1, order: $0.offset) }
     }
 
-    private static func split(_ text: UTF16Text, limit: Int) -> [UTF16Text] {
+    private static func split(_ text: UTF16Text, into size: Int, above limit: Int) -> [UTF16Text] {
         guard text.count > limit else { return [text] }
-        let size = max(2, min(2000, limit / 4))
         var pieces: [UTF16Text] = []
         var start = 0
         while start < text.count {

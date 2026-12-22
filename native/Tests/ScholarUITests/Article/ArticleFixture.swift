@@ -60,12 +60,13 @@ final class ArticleFixture {
     }
 
     /// Waits for something slow, so a busy machine does not fail the test.
-    func until(_ condition: () async throws -> Bool) async throws {
+    func until(_ condition: () async throws -> Bool, sourceLocation: SourceLocation = #_sourceLocation) async throws {
         for _ in 0..<400 {
             if try await condition() { return }
             try await Task.sleep(for: .milliseconds(25))
         }
-        Issue.record("Timed out")
+        let marks = await js("[...CSS.highlights.keys()].map(k => k + CSS.highlights.get(k).size)")
+        Issue.record("Timed out. Phase \(article.phase), find \(article.find.status), marks \(marks), active \(session.activeAnnotationID ?? "none")", sourceLocation: sourceLocation)
     }
 
     /// Runs in the reader's world and returns a string.

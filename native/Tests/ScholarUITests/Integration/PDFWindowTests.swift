@@ -10,6 +10,32 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
         try TestPDF.make((1...pages).map { "This is page \($0).\nAlpha beta gamma on sheet \($0).\nDelta epsilon zeta." })
     }
 
+    /// ANN-24. Slides cannot be marked, and nothing on screen may say that they can.
+    @Test func slidesOfferNoAnnotations() async throws {
+        let extractor = DocumentExtractor(readPresentation: { try PPTXParser().documentText(from: $0) })
+        let w = try await WholeWindowHost(extractor: extractor)
+        let deck = Document(name: "Deck.pptx", kind: .pptx)
+        #expect(await w.app.addDocument(deck, data: try Data(contentsOf: TestDeck.make([.init(title: "Alpha beta", paragraphs: ["Gamma delta"])]))))
+        w.app.open(deck)
+        #expect(await eventually { !w.views(SlideNSTextView.self).isEmpty })
+        await w.wait()
+        #expect(w.shows("No notes on presentations") && !w.shows("Select text in the document"))
+        let text = try #require(w.views(SlideNSTextView.self).first { $0.string.contains("Alpha") })
+        w.window.makeFirstResponder(text)
+        text.selectAll(nil)
+        await w.wait()
+        #expect(w.bar == nil)
+        let center = CommandCenter(app: w.app, library: w.library.library)
+        for command in [AppCommand.highlightYellow, .highlightGreen, .highlightBlue, .highlightPink, .comment, .define, .explain, .crossReference, .addNote, .deleteAnnotation, .exportAnnotations] {
+            #expect(!center.isEnabled(command), "\(command)")
+            center.run(command)
+        }
+        for key in ["1", "l", "e"] { await w.key(key, [.command, .control]) }
+        #expect(w.annotations.isEmpty && w.chat.calls.isEmpty)
+        w.snapshot("window-slides-notes")
+        await w.close()
+    }
+
     @Test func highlightsFromTheKeyboard() async throws {
         let w = try await WholeWindowHost()
         try await w.open(w.add(paper()))

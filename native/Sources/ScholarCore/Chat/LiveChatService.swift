@@ -45,14 +45,22 @@ public struct LiveChatService: ChatService {
     }
 
     public func tutorTurn(_ session: TutorSession, settings: AppSettings, onPartial: @escaping @Sendable (String) -> Void) async throws -> TutorReply {
-        let turn = TutorTurn(session)
+        do {
+            return try await tutorTurn(TutorTurn(session), settings: settings, onPartial: onPartial)
+        } catch ChatError.contextTooLong {
+            // Its last question and the answer are the least it needs.
+            return try await tutorTurn(TutorTurn(session, history: 2), settings: settings, onPartial: onPartial)
+        }
+    }
+
+    private func tutorTurn(_ turn: TutorTurn, settings: AppSettings, onPartial: @escaping @Sendable (String) -> Void) async throws -> TutorReply {
         var parser = TutorReplyParser()
         do {
             let result = try await run(turn.request, settings: settings) { delta in
                 if let visible = parser.append(delta) { onPartial(visible) }
             }
             var reply = parser.finish()
-            reply.status = turn.accepted(reply.status)
+            reply.status = turn.status(of: reply)
             reply.isCutOff = result.hitLimit
             if reply.content.isEmpty, reply.status == .continue { throw result.emptyError }
             if !reply.content.isEmpty { onPartial(reply.content) }
@@ -80,6 +88,7 @@ public struct LiveChatService: ChatService {
     private struct RunResult {
         var isEmpty = true
         var hitLimit = false
+        var isOutOfRoom = false
         var wasBlocked = false
 
         var emptyError: ChatError {
@@ -115,6 +124,7 @@ public struct LiveChatService: ChatService {
             let chunk = try Chunk(object, target: target)
             show(filter.append(chunk.text))
             if chunk.hitLimit { result.hitLimit = true }
+            if chunk.isOutOfRoom { result.isOutOfRoom = true }
             if chunk.wasBlocked { result.wasBlocked = true }
             return chunk.isLast
         }
@@ -146,12 +156,16 @@ public struct LiveChatService: ChatService {
                 }
                 if !isDone, let event = parser.finish() {
                     sawEvent = true
-                    if !event.isEnd { _ = try Self.object(in: event, target: target).map(handle) }
+                    isDone = try event.isEnd || Self.object(in: event, target: target).map(handle) ?? false
                 }
                 try Task.checkCancellation()
                 if !sawEvent { throw ChatError.notAModelServer(target.name) }
+                // When our server crashes, the connection closes as if the answer were complete. Other servers may
+                // not say when they are done.
+                if !isDone, target.provider == .builtIn { throw ChatError.builtInStopped }
             }
             show(filter.finish())
+            if result.isOutOfRoom { throw ChatError.contextTooLong }
             return result
         } catch {
             throw Self.explain(error, target: target, hasStarted: !result.isEmpty)
@@ -169,6 +183,8 @@ public struct LiveChatService: ChatService {
     private struct Chunk {
         var text = ""
         var hitLimit = false
+        /// The conversation filled the model's context before the answer reached its own limit.
+        var isOutOfRoom = false
         var wasBlocked = false
         var isLast = false
 
@@ -193,6 +209,10 @@ public struct LiveChatService: ChatService {
             text = message?["content"] as? String ?? ""
             let reason = choice["finish_reason"] as? String ?? ""
             hitLimit = reason == "length"
+            // Only our own server is known to have no other limit.
+            if hitLimit, target.provider == .builtIn, let written = (object["timings"] as? [String: Any])?["predicted_n"] as? Int {
+                isOutOfRoom = written < ChatTarget.maxTokens
+            }
             // Not every server sends [DONE] or closes the connection.
             isLast = !reason.isEmpty
         }

@@ -22,7 +22,7 @@ import Testing
         "Settings, Models": ["⌃⌘T": "Test connection", "⌘↩": "Connect through SSH"],
         "Setting up the assistant": ["⌘↩": "Download or start"],
         "Tutor form": ["⌘↩": "Start session"],
-        "Tutor session": ["⌘↩": "Continue, or new session"],
+        "Tutor session": ["⌘↩": "Continue, or new session", "⌥⌘↩": "Next section"],
         "Note being edited": ["⌘↩": "Save"],
     ]
 

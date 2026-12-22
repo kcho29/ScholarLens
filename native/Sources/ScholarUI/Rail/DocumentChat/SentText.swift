@@ -7,6 +7,8 @@ struct SentText: Sendable {
     /// Past this many UTF-16 units it starts over with the current question, because small models hold little more.
     static let limit = 16_000
 
+    /// Divides the usual amount of text, for a model with little room.
+    let share: Int
     let text: DocumentText
     let sections: [DocumentSection]
     /// The first block, with its label.
@@ -17,10 +19,11 @@ struct SentText: Sendable {
     private var passages: Set<Int>
     private var units: Int
 
-    init(_ text: DocumentText, sections: [DocumentSection], question: ChatMessage) {
+    init(_ text: DocumentText, sections: [DocumentSection], question: ChatMessage, share: Int = 1) {
+        self.share = share
         self.text = text
         self.sections = sections
-        let first = ContextBuilder.documentContext(text, sections: sections, query: question.content)
+        let first = ContextBuilder.documentContext(text, sections: sections, query: question.content, limit: 8000 / share)
         context = if first.text.isEmpty {
             "The document has no readable text. Say so when a question depends on what it says."
         } else {
@@ -32,11 +35,11 @@ struct SentText: Sendable {
     }
 
     /// What to send for `question`, given what was sent before.
-    static func next(after sent: SentText?, _ text: DocumentText, sections: [DocumentSection], question: ChatMessage) -> SentText {
-        guard var sent, sent.sections == sections, sent.text == text else { return SentText(text, sections: sections, question: question) }
+    static func next(after sent: SentText?, _ text: DocumentText, sections: [DocumentSection], question: ChatMessage, share: Int = 1) -> SentText {
+        guard var sent, sent.share == share, sent.sections == sections, sent.text == text else { return SentText(text, sections: sections, question: question, share: share) }
         guard sent.questions.insert(question.id).inserted else { return sent }
         if !sent.add(for: question) {
-            sent = SentText(text, sections: sections, question: question)
+            sent = SentText(text, sections: sections, question: question, share: share)
             // The first page takes much of the first block. This question must not go without its own pages.
             _ = sent.add(for: question)
         }
@@ -45,9 +48,9 @@ struct SentText: Sendable {
 
     /// Adds what `question` needs and was not sent yet. False when there is no room for it.
     private mutating func add(for question: ChatMessage) -> Bool {
-        let more = ContextBuilder.documentContext(text, sections: sections, query: question.content, excluding: passages)
+        let more = ContextBuilder.documentContext(text, sections: sections, query: question.content, limit: 8000 / share, excluding: passages)
         guard !more.text.isEmpty else { return true }
-        guard units + more.text.utf16.count <= Self.limit else { return false }
+        guard units + more.text.utf16.count <= Self.limit / share else { return false }
         additions[question.id] = "More pages of the document, for the next question:\n\n" + more.text
         passages.formUnion(more.passages)
         units += more.text.utf16.count

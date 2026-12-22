@@ -81,6 +81,21 @@ struct ContextBuilderTests {
         #expect(context.utf16.count <= 8000)
     }
 
+    /// The web app sent the first page alone when the best one did not fit beside it.
+    @Test(arguments: [(3000, 3000), (3000, 6500), (6000, 3500), (7900, 7900), (9000, 9000)])
+    func theBestPageIsNeverLeftOut(first: Int, best: Int) {
+        func words(_ word: String, _ units: Int) -> String { String(repeating: word + " ", count: units / (word.count + 1)) }
+        // The first page mentions the word more often than the page that explains it.
+        let text = document("Title. " + words("zebra", 60) + words("intro", first - 67), "Nothing.", words("filler", best / 2) + "zebra stripes explained. " + words("filler", best / 2 - 30))
+        let retrieved = ContextBuilder.relevantPages(text, query: "zebra stripes explained")
+        #expect(retrieved.text.contains("zebra stripes explained."))
+        #expect(retrieved.text.hasPrefix("[Page 1]\nTitle."))
+        #expect(retrieved.text.utf16.count <= 8000)
+        #expect(retrieved.text.contains(text.pages[0].text) == (first == 3000), "the first page is whole when there is room")
+        let later = ContextBuilder.relevantPages(text, query: "intro", excluding: retrieved.passages)
+        #expect(later.passages.isDisjoint(with: retrieved.passages))
+    }
+
     @Test func questionsInOtherScriptsFindTheirPages() {
         let text = document("Intro.", "Nothing.", "어텐션은 문장을 번역한다.", "注意力机制很重要。", "Le café est là.")
         #expect(ContextBuilder.relevantPages(text, query: "어텐션 설명").text.contains("[Page 3]"))
@@ -135,6 +150,24 @@ struct ContextBuilderTests {
         #expect(ContextBuilder.projectContext(read, query: "secret zebra").text.components(separatedBy: "SECRET").count == 3)
     }
 
+    @Test func pagesOfProjectDocumentsAreNumbered() {
+        let context = ContextBuilder.projectContext([source("A.pdf", document("", "Two.", "Three.")), source("Notes.md", document("Hello."))], query: "x").text
+        #expect(context == "Full text from project documents:\n\n--- A.pdf ---\n[Page 2]\nTwo.\n\n[Page 3]\nThree.\n\n--- Notes.md ---\nHello.")
+    }
+
+    @Test func shortDocumentsLeaveTheirSpaceToLongOnes() {
+        func lengths(_ lengths: Int...) -> [Int] {
+            let sources = lengths.enumerated().map { source("\($0.offset)", document(String(repeating: "x", count: $0.element))) }
+            let text = ContextBuilder.projectContext(sources, query: "", limit: 900).text
+            return text.components(separatedBy: "---\n").dropFirst().map { $0.prefix { $0 == "x" }.count }
+        }
+        #expect(lengths(100, 2000) == [100, 800])
+        #expect(lengths(2000, 100, 500, 40) == [380, 100, 380, 40])
+        #expect(lengths(2000, 2000, 2000) == [300, 300, 300])
+        #expect(lengths(400, 500) == [400, 500])
+        #expect(lengths(900) == [900])
+    }
+
     @Test func documentsWithoutTextAreNamed() {
         let context = ContextBuilder.projectContext([source("Scan.pdf", document("", " ")), source("Notes", document("Hello."))], query: "x")
         #expect(context.unreadable == ["Scan.pdf"])
@@ -143,8 +176,8 @@ struct ContextBuilderTests {
 
     @Test func crossReferenceQuotesOtherDocumentsOnly() {
         let text = document("We use BN here. SECRET")
-        func context(_ others: [DocumentSearch.Source]) -> String { ContextBuilder.crossReferenceContext(text, selection: "BN", page: 1, others: others) }
-        let start = "Selected text: \"BN\"\n\n[Page 1]\nWe use BN\n\n"
+        func context(_ others: [DocumentSearch.Source]) -> String { ContextBuilder.crossReferenceContext(text, name: "This.pdf", selection: "BN", page: 1, others: others) }
+        let start = "The reader is reading \"This.pdf\". When you mention a page of another document, name that document beside it.\n\nSelected text: \"BN\"\n\n[Page 1]\nWe use BN\n\n"
         #expect(context([source("Other", document("Nothing.", "BN is batch normalisation."))]) == start + "Excerpts from the other documents in this folder:\n\n[Source 1: Other, Page 2]\nBN is batch normalisation.")
         #expect(context([source("Other", document("Nothing."))]) == start + "The other documents in this folder do not mention this passage.")
         #expect(context([]) == start + "There are no other documents in this folder.")

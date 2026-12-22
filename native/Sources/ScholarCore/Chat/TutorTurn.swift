@@ -5,16 +5,19 @@ struct TutorTurn {
     let request: ChatRequest
     private let phase: TutorSession.Phase
     private let isAnswer: Bool
+    private let answers: Int
 
-    init(_ session: TutorSession) {
+    init(_ session: TutorSession, history: Int = 4) {
         phase = session.phase
         let isDiagnostic = session.phase == .diagnostic
         // A new session or section begins with the app speaking, not the reader.
         isAnswer = session.messages.last.map { $0.role == .user && !$0.isHidden } ?? false
 
+        answers = session.messages.count { $0.role == .user && !$0.isHidden }
+
         let messages: [ChatMessage]
         if isAnswer {
-            messages = session.messages.filter { !$0.isHidden }.suffix(4).map { message in
+            messages = session.messages.filter { !$0.isHidden }.suffix(history).map { message in
                 var message = message
                 if message.role == .assistant, let raw = message.raw, !raw.isEmpty { message.content = raw }
                 return message
@@ -45,8 +48,10 @@ struct TutorTurn {
     }
 
     /// Models sometimes finish a phase they are not in, or before the reader has said anything.
-    func accepted(_ status: TutorReply.Status) -> TutorReply.Status {
+    func status(of reply: TutorReply) -> TutorReply.Status {
         let expected: TutorReply.Status = phase == .diagnostic ? .diagnosticComplete : .chunkMastered
-        return isAnswer && status == expected ? status : .continue
+        // The prompt asks for one or two questions, but small models never write the word that ends this phase.
+        if phase == .diagnostic, answers >= 2, !reply.content.isEmpty { return .diagnosticComplete }
+        return isAnswer && reply.status == expected ? expected : .continue
     }
 }

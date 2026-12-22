@@ -11,6 +11,7 @@ final class DocumentChat {
 
     @ObservationIgnored private weak var app: AppModel?
     @ObservationIgnored private var sent: SentText?
+    @ObservationIgnored private var room = ChatRoom()
     /// The chosen sections, for when the document is opened again.
     @ObservationIgnored private var chosen: (sections: [DocumentSection], indices: Set<Int>)?
 
@@ -63,6 +64,7 @@ final class DocumentChat {
     func clear() {
         conversation.reply.cancel()
         sent = nil
+        room = ChatRoom()
         views = [:]
         app?.setChat([], for: key)
     }
@@ -83,21 +85,29 @@ final class DocumentChat {
         let key = key
         let settled = AppSettings()
         conversation.reply.start(pageCount: Self.pageCount(of: session)) { [weak self, weak app] in
-            PreparedAnswer.events(from: app?.services.chat ?? StubChat(), settings: app?.settings ?? settled) {
+            PreparedAnswer.events(from: app?.services.chat ?? StubChat(), settings: { app?.settings ?? settled }) {
                 guard let self else { throw CancellationError() }
                 return try await self.request(text, sections: sections)
+            } shrink: {
+                self?.shrink() ?? false
             }
         } onEnd: { [weak app] in
             app?.append($0, to: key)
         }
     }
 
+    /// Makes the next request shorter. The pages sent with forgotten questions are forgotten too.
+    private func shrink() -> Bool {
+        sent = nil
+        return room.shrink(app?.chats[key] ?? [])
+    }
+
     private func request(_ text: DocumentText, sections: [DocumentSection]) async throws -> ChatRequest {
-        let history = app?.chats[key] ?? []
+        let history = room.recent(app?.chats[key] ?? [])
         guard let question = history.last(where: { $0.role == .user }) else { throw CancellationError() }
-        let before = sent
+        let before = sent, share = room.share
         let sent = await Task.detached(priority: .userInitiated) {
-            SentText.next(after: before, text, sections: sections, question: question)
+            SentText.next(after: before, text, sections: sections, question: question, share: share)
         }.value
         let picture = await views[question.id]?.picture?.value
         // Clearing the chat meanwhile has forgotten all of this, and it must stay forgotten.
