@@ -171,7 +171,8 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
         try await w.type("sheet")
         #expect(await eventually { w.shows("1 of 6") })
         #expect(stepsAreEnabled())
-        // SwiftUI passes Return to the field only in a front application, so these are the menu's keys.
+        for shown in ["2 of 6", "3 of 6"] { await w.key("\r", code: 36); #expect(w.shows(shown)) }
+        for shown in ["2 of 6", "1 of 6"] { await w.key("\r", code: 36, .shift); #expect(w.shows(shown)) }
         for shown in ["2 of 6", "3 of 6"] { await w.key("g", code: 5, .command); #expect(w.shows(shown)) }
         for shown in ["2 of 6", "1 of 6", "6 of 6"] { await w.key("G", code: 5, [.command, .shift]); #expect(w.shows(shown)) }
         #expect(session.currentPage == 6)
@@ -191,6 +192,20 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
         try await w.type("sheet")
         try await w.open(second)
         #expect(w.pdfView?.highlightedSelections == nil && !w.shows("1 of 6"))
+        await w.close()
+    }
+
+    @Test func findTakesTheKeyboardWhileTheWindowIsBusy() async throws {
+        let w = try await ReaderWindow()
+        try await w.open(w.add(paper()))
+        let busy = Timer.scheduledTimer(withTimeInterval: 0.035, repeats: true) { _ in usleep(30_000) }
+        for _ in 0..<10 {
+            await w.key("f", code: 3, .command)
+            try await w.type("sheet")
+            #expect(await eventually { w.shows("1 of 6") })
+            await w.escape()
+        }
+        busy.invalidate()
         await w.close()
     }
 

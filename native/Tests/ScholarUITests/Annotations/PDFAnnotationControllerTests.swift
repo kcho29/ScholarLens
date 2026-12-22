@@ -4,7 +4,7 @@ import ScholarCore
 import Testing
 @testable import ScholarUI
 
-@MainActor @Suite(.serialized) struct PDFAnnotationControllerTests {
+extension WholeWindow { @MainActor @Suite(.serialized) struct PDFAnnotationControllerTests {
     let line = PercentRect(x: 10, y: 10, width: 50, height: 2)
 
     private func highlight(_ rect: PercentRect, page: Int = 1, color: HighlightColor = .yellow) -> Annotation {
@@ -555,4 +555,4 @@ import Testing
         #expect(host.controller.overlays[44]?.content.marks.count == 10)
         #expect(host.controller.overlays.count < 15)
     }
-}
+} }

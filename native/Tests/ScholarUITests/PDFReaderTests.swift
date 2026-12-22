@@ -5,7 +5,7 @@ import SwiftUI
 import Testing
 @testable import ScholarUI
 
-@MainActor @Suite(.serialized) struct PDFReaderTests {
+extension WholeWindow { @MainActor @Suite(.serialized) struct PDFReaderTests {
     /// A reader in an offscreen window, opened and ready unless the file prevents it.
     struct Fixture {
         let model: AppModel
@@ -508,4 +508,4 @@ import Testing
         f.reader.close()
         #expect(f.session.renderCurrentPage == nil)
     }
-}
+} }

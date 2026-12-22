@@ -5,7 +5,8 @@ import SwiftUI
 import Testing
 @testable import ScholarUI
 
-/// Holds the suites that drive a whole window. They share the application's events, so only one runs at a time.
+/// Holds the suites that drive a PDF reader. They share the application's events and the reader's zoom, so only one
+/// test runs at a time.
 @Suite(.serialized) enum WholeWindow {}
 
 /// The whole main window far off screen, driven with real events. What it opens are real PDFs.

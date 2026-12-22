@@ -4,20 +4,11 @@ struct FindBar: View {
     @Bindable var find: FindModel
     /// Changes each time the field should take focus.
     let focusRequest: Int
-    @FocusState private var isFocused: Bool
 
     var body: some View {
         HStack(spacing: Space.s) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
-            TextField("Find in document", text: $find.query)
-                .textFieldStyle(.plain)
-                .accessibilityLabel("Find in document")
-                .focused($isFocused)
-                .onKeyPress(keys: [.return], phases: [.down, .repeat]) { press in
-                    press.modifiers.contains(.shift) ? find.previous() : find.next()
-                    return .handled
-                }
-                .onExitCommand { find.close() }
+            FindField(text: $find.query, focusRequest: focusRequest, onNext: find.next, onPrevious: find.previous, onCancel: find.close)
             Text(find.status)
                 .font(.callout)
                 .foregroundStyle(.secondary)
@@ -35,10 +26,5 @@ struct FindBar: View {
         .padding(.horizontal, Space.m)
         .padding(.vertical, 6)
         .background(.bar)
-        .task(id: focusRequest) {
-            // Asked for before the field is in the window, focus can go to the page number instead.
-            await Task.yield()
-            isFocused = true
-        }
     }
 }
