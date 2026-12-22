@@ -30,19 +30,15 @@ enum ReaderShortcut: Equatable {
             case "f" where held == .command: return .find
             case "0" where held == .command: return .actualSize
             case "9" where held == .command: return .fitWidth
+            case "1" where held == .command: return .layout(.single)
+            case "2" where held == .command: return .layout(.paired)
+            case "3" where held == .command: return .layout(.book)
             default: return nil
             }
         case [.command, .option]:
             switch character {
             case "g", "©": return .goToPage
             case "9": return .fitPage
-            default: return nil
-            }
-        case [.command, .control]:
-            switch character {
-            case "1": return .layout(.single)
-            case "2": return .layout(.paired)
-            case "3": return .layout(.book)
             default: return nil
             }
         default: return nil

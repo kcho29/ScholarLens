@@ -79,6 +79,7 @@ public struct ComposerView: View {
                     Button(action: onStop) { Label("Stop", systemImage: "stop.circle.fill").labelStyle(.iconOnly).font(.system(size: 20)) }
                         .keyboardShortcut(".", modifiers: .command)
                         .help("Stop answering (⌘.)")
+                        .menuAction(.stopAnswering, run: onStop)
                 } else {
                     Button(action: send) { Label("Send", systemImage: "arrow.up.circle.fill").labelStyle(.iconOnly).font(.system(size: 20)) }
                         .foregroundStyle(canSend ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))

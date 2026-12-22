@@ -163,6 +163,10 @@ private struct QuoteButton: View {
                 .shadow(color: .black.opacity(0.15), radius: 3, y: 1)
                 .keyboardShortcut("'", modifiers: .command)
                 .help("Quote in your reply (⌘')")
+                .menuAction(.quoteInReply) {
+                    onQuote(text)
+                    selection.clear()
+                }
                 .fixedSize()
                 .position(
                     x: min(max(selection.rect.midX, 44), max(44, geometry.size.width - 44)),

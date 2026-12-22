@@ -72,6 +72,7 @@ struct ChatHeader<Title: View>: View {
             .buttonStyle(.borderless)
             .keyboardShortcut("k", modifiers: [.command, .shift])
             .help("Clear chat (⇧⌘K)")
+            .menuAction(.clearChat, isEnabled: canClear) { isConfirming = true }
             .disabled(!canClear)
             .opacity(canClear ? 1 : 0)
             .accessibilityHidden(!canClear)

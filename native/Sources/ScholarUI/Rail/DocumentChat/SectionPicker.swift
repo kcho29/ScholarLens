@@ -26,8 +26,9 @@ struct SectionPicker: View {
         }
         .buttonStyle(.borderless)
         .font(.meta)
-        .keyboardShortcut("s", modifiers: [.command, .option])
-        .help("Choose the sections to ask about (⌥⌘S)")
+        .keyboardShortcut("l", modifiers: [.command, .option])
+        .help("Choose the sections to ask about (⌥⌘L)")
+        .menuAction(.chooseSections) { isOpen.toggle() }
         .popover(isPresented: $isOpen, arrowEdge: .top) { SectionList(sections: sections, chosen: $chosen) }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Space.m)

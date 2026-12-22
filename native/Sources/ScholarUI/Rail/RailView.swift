@@ -14,6 +14,7 @@ struct RailView: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
+            .help("Notes, document chat, project chat or tutor (⌥⌘1 to ⌥⌘4)")
             .padding(Space.m)
             Divider()
             Group {

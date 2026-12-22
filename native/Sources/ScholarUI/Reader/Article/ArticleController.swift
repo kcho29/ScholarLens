@@ -94,6 +94,7 @@ final class ArticleController {
         canvas.onWindowChange = { [weak self] in self?.windowChanged($0) }
         find.onSelect = { [weak self] in self?.show($0) }
         find.onChange = { [weak self] in self?.paintMatches() }
+        session.commands = self
 
         observers = [
             NotificationCenter.default.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: nil) { [weak self] _ in
@@ -238,6 +239,7 @@ final class ArticleController {
         editor.invalidate()
         actions?.remove()
         actions = nil
+        if session.commands === self { session.commands = nil }
         session.selection = nil
         session.isFullScreen = false
         canvas.onWindowChange = nil
@@ -630,5 +632,19 @@ final class ArticleController {
         case .previousPage, .nextPage, .fitWidth, .fitPage, .layout, .goToPage: return false
         }
         return true
+    }
+}
+
+extension ArticleController: ReaderCommands {
+    func can(_ shortcut: ReaderShortcut) -> Bool {
+        guard phase == .ready else { return false }
+        return switch shortcut {
+        case .find: true
+        case .findNext, .findPrevious: !find.matches.isEmpty
+        case .zoomIn: textSize < ArticleTextSize.range.upperBound
+        case .zoomOut: textSize > ArticleTextSize.range.lowerBound
+        case .actualSize: textSize != 1
+        default: false
+        }
     }
 }
