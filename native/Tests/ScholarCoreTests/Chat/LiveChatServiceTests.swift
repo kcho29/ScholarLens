@@ -36,6 +36,21 @@ struct LiveChatServiceTests {
         #expect(try await LiveChatService.test().answer(.endpoint(hanging.baseURL)) == "a")
     }
 
+    @Test func takesBackReasoningThatWasNeverOpened() async throws {
+        let server = try await LoopbackServer(.stream(delta("Okay, the user asks") + delta(" this.</th") + delta("ink>\n\nYes") + delta(", it does.") + done))
+        var shown = ""
+        for try await event in LiveChatService.test().events(.init(messages: [.init(role: .user, content: "Q")]), settings: .endpoint(server.baseURL)) {
+            switch event {
+            case .text(let text): shown += text
+            case .replace(let text): shown = text
+            case .cutOff: break
+            }
+        }
+        #expect(shown == "Yes, it does.")
+        var inCode = StrayReasoning()
+        #expect(inCode.append("The tag `</think>` ends it.") == .text("The tag `</think>` ends it."))
+    }
+
     @Test func hidesReasoning() async throws {
         let server = try await LoopbackServer(.stream(delta("SECRET", field: "reasoning_content") + delta("<thi") + delta("nk>SECRET</think>") + delta("\nYes") + done))
         #expect(try await LiveChatService.test().answer(.endpoint(server.baseURL)) == "Yes")

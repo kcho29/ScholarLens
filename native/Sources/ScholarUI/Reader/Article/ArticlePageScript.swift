@@ -310,6 +310,8 @@ function localLinks(page) {
 function markup(source, formulas) {
     const page = new DOMParser().parseFromString(source, 'text/html');
     for (const node of page.querySelectorAll('[hidden], [style]')) {
+        // Pages that hide everything until their script has run, which it never does here.
+        if (node === page.body || node === page.documentElement) continue;
         const style = (node.getAttribute('style') ?? '').toLowerCase().replace(/\s/g, '');
         if (node.hasAttribute('hidden') || style.includes('display:none') || style.includes('visibility:hidden')) node.remove();
     }

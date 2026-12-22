@@ -10,6 +10,23 @@ struct ContextBuilderTests {
 
     // MARK: Spoiler Guard
 
+    @Test func textWithoutSpacesIsSplitIntoChunks() {
+        let text = DocumentText(pages: [.init(number: 1, text: String(repeating: "注意力機制", count: 2000))])
+        let chunks = ContextBuilder.chunks(text, pages: [1])
+        #expect(chunks.count > 5 && chunks.allSatisfy { $0.count <= 1600 && !$0.contains(" ") })
+        #expect(ContextBuilder.scopeOutline(text, pages: [1]).count == 403)
+        #expect(ContextBuilder.chunks(DocumentText(pages: [.init(number: 1, text: "two words 注意力 end")]), pages: [1]) == ["two words 注意力 end"])
+    }
+
+    @Test func aPaperWithNothingReadYetIsNotCalledUnreadable() {
+        let cover = DocumentSearch.Source(id: "a", name: "Cover.pdf", text: .init(pages: [.init(number: 1, text: ""), .init(number: 2, text: "Later text")]), lastReadPage: 1)
+        let other = DocumentSearch.Source(id: "b", name: "Other.pdf", text: .init(pages: [.init(number: 1, text: "Words")]))
+        let alone = ContextBuilder.projectContext([cover], query: "q", spoilerGuard: true)
+        #expect(alone.text.isEmpty && alone.unreadable.isEmpty && alone.unread == ["Cover.pdf"])
+        let both = ContextBuilder.projectContext([cover, other], query: "q", spoilerGuard: true)
+        #expect(both.text.contains("Cover.pdf") && !both.text.contains("Later text"))
+    }
+
     @Test func theTextAfterASelectionIsNeverIncluded() {
         let text = document("Page one.", "Before the ﬁrst claim, trans- former models work. SECRET", "SECRET")
         for selection in ["first claim", "ﬁrst  claim", "first\nclaim,", "trans-\nformer models", "transformer models work", "claim,\u{A0}trans\u{AD}- former"] {
@@ -120,7 +137,7 @@ struct ContextBuilderTests {
 
     @Test func aBlankFirstPageDoesNotHideTheRest() {
         let retrieved = ContextBuilder.relevantPages(document("", "Real text."), query: "zebra")
-        #expect(retrieved == .init(text: "Real text.", passages: [0, 1], isComplete: true))
+        #expect(retrieved == .init(text: "[Page 2]\nReal text.", passages: [0, 1], isComplete: true))
     }
 
     @Test func laterQuestionsAddOnlyNewPages() {

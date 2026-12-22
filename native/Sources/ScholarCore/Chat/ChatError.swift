@@ -65,7 +65,7 @@ public enum ChatError: LocalizedError, Sendable, Hashable {
         case .emptyAnswer:
             "The model returned an empty answer. Try again, or choose another model in Settings."
         case .blocked:
-            "Gemini’s safety filters blocked this answer. Rephrase the question or choose a different passage."
+            "The service’s safety filters blocked this answer. Rephrase the question or choose a different passage."
         case .geminiUnreachable:
             "Can’t reach Gemini. Check your internet connection and try again."
         case .offline:

@@ -20,22 +20,25 @@ public struct LiveChatService: ChatService {
     }
 
     public func stream(_ request: ChatRequest, settings: AppSettings) -> AsyncThrowingStream<String, Error> {
-        answer(request, settings: settings, text: { $0 }, cutOff: nil)
+        answer(request, settings: settings, event: { if case .text(let text) = $0 { text } else { nil } })
     }
 
     public func events(_ request: ChatRequest, settings: AppSettings) -> AsyncThrowingStream<ChatEvent, Error> {
-        answer(request, settings: settings, text: ChatEvent.text, cutOff: .cutOff)
+        answer(request, settings: settings, event: { $0 })
     }
 
-    private func answer<Element: Sendable>(_ request: ChatRequest, settings: AppSettings, text: @escaping @Sendable (String) -> Element, cutOff: Element?) -> AsyncThrowingStream<Element, Error> {
+    private func answer<Element: Sendable>(_ request: ChatRequest, settings: AppSettings, event: @escaping @Sendable (ChatEvent) -> Element?) -> AsyncThrowingStream<Element, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
                 do {
-                    let result = try await run(request, settings: settings) { continuation.yield(text($0)) }
+                    var stray = StrayReasoning()
+                    let result = try await run(request, settings: settings) { text in
+                        if let element = event(stray.append(text)) { continuation.yield(element) }
+                    }
                     if result.isEmpty { throw result.emptyError }
                     // What arrived stays on screen, but must not pass for a whole answer.
                     if result.wasBlocked { throw ChatError.blocked }
-                    if result.hitLimit, let cutOff { continuation.yield(cutOff) }
+                    if result.hitLimit, let element = event(.cutOff) { continuation.yield(element) }
                     continuation.finish()
                 } catch {
                     // Stopping on purpose is not a failure.
@@ -211,6 +214,7 @@ public struct LiveChatService: ChatService {
             text = message?["content"] as? String ?? ""
             let reason = choice["finish_reason"] as? String ?? ""
             hitLimit = reason == "length"
+            wasBlocked = reason == "content_filter"
             // Only our own server is known to have no other limit.
             if hitLimit, target.provider == .builtIn, let written = (object["timings"] as? [String: Any])?["predicted_n"] as? Int {
                 isOutOfRoom = written < ChatTarget.maxTokens

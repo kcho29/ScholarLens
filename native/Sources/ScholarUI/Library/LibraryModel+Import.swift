@@ -127,7 +127,12 @@ extension LibraryModel {
 
         for job in jobs {
             defer { progress?.done += 1 }
-            if isImportCancelled || app.clearings != clearing { continue }
+            if isImportCancelled {
+                report.wasCancelled = true
+                continue
+            }
+            // Files of a folder go with its project.
+            if app.clearings != clearing || job.scanned != nil && project(job.projectID) == nil { continue }
             let name = job.url.lastPathComponent
             guard let kind = DocumentKind(filename: name) else {
                 report.unsupported.append(name)
@@ -258,7 +263,7 @@ extension LibraryModel {
             if !news.isEmpty {
                 showNotice(news.joined(separator: ", "))
             } else if removed.isEmpty, !report.needsAttention {
-                showNotice("No changes in the folder")
+                showNotice(report.wasCancelled ? "Rescan cancelled" : "No changes in the folder")
             }
         } catch let error as FolderScanError {
             if case .notFound = error {

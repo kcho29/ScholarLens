@@ -50,6 +50,8 @@ private func formulas(_ text: String) -> [String] {
         (#"a \(x\) and \[y\]"#, ["x", "D:y"]),
         ("$$\na\n\nb\n$$", ["D:a\n\nb"]),
         ("> $$\n> a\n> $$", ["D:a"]),
+        ("$$\nf(x)\n> 0\n$$", ["D:f(x)\n> 0"]),
+        (">> $$\n>> a\n>> $$", ["D:a"]),
         ("$n$th and $k$NN, ($x$)", ["n", "k", "x"]),
         ("$3$ and $2 \\times 3$", ["3", "2 \\times 3"]),
         ("$5x$ is $5 + x$", ["5x", "5 + x"]),
@@ -77,6 +79,11 @@ private func formulas(_ text: String) -> [String] {
         #expect(copied.contains(#"for large $d_k$ the"#))
         #expect(copied.contains("[x] Read the abstract") && copied.contains("[ ] Check the appendix"))
         #expect(copied.contains(#"$\notacommand{x}$, and <b>HTML</b> stays text."#))
+    }
+
+    @Test(arguments: [">", "> ", "- > ", "1. >"]) func endlessQuotationsDoNotUseUpTheStack(mark: String) {
+        #expect(text(.parsed(String(repeating: mark, count: 20_000) + "word", pageCount: 0)).contains("word"))
+        #expect(text(.parsed(">> a > b", pageCount: 0)) == "a > b")
     }
 
     @Test func htmlIsTextAndNeverRendered() {

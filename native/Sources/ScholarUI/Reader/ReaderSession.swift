@@ -45,7 +45,8 @@ public final class ReaderSession {
     /// Quoted into the composer of whichever chat is showing.
     public var pendingQuote: String?
     /// Shows the dialog that saves the annotations as a file.
-    var isExporting = false
+    /// Goes up with every request, so that one nobody answered does not block the next.
+    var exportRequests = 0
     /// The viewer, for the menu bar.
     weak var commands: (any ReaderCommands)?
     /// The tutor's form, kept here so that it survives a change of tab and goes with the document.
@@ -55,6 +56,8 @@ public final class ReaderSession {
     public private(set) var navigation: (page: Int, token: Int)?
     /// A search result to point out on the page asked for.
     public private(set) var passage: SearchSnippet?
+    /// The annotation it was asked for, or nil when only the page was.
+    private(set) var navigationTarget: String?
 
     /// Set by viewers that hold work not saved yet, such as an open note. Called before quitting.
     @ObservationIgnored var saveOpenWork: (@MainActor () -> Void)?
@@ -73,6 +76,7 @@ public final class ReaderSession {
 
     public func go(to page: Int, showing passage: SearchSnippet?) {
         self.passage = passage
+        navigationTarget = nil
         navigation = (max(1, page), (navigation?.token ?? 0) + 1)
     }
 
@@ -89,6 +93,7 @@ public final class ReaderSession {
     public func showAnnotation(_ annotation: Annotation) {
         activate(annotation.id)
         go(to: annotation.page)
+        navigationTarget = annotation.id
     }
 
     func finishLoading(_ result: ExtractedDocument) {

@@ -156,11 +156,11 @@ extension WholeWindow { @MainActor @Suite(.serialized) struct PDFReaderTests {
     // MARK: Zoom and crop
 
     @Test func zooms() async throws {
-        let f = try await open(TestPDF.numbered(4), size: CGSize(width: 622, height: 500))
+        let f = try await open(TestPDF.numbered(4), size: CGSize(width: 652, height: 500))
         f.reader.setLayout(.single)
         #expect(abs(f.reader.scale - 1) < 0.03)
         f.reader.setZoom(.fitPage)
-        #expect(abs(f.reader.scale - 500.0 / 808) < 0.01)
+        #expect(abs(f.reader.scale - 500.0 / 832) < 0.01)
         f.reader.setZoom(.scale(1))
         f.reader.zoomIn()
         #expect(abs(f.reader.scale - 1.2) < 0.001)
@@ -169,7 +169,7 @@ extension WholeWindow { @MainActor @Suite(.serialized) struct PDFReaderTests {
         #expect(abs(f.reader.scale - 0.8) < 0.001)
         f.reader.setZoom(.fitWidth)
         let narrow = f.reader.scale
-        f.reader.pdfView.setFrameSize(CGSize(width: 1244, height: 500))
+        f.reader.pdfView.setFrameSize(CGSize(width: 1304, height: 500))
         #expect(abs(f.reader.scale - narrow * 2) < 0.05)
         // What a pinch does.
         f.reader.pdfView.scaleFactor = 1.7

@@ -229,10 +229,17 @@ struct MarkdownScan {
     private mutating func add(_ range: Range<Int>, content: Range<Int>, isDisplay: Bool) -> Int? {
         var latex = String(decoding: bytes[content], as: UTF8.self)
         if latex.contains("\n") {
-            // Inside a quotation every line carries a marker that is not part of the formula.
-            latex = latex.split(separator: "\n", omittingEmptySubsequences: false)
-                .map { $0.drop { $0 == " " }.hasPrefix(">") ? $0.drop { $0 == " " }.dropFirst() : $0 }
-                .joined(separator: "\n")
+            // Inside a quotation every line carries its markers, which are not part of the formula.
+            let lineStart = bytes[..<range.lowerBound].lastIndex(of: .newline).map { $0 + 1 } ?? 0
+            let depth = bytes[lineStart..<range.lowerBound].prefix { $0 == .space || $0 == UInt8(ascii: ">") }.count { $0 == UInt8(ascii: ">") }
+            latex = latex.split(separator: "\n", omittingEmptySubsequences: false).enumerated().map { index, line in
+                var line = line
+                for _ in 0..<(index == 0 ? 0 : depth) {
+                    let marked = line.drop { $0 == " " }
+                    if marked.first == ">" { line = marked.dropFirst() }
+                }
+                return line
+            }.joined(separator: "\n")
         }
         latex = latex.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !latex.isEmpty else { return nil }

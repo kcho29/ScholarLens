@@ -185,18 +185,20 @@ import Testing
     @Test func theShelfHoldsUnfinishedDocuments() async throws {
         var snapshot = LibrarySnapshot()
         snapshot.projects = [Project(id: "p", name: "P")]
-        snapshot.documents = ["new", "begun", "done", "slides"].enumerated().map { Document(id: $1, name: $1, kind: $1 == "slides" ? .pptx : .pdf, projectID: $1 == "begun" ? "p" : nil, addedAt: .now.addingTimeInterval(Double(-$0) * 100)) }
-        snapshot.readingPositions = ["begun": 3, "done": 10, "slides": 2]
+        snapshot.documents = ["new", "begun", "done", "slides", "talk"].enumerated().map { Document(id: $1, name: $1, kind: ["slides", "talk"].contains($1) ? .pptx : .pdf, projectID: $1 == "begun" ? "p" : nil, addedAt: .now.addingTimeInterval(Double(-$0) * 100)) }
+        snapshot.readingPositions = ["begun": 3, "done": 10, "slides": 2, "talk": 3]
         let store = InMemoryStore(snapshot)
         for document in snapshot.documents where document.kind == .pdf {
             let url = store.fileURL(for: document)
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try FileManager.default.copyItem(at: TestPDF.numbered(10), to: url)
         }
+        let talk = store.fileURL(for: snapshot.documents[4])
+        try FileManager.default.createDirectory(at: talk.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: TestDeck.make((1...3).map { .init(title: "\($0)", paragraphs: []) }), to: talk)
         let f = try LibraryFixture(store: store)
         await f.library.start()
-        await f.library.factsLoaded()
-        f.library.refreshRows()
+        #expect(await eventually { f.library.unfinished.count == 2 })
         #expect(f.library.unfinished.map(\.id) == ["begun", "slides"] && f.library.showsShelf)
         f.library.noteOpened("slides")
         #expect(f.library.unfinished.map(\.id) == ["slides", "begun"], "the last one opened comes first")

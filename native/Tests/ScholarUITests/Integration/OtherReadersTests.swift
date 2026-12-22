@@ -46,7 +46,57 @@ extension WholeWindow {
                 #expect(await eventually { w.window.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == shown })
             }
             w.app.updateSettings { $0.appearance = .system }
-            #expect(await eventually { NSApp.appearance == nil && w.window.appearance == nil })
+            #expect(await eventually { NSApp.appearance == nil && w.window.appearance == nil }, "app \(String(describing: NSApp.appearance?.name)) window \(String(describing: w.window.appearance?.name)) library \(w.library.library.appearance)")
+            await w.close()
+        }
+
+        /// An open note low on the page must not pull the reader away from what was asked for.
+        @Test func goingToAPageLeavesItsOpenNoteAlone() async throws {
+            let w = try await WholeWindowHost()
+            let document = try await w.add(TestPDF.numbered(6))
+            let note = Annotation(id: "low", kind: .comment, page: 4, rects: [PercentRect(x: 10, y: 95, width: 20, height: 2)], note: "n")
+            w.app.setAnnotations([note], for: document.id)
+            let session = try await w.open(document), view = try #require(w.pdfView)
+            session.commands?.perform(.layout(.single))
+            for _ in 0..<3 { session.commands?.perform(.zoomIn) }
+            await w.wait()
+            func shownTop() throws -> CGFloat {
+                let page = try #require(view.document?.page(at: 3))
+                return view.convert(page.bounds(for: view.displayBox), from: page).maxY - view.bounds.maxY
+            }
+            session.showAnnotation(note)
+            await w.wait(0.6)
+            let atNote = try shownTop()
+            #expect(atNote > 50, "the page is taller than the window, or this says nothing")
+            session.go(to: 1)
+            await w.wait(0.6)
+            session.go(to: 4)
+            await w.wait(0.6)
+            let atTop = try shownTop()
+            #expect(atTop < atNote - 50, "\(atTop) \(atNote) \(view.bounds) \(view.scaleFactor) \(session.navigationTarget ?? "")")
+            session.showAnnotation(note)
+            await w.wait(0.6)
+            #expect(try shownTop() > atTop + 50, "asked for again")
+            session.commands?.perform(.previousPage)
+            session.commands?.perform(.nextPage)
+            await w.wait()
+            #expect(try shownTop() < atTop + 30, "a turned page starts at its top")
+            w.app.closeReader()
+            await w.wait()
+            #expect(w.app.readingPositions[document.id] == 4)
+            await w.close()
+        }
+
+        @Test func aPageOpenedFromASearchIsRemembered() async throws {
+            let w = try await WholeWindowHost()
+            let document = try await w.add(TestPDF.numbered(6))
+            w.app.setReadingPosition(2, for: document.id)
+            w.app.open(document)
+            w.session?.go(to: 5)
+            try await w.ready(document)
+            #expect(w.session?.currentPage == 5)
+            w.app.closeReader()
+            #expect(await eventually { w.app.readingPositions[document.id] == 5 })
             await w.close()
         }
 

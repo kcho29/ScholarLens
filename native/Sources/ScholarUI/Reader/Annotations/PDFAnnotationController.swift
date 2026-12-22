@@ -139,7 +139,7 @@ public final class PDFAnnotationController {
     private func revealIfRequested() {
         guard let navigation = session.navigation, navigation.token != handledNavigation else { return }
         handledNavigation = navigation.token
-        guard let id = session.activeAnnotationID, let annotation = editor.annotation(id), annotation.page == navigation.page else { return }
+        guard let id = session.navigationTarget, let annotation = editor.annotation(id), annotation.page == navigation.page else { return }
         Task { [weak self] in
             // After the reader has handled the page change.
             try? await Task.sleep(for: .milliseconds(50))

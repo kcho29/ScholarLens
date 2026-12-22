@@ -8,6 +8,16 @@ import WebKit
 @MainActor @Suite(.serialized) struct ArticleReaderTests {
     // MARK: Formats
 
+    @Test(arguments: ["<body style='visibility: hidden'>", "<body hidden>", "<html style='display:none'><body>"])
+    func aPageHiddenUntilItsScriptRunsIsShown(start: String) async throws {
+        let f = try await ArticleFixture(start + "<p>Hello there</p><p hidden>Secret</p></body></html>", .html)
+        #expect(f.article.phase == .ready)
+        #expect(await f.js("document.body.innerText").contains("Hello there"))
+        #expect(await !f.js("document.body.innerText").contains("Secret"))
+        #expect(HTMLText.visibleText(start + "<p>Hello there</p><p hidden>Secret</p>") == "Hello there")
+        f.close()
+    }
+
     @Test func webArticleStartsWithItsSource() async throws {
         let info = ArticleInfo(url: "https://news.example/story", byline: "Ada Writer", siteName: "Example News")
         let f = try await ArticleFixture("<p>First words with a <a href=\"https://other.example/\">link</a>.</p><h2>Later</h2><p>More.</p>", .web, info: info)

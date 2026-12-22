@@ -142,6 +142,37 @@ import Testing
         #expect(f.contents(chat.key) == ["A?"])
         let again = try await f.call(2).request
         #expect(again.messages.map(\.content) == ["A?"] && again.context == retry.request.context)
+
+        // Without a new answer the old one stays, whether it was stopped or failed.
+        chat.conversation.reply.stop()
+        #expect(f.contents(chat.key) == ["A?", "ok"] && chat.conversation.reply.state == .idle && f.app.errorMessage == nil)
+        chat.answerAgain(f.app.chats[chat.key]!.last!, in: session)
+        try await f.call(3).feed.finish(throwing: ChatError.offline)
+        #expect(await f.eventually { f.contents(chat.key) == ["A?", "ok"] })
+        #expect(f.app.errorMessage?.contains("kept") == true && !chat.conversation.reply.hasFailed)
+    }
+
+    @Test func aQuestionStoppedBeforeTheFirstWordCanBeSentAgain() async throws {
+        let f = await ChatFixture(), document = await f.add("a.md", ["one two"]), session = await f.open(document)
+        let chat = DocumentChat.of(document.id, in: f.app)
+        chat.ask("A?", in: session)
+        _ = try await f.call(0)
+        chat.conversation.reply.stop()
+        #expect(f.contents(chat.key) == ["A?"])
+        chat.answerLast(in: session)
+        #expect(try await f.call(1).request.messages.map(\.content) == ["A?"])
+        try await f.answer(1, "ok")
+        #expect(await f.eventually { f.contents(chat.key) == ["A?", "ok"] })
+        chat.answerLast(in: session)
+        #expect(f.chat.calls.count == 2)
+
+        let project = ProjectChat.of(nil, in: f.app)
+        project.ask("B?")
+        _ = try await f.call(2)
+        project.conversation.reply.stop()
+        project.answerLast()
+        try await f.answer(3, "ok")
+        #expect(await f.eventually { f.contents(project.key) == ["B?", "ok"] })
     }
 
     @Test func aDocumentWithoutTextIsNotPresentedAsRead() async throws {

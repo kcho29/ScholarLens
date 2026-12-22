@@ -114,6 +114,22 @@ enum MarkdownStyle {
     }
 }
 
+/// Every `>` at the start of a line nests a quotation, and thousands of them would use up the stack.
+enum QuoteDepth {
+    static func limited(_ text: String, to depth: Int = 50) -> String {
+        guard text.utf8.count(where: { $0 == UInt8(ascii: ">") }) > depth else { return text }
+        return text.split(separator: "\n", omittingEmptySubsequences: false).map { line -> String in
+            var result = "", found = 0, rest = line
+            while let next = rest.first, next == ">" || next.isWhitespace || "-+*.)".contains(next) || next.isNumber {
+                if next == ">" { found += 1 }
+                result += next == ">" && found > depth ? "\\>" : String(next)
+                rest = rest.dropFirst()
+            }
+            return found > depth ? result + rest : String(line)
+        }.joined(separator: "\n")
+    }
+}
+
 /// Builds pieces from Markdown whose formulas have been replaced by tokens.
 @MainActor
 struct MarkdownBuilder {
@@ -138,7 +154,7 @@ struct MarkdownBuilder {
 
     static func build(_ text: String, formulas: [Formula], linker: inout PageLinker) -> [MarkdownPiece] {
         var builder = MarkdownBuilder(formulas: formulas, linker: linker)
-        let document = Document(parsing: text, options: [.disableSmartOpts, .disableSourcePosOpts])
+        let document = Document(parsing: QuoteDepth.limited(text), options: [.disableSmartOpts, .disableSourcePosOpts])
         builder.blocks(document.children)
         linker = builder.linker
         return builder.pieces

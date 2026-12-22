@@ -236,7 +236,7 @@ struct CommandCenter {
         case .find: app.reader == nil ? isReady && isFront : reader?.commands?.can(.find) == true
         case .sidePanel, .library: reader != nil
         // Presentations have no export, and a document that did not open has no viewer.
-        case .exportAnnotations: reader.map { $0.commands != nil && $0.document.kind != .pptx && !app.annotations(for: $0.document.id).isEmpty } == true
+        case .exportAnnotations: reader.map { $0.commands?.can(.find) == true && $0.document.kind != .pptx && !app.annotations(for: $0.document.id).isEmpty } == true
         case .showPassage, .notesList, .deleteAnnotation: activeAnnotation != nil
         case .comment, .define, .explain, .crossReference: canActOnText
         case .addNote: reader?.commands?.canAddNote == true
@@ -272,7 +272,7 @@ struct CommandCenter {
         case .addLink: library.linkDestination = .init(projectID: library.destinationProjectID)
         case .openFolder: library.picker = .folder
         case .quickOpen: app.quickOpen.toggle()
-        case .exportAnnotations: app.reader?.isExporting = true
+        case .exportAnnotations: app.reader?.exportRequests += 1
         case .openSelection: if let first = library.selectedDocuments.first { library.open(first.id) }
         case .quickLook: library.quickLook(library.selectedDocuments)
         case .rename: if let first = library.selectedDocuments.first { library.present(.renameDocument(first)) }

@@ -199,6 +199,18 @@ import Testing
         test.chat.calls[1].feed.finish()
         #expect(await eventually { test.texts(id).last == "two" })
         #expect(test.texts(id).count == 2 && test.chat.calls.count == 2)
+
+        test.app.marginalia.answerAgain(try #require(test.thread(id)?.messages.last), in: id, of: "a")
+        #expect(await test.requests(3))
+        test.chat.calls[2].feed.finish(throwing: ChatError.offline)
+        #expect(await eventually { test.texts(id).last == "two" && test.app.errorMessage?.contains("kept") == true })
+    }
+
+    /// A passage in Chinese can fill a small model with a single question.
+    @Test func aThreadThatDoesNotFitGetsLessText() {
+        let text = DocumentText(pages: [.init(number: 1, text: String(repeating: "字", count: 9000) + "。注意力")])
+        func size(_ limit: Int) -> Int { ContextBuilder.spoilerSafeContext(text, selection: "注意力", page: 1, limit: limit).count }
+        #expect(size(1000) < size(4000) / 2)
     }
 
     // MARK: What is sent

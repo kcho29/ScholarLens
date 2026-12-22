@@ -10,7 +10,13 @@ struct WebParityTests {
     @Test func relevantPages() {
         // The web app sent a blank page 1 alone when nothing else matched.
         for item in web.relevantPages where item.output != "[Page 1]\n" && !leavesOutTheBestPage(item.document, item.query, limit: item.limit) {
-            expectSame(ContextBuilder.relevantPages(web.text(item.document), query: item.query, limit: item.limit).text, item.output, "\(item.document) \(item.query)")
+            let text = web.text(item.document), found = ContextBuilder.relevantPages(text, query: item.query, limit: item.limit).text
+            // Without a keyword the web app sent the opening pages and did not say which they were.
+            if text.pages.count > 1, item.output == Fixture.shortened(UTF16Text(text.webFullText).prefix(item.limit).string) {
+                #expect(found.hasPrefix("[Page ") && found.utf16.count <= item.limit)
+                continue
+            }
+            expectSame(found, item.output, "\(item.document) \(item.query)")
         }
     }
 

@@ -9,6 +9,7 @@ struct ImportReport: Equatable {
     var duplicates: [Duplicate] = []
     var unsupported: [String] = []
     var failures: [Failure] = []
+    var wasCancelled = false
 
     var skippedCount: Int { duplicates.count + unsupported.count + failures.count }
     var needsAttention: Bool { skippedCount > 0 }

@@ -14,6 +14,12 @@ public struct PPTXParser: Sendable {
         try parse(url, includesImages: false).documentText
     }
 
+    /// Reads only the list of slides.
+    public func slideCount(of url: URL) throws -> Int {
+        var archive = try PPTXArchive(url: url, limits: limits)
+        return try slidePaths(in: &archive).count
+    }
+
     private func parse(_ url: URL, includesImages: Bool) throws -> Presentation {
         var archive = try PPTXArchive(url: url, limits: limits)
         var media: [String: Presentation.Image?] = [:]

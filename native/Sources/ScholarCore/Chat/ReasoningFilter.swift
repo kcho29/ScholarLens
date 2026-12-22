@@ -54,3 +54,22 @@ struct ReasoningFilter {
         return held
     }
 }
+
+/// Some servers send reasoning without its opening tag, because the prompt already ended with one. Only the closing tag
+/// tells, so what came before it is taken back.
+struct StrayReasoning {
+    private var received: String? = ""
+
+    mutating func append(_ text: String) -> ChatEvent {
+        guard received != nil else { return .text(text) }
+        received! += text
+        // Only the end is new. Searching everything for every token would add up.
+        guard let whole = received, whole.suffix(text.count + 8).contains("</think>") else { return .text(text) }
+        // An answer about these tags names the opening one too, or puts them in code.
+        guard let end = whole.range(of: "</think>"), !whole[..<end.lowerBound].contains("<think>"), whole[..<end.lowerBound].count(where: { $0 == "`" }).isMultiple(of: 2) else {
+            return .text(text)
+        }
+        received = nil
+        return .replace(String(whole[end.upperBound...].drop(while: \.isWhitespace)))
+    }
+}

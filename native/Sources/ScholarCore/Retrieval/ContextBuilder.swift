@@ -61,7 +61,7 @@ public enum ContextBuilder {
                 return end - 2 <= limit
             }
             let orders = Set(whole.map(\.order))
-            return Retrieved(text: UTF16Text(text.webFullText).prefix(limit).string, passages: orders, isComplete: withText.isSubset(of: orders))
+            return Retrieved(text: UTF16Text(numbered(text)).prefix(limit).string, passages: orders, isComplete: withText.isSubset(of: orders))
         }
         let keywords = Keywords(query, ignoring: stopWords)
         guard !keywords.isEmpty else { return opening() }
@@ -102,6 +102,8 @@ public enum ContextBuilder {
         public var text: String
         /// Documents that could not contribute, such as scans. They are also named in `text`.
         public var unreadable: [String]
+        /// Documents without any text up to the page reached.
+        public var unread: [String] = []
     }
 
     /// Context for a question about several documents. Each gets an equal share of `limit`, plus what shorter ones
@@ -118,7 +120,8 @@ public enum ContextBuilder {
             return read
         }
         let readable = visible.filter(\.text.hasText).map { (source: $0, text: UTF16Text(numbered($0.text))) }
-        guard !readable.isEmpty else { return ProjectContext(text: "", unreadable: unreadable) }
+        let unread = zip(documents, visible).filter { $0.text.hasText && !$1.text.hasText }.map(\.0.name)
+        guard !readable.isEmpty else { return ProjectContext(text: "", unreadable: unreadable, unread: unread) }
         let share = share(of: limit, for: readable.map(\.text.count))
         var truncated: [DocumentSearch.Source] = []
         let parts = readable.map { source, text in
@@ -129,7 +132,8 @@ public enum ContextBuilder {
         var context = "Full text from project documents:\n\n" + parts.joined(separator: "\n\n")
         let excerpts = DocumentSearch.format(DocumentSearch.search(query, in: truncated))
         if !excerpts.isEmpty { context += "\n\nAdditional relevant excerpts from larger documents:\n\n" + excerpts }
-        return ProjectContext(text: context + unreadableNote(unreadable), unreadable: unreadable)
+        if !unread.isEmpty { context += "\n\nThe reader has only opened these documents, so nothing of them is given: " + unread.joined(separator: ", ") }
+        return ProjectContext(text: context + unreadableNote(unreadable), unreadable: unreadable, unread: unread)
     }
 
     /// The most any one document may take, so that together they fill `limit` or all fit.
@@ -153,13 +157,13 @@ public enum ContextBuilder {
     /// What the assistant needs to compare a passage with the other documents in the folder. The document being
     /// read stays limited to the text before the selection.
     /// - Parameter name: Of the document being read. Without it models took one of the others for it.
-    public static func crossReferenceContext(_ text: DocumentText, name: String, selection: String, page: Int, before: String? = nil, others: [DocumentSearch.Source]) -> String {
-        let matches = DocumentSearch.passages(about: selection, in: others)
+    public static func crossReferenceContext(_ text: DocumentText, name: String, selection: String, page: Int, before: String? = nil, others: [DocumentSearch.Source], share: Int = 1) -> String {
+        let matches = Array(DocumentSearch.passages(about: selection, in: others).prefix(max(1, 5 / share)))
         let excerpts = matches.isEmpty
             ? "The other documents in this folder do not mention this passage."
             : "Excerpts from the other documents in this folder:\n\n" + DocumentSearch.format(matches)
         return "The reader is reading \"\(name)\". When you mention a page of another document, name that document beside it.\n\n"
-            + spoilerSafeContext(text, selection: selection, page: page, before: before)
+            + spoilerSafeContext(text, selection: selection, page: page, before: before, limit: 4000 / share)
             + "\n\n" + (others.isEmpty ? "There are no other documents in this folder." : excerpts)
             + unreadableNote(others.filter { !$0.text.hasText }.map(\.name))
     }
@@ -177,7 +181,7 @@ public enum ContextBuilder {
         let step = max(1, size - max(0, overlap))
         var chunks: [String] = []
         for start in stride(from: 0, to: words.count, by: step) {
-            chunks.append(words[start..<min(start + size, words.count)].map(\.string).joined(separator: " "))
+            chunks.append(join(words[start..<min(start + size, words.count)]))
             if start + size >= words.count { break }
         }
         return chunks
@@ -186,7 +190,7 @@ public enum ContextBuilder {
     /// The opening words of the scope, for the tutor's diagnostic questions.
     public static func scopeOutline(_ text: DocumentText, pages: IndexSet, maxWords: Int = 200) -> String {
         let words = words(in: text, pages: pages)
-        return words.prefix(maxWords).map(\.string).joined(separator: " ") + (words.count > maxWords ? "..." : "")
+        return join(words.prefix(maxWords)) + (words.count > maxWords ? "..." : "")
     }
 
     // MARK: Around a selection
@@ -221,8 +225,33 @@ public enum ContextBuilder {
         pages.map { "[Page \($0.number)]\n\($0.text)" }.joined(separator: "\n\n")
     }
 
-    private static func words(in text: DocumentText, pages: IndexSet) -> [UTF16Text] {
-        text.pages.filter { pages.contains($0.number) }.flatMap { UTF16Text($0.text).words() }
+    private struct Word { var text: String; var followsDirectly = false }
+
+    /// Chinese, Japanese and Thai have no spaces, so a whole line or paragraph would be one word. In long runs two characters count
+    /// as one.
+    private static func words(in text: DocumentText, pages: IndexSet) -> [Word] {
+        text.pages.filter { pages.contains($0.number) }.flatMap { UTF16Text($0.text).words() }.flatMap { word -> [Word] in
+            guard word.count > 20, word.units.contains(where: isUnspaced) else { return [Word(text: word.string)] }
+            var pieces: [Word] = [], rest = Substring(word.string)
+            while !rest.isEmpty {
+                pieces.append(Word(text: String(rest.prefix(2)), followsDirectly: !pieces.isEmpty))
+                rest = rest.dropFirst(2)
+            }
+            return pieces
+        }
+    }
+
+    private static func isUnspaced(_ unit: UInt16) -> Bool {
+        switch unit {
+        case 0x0E00...0x0E7F, 0x3040...0x30FF, 0x3400...0x4DBF, 0x4E00...0x9FFF: true
+        default: false
+        }
+    }
+
+    private static func join(_ words: ArraySlice<Word>) -> String {
+        var result = ""
+        for word in words { result += (result.isEmpty || word.followsDirectly ? "" : " ") + word.text }
+        return result
     }
 
     private static let stopWords = Set("""

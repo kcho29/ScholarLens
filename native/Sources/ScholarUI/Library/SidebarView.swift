@@ -20,7 +20,7 @@ private struct LibrarySidebar: View {
     @Environment(LibraryModel.self) private var library
 
     var body: some View {
-        let counts = Dictionary(grouping: app.documents, by: \.projectID).mapValues(\.count)
+        let counts = Dictionary(grouping: app.documents, by: library.projectID).mapValues(\.count)
         List(selection: Binding<LibraryScope?>(get: { library.scope }, set: { if let scope = $0 { library.scope = scope } })) {
             Label("All documents", systemImage: "books.vertical").tag(LibraryScope.all)
             Label("Recents", systemImage: "clock").tag(LibraryScope.recent)
