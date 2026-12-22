@@ -81,6 +81,21 @@ struct ContextBuilderTests {
         #expect(context.utf16.count <= 8000)
     }
 
+    /// The web app sent the first page alone when the best one did not fit beside it.
+    @Test(arguments: [(3000, 3000), (3000, 6500), (6000, 3500), (7900, 7900), (9000, 9000)])
+    func theBestPageIsNeverLeftOut(first: Int, best: Int) {
+        func words(_ word: String, _ units: Int) -> String { String(repeating: word + " ", count: units / (word.count + 1)) }
+        // The first page mentions the word more often than the page that explains it.
+        let text = document("Title. " + words("zebra", 60) + words("intro", first - 67), "Nothing.", words("filler", best / 2) + "zebra stripes explained. " + words("filler", best / 2 - 30))
+        let retrieved = ContextBuilder.relevantPages(text, query: "zebra stripes explained")
+        #expect(retrieved.text.contains("zebra stripes explained."))
+        #expect(retrieved.text.hasPrefix("[Page 1]\nTitle."))
+        #expect(retrieved.text.utf16.count <= 8000)
+        #expect(retrieved.text.contains(text.pages[0].text) == (first == 3000), "the first page is whole when there is room")
+        let later = ContextBuilder.relevantPages(text, query: "intro", excluding: retrieved.passages)
+        #expect(later.passages.isDisjoint(with: retrieved.passages))
+    }
+
     @Test func questionsInOtherScriptsFindTheirPages() {
         let text = document("Intro.", "Nothing.", "어텐션은 문장을 번역한다.", "注意力机制很重要。", "Le café est là.")
         #expect(ContextBuilder.relevantPages(text, query: "어텐션 설명").text.contains("[Page 3]"))
@@ -133,6 +148,11 @@ struct ContextBuilderTests {
         #expect(guarded.text.contains("Seen.") && guarded.text.contains("Ending."))
         #expect(guarded.unreadable.isEmpty)
         #expect(ContextBuilder.projectContext(read, query: "secret zebra").text.components(separatedBy: "SECRET").count == 3)
+    }
+
+    @Test func pagesOfProjectDocumentsAreNumbered() {
+        let context = ContextBuilder.projectContext([source("A.pdf", document("", "Two.", "Three.")), source("Notes.md", document("Hello."))], query: "x").text
+        #expect(context == "Full text from project documents:\n\n--- A.pdf ---\n[Page 2]\nTwo.\n\n[Page 3]\nThree.\n\n--- Notes.md ---\nHello.")
     }
 
     @Test func documentsWithoutTextAreNamed() {

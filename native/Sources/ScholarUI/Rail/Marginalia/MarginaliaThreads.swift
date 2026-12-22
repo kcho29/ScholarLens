@@ -12,6 +12,8 @@ final class MarginaliaThreads {
     @ObservationIgnored private unowned let app: AppModel
     /// Page counts of documents that have been open. The text alone does not tell: it stops at the references.
     @ObservationIgnored private var pageCounts: [String: Int] = [:]
+    /// Of threads that have outgrown the model.
+    @ObservationIgnored private var rooms: [String: ChatRoom] = [:]
     @ObservationIgnored private var open: (session: ReaderSession, editor: AnnotationEditor)?
     /// The history of the window the rail is in, which the page uses too. One history keeps the steps in order.
     @ObservationIgnored var undoManager: @MainActor () -> UndoManager? = { nil }
@@ -75,21 +77,15 @@ final class MarginaliaThreads {
     /// One request, from waiting for the model and the document's text to the end of the answer. Ending the stream
     /// at any point stops all of it.
     private func events(for id: String, in documentID: String) -> AsyncThrowingStream<ChatEvent, Error> {
-        AsyncThrowingStream { continuation in
-            let task = Task { [weak app] in
-                // Waiting must not keep the app model alive, and nothing below may run without it.
-                guard app != nil else { return continuation.finish() }
-                do {
-                    try await waitForModel()
-                    let request = try await request(for: id, in: documentID)
-                    guard let app else { throw CancellationError() }
-                    for try await event in app.services.chat.events(request, settings: app.settings) { continuation.yield(event) }
-                    continuation.finish()
-                } catch {
-                    continuation.finish(throwing: error)
-                }
-            }
-            continuation.onTermination = { _ in task.cancel() }
+        let settled = app.settings
+        // Waiting must not keep the app model alive, and nothing below may run without it.
+        return PreparedAnswer.events(from: app.services.chat, settings: { [weak app] in app?.settings ?? settled }) { [weak app] in
+            guard app != nil else { throw CancellationError() }
+            try await self.waitForModel()
+            return try await self.request(for: id, in: documentID)
+        } shrink: { [weak app] in
+            guard app != nil, let messages = self.annotation(id, in: documentID)?.messages else { return false }
+            return self.rooms[id, default: ChatRoom()].shrink(messages)
         }
     }
 
@@ -113,7 +109,7 @@ final class MarginaliaThreads {
         guard let messages = annotation(id, in: documentID)?.messages else { throw CancellationError() }
         let total = max(pageCount(of: documentID), text.pages.last?.number ?? 1, thread.page)
         return ChatRequest(
-            messages: messages, context: context,
+            messages: rooms[id]?.recent(messages) ?? messages, context: context,
             guidance: thread.kind == .assistant(.define) ? .definition(page: thread.page, of: total) : .guarded(page: thread.page, of: total)
         )
     }

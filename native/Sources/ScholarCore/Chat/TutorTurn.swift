@@ -6,7 +6,7 @@ struct TutorTurn {
     private let phase: TutorSession.Phase
     private let isAnswer: Bool
 
-    init(_ session: TutorSession) {
+    init(_ session: TutorSession, history: Int = 4) {
         phase = session.phase
         let isDiagnostic = session.phase == .diagnostic
         // A new session or section begins with the app speaking, not the reader.
@@ -14,7 +14,7 @@ struct TutorTurn {
 
         let messages: [ChatMessage]
         if isAnswer {
-            messages = session.messages.filter { !$0.isHidden }.suffix(4).map { message in
+            messages = session.messages.filter { !$0.isHidden }.suffix(history).map { message in
                 var message = message
                 if message.role == .assistant, let raw = message.raw, !raw.isEmpty { message.content = raw }
                 return message

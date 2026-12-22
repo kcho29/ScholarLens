@@ -153,6 +153,23 @@ final class ModelManager {
         }
     }
 
+    /// Loads the chosen model while the reader starts on a document, so that the first question does not wait for it.
+    /// Does nothing unless everything is set up. A failure is left for the first question to report.
+    func warmUp() async {
+        guard app.settings.provider == .builtIn, app.settings.builtInModelPath != nil else { return }
+        await start()
+        let service = app.services.engine
+        var states = service.states().makeAsyncIterator()
+        let state = await states.next()
+        // The reader may have changed the settings meanwhile.
+        guard app.settings.provider == .builtIn, let selected else { return }
+        switch state {
+        // In any other state it would install, interrupt a start or repeat one that has just failed.
+        case .stopped, .running: _ = try? await service.ensureRunning(modelPath: selected.path)
+        default: break
+        }
+    }
+
     /// Also cancels an install or a start in progress.
     func stopEngine() {
         let isInstalling = if case .installing = engine { true } else { false }

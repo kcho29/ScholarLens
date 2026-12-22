@@ -33,6 +33,7 @@ final class ProjectChat {
 
     @ObservationIgnored private weak var app: AppModel?
     @ObservationIgnored private var run = 0
+    @ObservationIgnored private var room = ChatRoom()
 
     private init(_ projectID: String?, _ conversation: Conversation, _ app: AppModel) {
         self.projectID = projectID
@@ -62,6 +63,7 @@ final class ProjectChat {
         conversation.reply.cancel()
         reading = nil
         unreadable = []
+        room = ChatRoom()
         app?.setChat([], for: key)
     }
 
@@ -69,9 +71,12 @@ final class ProjectChat {
         let key = key
         let settled = AppSettings()
         conversation.reply.start { [weak self, weak app] in
-            PreparedAnswer.events(from: app?.services.chat ?? StubChat(), settings: app?.settings ?? settled) {
+            PreparedAnswer.events(from: app?.services.chat ?? StubChat(), settings: { app?.settings ?? settled }) {
                 guard let self, let app else { throw CancellationError() }
                 return try await self.request(app)
+            } shrink: {
+                guard let self, let app else { return false }
+                return self.room.shrink(app.chats[key] ?? [])
             }
         } onEnd: { [weak app] in
             app?.append($0, to: key)
@@ -83,7 +88,7 @@ final class ProjectChat {
         let run = run
         defer { if run == self.run { reading = nil } }
 
-        let documents = app.documents(in: projectID), history = app.chats[key] ?? []
+        let documents = app.documents(in: projectID), history = room.recent(app.chats[key] ?? [])
         guard !documents.isEmpty else { throw Problem.noDocuments }
         guard let question = history.last(where: { $0.role == .user }) else { throw CancellationError() }
         let isGuarded = app.settings.spoilerGuardInProjectChat
@@ -103,8 +108,8 @@ final class ProjectChat {
             sources[index].text = text
         }
 
-        let context = await Task.detached(priority: .userInitiated) { [sources] in
-            ContextBuilder.projectContext(sources, query: question.content, spoilerGuard: isGuarded)
+        let context = await Task.detached(priority: .userInitiated) { [sources, share = room.share] in
+            ContextBuilder.projectContext(sources, query: question.content, spoilerGuard: isGuarded, limit: 20_000 / share)
         }.value
         try Task.checkCancellation()
         unreadable = context.unreadable
