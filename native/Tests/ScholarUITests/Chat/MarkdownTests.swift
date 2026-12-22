@@ -182,4 +182,40 @@ private func formulas(_ text: String) -> [String] {
         #expect(text(stream.update("a $x + 1", isComplete: true)) == "a $x + 1")
         #expect(text(stream.update("a $$x " + String(repeating: "word ", count: 700), isComplete: false)).count > 3000)
     }
+
+    /// Fragments thrown together in every order: nothing crashes, and streaming ends exactly where
+    /// opening the saved answer does. Cutting it into blocks may differ from one uncut parse only for
+    /// nonsense, such as a formula that starts in a heading and ends two lines later.
+    @Test func randomTextEndsTheSameAsOnePass() {
+        var random = SplitMix(state: 7)
+        let fragments = ["\n", "\n\n", "# ", "- ", "1. ", "  ", "    ", "> ", "|", "|---|", "| a | b |", "`", "```", "~~~", "$", "$$", "\\(", "\\)", "\\[", "\\]", "\\", "**", "*", "_", "~~", "[", "](", ")", "]", "!", "a<b>", "x", "word ", "5", "한", "👩‍🔬", "^2", "\\frac{1}{2}", "page 3", "https://a.b", "&amp;", "\r\n", "\t"]
+        var differences = 0
+        for _ in 0..<1000 {
+            let stream = MarkdownStream(pageCount: 5)
+            var source = ""
+            for _ in 0..<Int.random(in: 1...30, using: &random) {
+                source += fragments.randomElement(using: &random)!
+                _ = stream.update(source, isComplete: false)
+            }
+            let streamed = stream.update(source, isComplete: true)
+            let bytes = Array(source.utf8)
+            let (protected, formulas) = FormulaToken.protect(bytes, range: 0..<bytes.count, scan: MarkdownScan(bytes, isComplete: true))
+            let uncut = MarkdownDocument(MarkdownBuilder.build(protected, formulas: formulas, pageCount: 5))
+            let saved = MarkdownStream(pageCount: 5).update(source, isComplete: true)
+            #expect(kinds(streamed) == kinds(saved) && text(streamed) == text(saved), "\(source.debugDescription)")
+            if kinds(streamed) != kinds(uncut) || text(streamed) != text(uncut) { differences += 1 }
+        }
+        #expect(differences <= 5)
+    }
+}
+
+private struct SplitMix: RandomNumberGenerator {
+    var state: UInt64
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
+    }
 }

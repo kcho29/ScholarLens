@@ -8,6 +8,7 @@ final class MarkdownStream {
     private var finished: [MarkdownPiece] = []
     /// The source behind `finished`.
     private var finishedSource: [UInt8] = []
+    private var cuts: [Int] = []
 
     init(pageCount: Int) { self.pageCount = pageCount }
 
@@ -18,9 +19,10 @@ final class MarkdownStream {
         let source = Array(text.utf8)
         // A reference definition can change links anywhere above it, so those need a single pass.
         let hasDefinitions = isComplete && text.contains("]:") && text.contains(#/(?m)^ {0,3}\[[^\]\n]+\]:\s*\S/#)
-        if hasDefinitions || !Self.hasPrefix(source, finishedSource) {
+        if hasDefinitions || !Self.hasPrefix(source, finishedSource) || (isComplete && !cutsHold(in: source)) {
             finished = []
             finishedSource = []
+            cuts = []
         }
 
         let tail = Array(source[finishedSource.count...])
@@ -30,6 +32,7 @@ final class MarkdownStream {
             for boundary in BlockSplitter.boundaries(tail, scan, isComplete: isComplete) where boundary > start {
                 finished += build(tail, start..<boundary, scan)
                 start = boundary
+                cuts.append(finishedSource.count + boundary)
             }
             finishedSource += tail[..<start]
         }
@@ -43,6 +46,12 @@ final class MarkdownStream {
         let isInFence = scan.fences.last.map { $0.range.upperBound >= end } ?? false
         let healed = isInFence ? protected : UnfinishedText.closeMarkers(protected)
         return MarkdownDocument(finished + MarkdownBuilder.build(healed, formulas: formulas, pageCount: pageCount))
+    }
+
+    /// Malformed text can pair up differently once its end is known. Checking this at the end makes sure a
+    /// finished answer looks the same as when it is opened again.
+    private func cutsHold(in source: [UInt8]) -> Bool {
+        cuts.isEmpty || BlockSplitter.boundaries(source, MarkdownScan(source, isComplete: true), isComplete: true).starts(with: cuts)
     }
 
     private static func hasPrefix(_ bytes: [UInt8], _ prefix: [UInt8]) -> Bool {
@@ -62,7 +71,7 @@ enum BlockSplitter {
         var result: [Int] = [], position = 0
         var followsBlank = false, hasList = false
         var fences = scan.fences[...], formulas = scan.formulas[...]
-        let limit = scan.openFormula ?? bytes.count
+        let limit = min(scan.openFormula ?? bytes.count, scan.openCodeSpan?.start ?? bytes.count)
 
         func cut(_ offset: Int) {
             if offset > (result.last ?? 0) { result.append(offset) }
@@ -72,7 +81,8 @@ enum BlockSplitter {
         while position < limit {
             if let fence = fences.first, fence.range.lowerBound <= position {
                 fences.removeFirst()
-                if fence.isTopLevel {
+                // More text on its first line could still show that it is not a fence.
+                if fence.isTopLevel, fence.hasCompleteOpening || isComplete {
                     cut(position)
                     if fence.isClosed { cut(fence.range.upperBound) }
                 }

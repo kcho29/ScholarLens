@@ -169,7 +169,7 @@ struct MarkdownScan {
             if !isBlock, endsParagraph(at: i) { return start + 2 }
             if bytes[i] == .backslash, i + 1 < bytes.count {
                 if bytes[i + 1] == close {
-                    return add(start..<(i + 2), content: (start + 2)..<i, isDisplay: isDisplay) ?? i + 2
+                    return add(start..<(i + 2), content: (start + 2)..<i, isDisplay: isDisplay) ?? start + 2
                 }
                 i += 2
             } else {
@@ -213,7 +213,7 @@ struct MarkdownScan {
             if !isBlock, endsParagraph(at: i) { return content }
             if bytes[i] == .backslash { i += 2; continue }
             if bytes[i] == .dollar, i + 1 < bytes.count, bytes[i + 1] == .dollar {
-                return add(start..<(i + 2), content: content..<i, isDisplay: true) ?? i + 2
+                return add(start..<(i + 2), content: content..<i, isDisplay: true) ?? content
             }
             i += 1
         }
