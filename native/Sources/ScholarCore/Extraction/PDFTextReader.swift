@@ -3,9 +3,9 @@ import PDFKit
 
 /// Reads text and outline from a PDF. `PDFDocument` is not thread-safe, so each call opens its own.
 enum PDFTextReader {
-    static func read(_ url: URL) throws -> ExtractedDocument {
+    static func read(_ url: URL, password: String = "") throws -> ExtractedDocument {
         guard let document = PDFDocument(url: url) else { throw ExtractionError.damagedPDF }
-        if document.isLocked, !document.unlock(withPassword: "") { throw ExtractionError.lockedPDF }
+        if document.isLocked, !document.unlock(withPassword: password) { throw ExtractionError.lockedPDF }
         guard document.pageCount > 0 else { throw ExtractionError.damagedPDF }
 
         var sections = PDFOutlineReader.sections(of: document)
@@ -52,6 +52,13 @@ enum PDFTextReader {
 
     private static func normalized(_ text: String) -> String {
         UTF16Text(text.replacingOccurrences(of: "\0", with: "")).collapsingWhitespace().string
+    }
+}
+
+extension DocumentExtractor {
+    /// Reads a protected PDF once the reader has asked for its password. Nothing is cached.
+    public static func extractPDF(at url: URL, password: String) async throws -> ExtractedDocument {
+        try PDFTextReader.read(url, password: password)
     }
 }
 
