@@ -156,10 +156,13 @@ public struct LiveChatService: ChatService {
                 }
                 if !isDone, let event = parser.finish() {
                     sawEvent = true
-                    if !event.isEnd { _ = try Self.object(in: event, target: target).map(handle) }
+                    isDone = try event.isEnd || Self.object(in: event, target: target).map(handle) ?? false
                 }
                 try Task.checkCancellation()
                 if !sawEvent { throw ChatError.notAModelServer(target.name) }
+                // When our server crashes, the connection closes as if the answer were complete. Other servers may
+                // not say when they are done.
+                if !isDone, target.provider == .builtIn { throw ChatError.builtInStopped }
             }
             show(filter.finish())
             if result.isOutOfRoom { throw ChatError.contextTooLong }

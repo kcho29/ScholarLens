@@ -224,6 +224,14 @@ struct LiveChatServiceTests {
         #expect(engine.paths.withLock { $0 } == Array(repeating: "/models/tiny.gguf", count: 4))
     }
 
+    /// When it crashes, the connection closes as cleanly as after a whole answer.
+    @Test func aBuiltInAnswerWithoutAnEndIsAFailure() async throws {
+        let crashed = try await LoopbackServer(.stream(delta("Half an") + delta(" ans")))
+        #expect(await error { try await LiveChatService.test(engine: FakeEngine([(crashed.baseURL, "k")])).answer(.builtIn) } as? ChatError == .builtInStopped)
+        let unbroken = try await LoopbackServer(.stream(delta("Whole") + delta("", finish: "stop").trimmingCharacters(in: .newlines)))
+        #expect(try await LiveChatService.test(engine: FakeEngine([(unbroken.baseURL, "k")])).answer(.builtIn) == "Whole")
+    }
+
     @Test func builtInErrors() async throws {
         #expect(await error { try await LiveChatService.test().answer(AppSettings()) } as? ChatError == .noBuiltInModel)
         #expect(await error { try await LiveChatService.test().answer(.builtIn) } is NotImplemented, "the engine explains itself")

@@ -584,6 +584,8 @@ import WebKit
         web.article.find.query = "light"
         await web.article.find.finished()
         try await web.until { await web.painted("current").count == 1 }
+        // A selection made while the field takes the keyboard is lost.
+        try await web.until { (web.window.firstResponder as? NSTextView)?.isFieldEditor == true }
         try await web.select("waves of energy")
         try await web.snapshot("web-\(look)")
         web.close()
