@@ -1,4 +1,6 @@
+import CryptoKit
 import Foundation
+import Synchronization
 import Testing
 @testable import ScholarCore
 
@@ -49,6 +51,22 @@ import Testing
         #expect(try Data(contentsOf: setup.directory.appending(path: "tiny.gguf")) == body)
         // How much of a broken connection's last data arrives varies, but some of it is always kept.
         #expect(try #require(setup.server.behaviour.withLock { $0.ranges }.last.flatMap { $0 }.flatMap { Int($0) }) > 50_000)
+    }
+
+    @Test(arguments: [true, false]) func waitsForTheNetworkOnceSomethingArrived(started: Bool) async throws {
+        let folder = try Sandbox(), whole = Data("whole".utf8), calls = Mutex(0)
+        let downloader = Downloader(retryDelay: .microseconds(1)) { _, partial, _, _ in
+            let call = calls.withLock { $0 += 1; return $0 }
+            if call == 1, started { try Data("wh".utf8).write(to: partial); throw URLError(.networkConnectionLost) }
+            if call < 30 { throw URLError(.notConnectedToInternet) }
+            try whole.write(to: partial)
+        }
+        let file = RemoteFile(url: URL(string: "https://example.org/x")!, bytes: 5, sha256: SHA256.hash(data: whole).map { String(format: "%02x", $0) }.joined())
+        let destination = folder.url.appending(path: "x")
+        var isDone = false
+        do { try await downloader.fetch(file, to: destination) { _ in }; isDone = true } catch {}
+        #expect(isDone == started)
+        #expect(calls.withLock { $0 } == (started ? 30 : 4))
     }
 
     @Test func cancellingKeepsThePartialFileAndTheNextTryResumes() async throws {

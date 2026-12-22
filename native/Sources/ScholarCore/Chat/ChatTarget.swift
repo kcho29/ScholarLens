@@ -13,6 +13,8 @@ struct ChatTarget: Sendable {
     /// The web app's 2,048 cut off most answers to broad requests, such as a summary of every section, which take a 9B
     /// model up to about 3,100. Added to the longest prompt, about 4,400, this still fits the smallest context, 8,192.
     static let maxTokens = 3584
+    /// Gemini counts what it thinks towards the limit, and would otherwise stop before or in the middle of its answer.
+    static let geminiThinking = 8192
 
     let provider: Provider
     let baseURL: URL
@@ -78,7 +80,7 @@ struct ChatTarget: Sendable {
                 body: GeminiBody(
                     contents: Self.geminiContents(turns, image: request.image),
                     systemInstruction: .init(parts: [.init(text: system)], role: "user"),
-                    generationConfig: .init(temperature: Self.temperature, maxOutputTokens: Self.maxTokens)
+                    generationConfig: .init(temperature: Self.temperature, maxOutputTokens: Self.maxTokens + Self.geminiThinking)
                 )
             )
         }

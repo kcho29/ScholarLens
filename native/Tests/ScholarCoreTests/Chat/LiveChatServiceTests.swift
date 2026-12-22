@@ -253,7 +253,7 @@ struct LiveChatServiceTests {
         let server = try await LoopbackServer(.stream(text, pieceSize: 7))
         #expect(try await LiveChatService.test(key: " AIza-key\n", gemini: server.origin.appending(path: "v1beta")).answer(.gemini) == "Héllo")
         let request = try #require(server.requests.first)
-        #expect(request.target == "/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse")
+        #expect(request.target == "/v1beta/models/gemini-3.5-flash-lite:streamGenerateContent?alt=sse")
         #expect(request.headers["x-goog-api-key"] == "AIza-key")
     }
 
@@ -265,7 +265,7 @@ struct LiveChatServiceTests {
             (400, #"{"error":{"code":400,"message":"Bad AIza-key field","status":"INVALID_ARGUMENT"}}"#, .server(status: 400, message: "Bad ••• field")),
             (400, #"[{"error":{"code":400,"message":"The input token count (2) exceeds the maximum number of tokens allowed (1).","status":"INVALID_ARGUMENT"}}]"#, .contextTooLong),
             (403, #"{"error":{"code":403,"message":"no","status":"PERMISSION_DENIED"}}"#, .permissionDenied),
-            (404, #"{"error":{"code":404,"message":"models/x is not found","status":"NOT_FOUND"}}"#, .modelNotFound("gemini-2.5-flash")),
+            (404, #"{"error":{"code":404,"message":"models/x is not found","status":"NOT_FOUND"}}"#, .modelNotFound("gemini-3.5-flash-lite")),
             (429, #"{"error":{"code":429,"message":"quota","status":"RESOURCE_EXHAUSTED"}}"#, .rateLimited),
         ]
         for (status, body, expected) in cases {
@@ -277,6 +277,7 @@ struct LiveChatServiceTests {
             (#"{"candidates":[{"finishReason":"MAX_TOKENS"}]}"#, ChatError.outputLimitReached),
             (#"{"candidates":[{"finishReason":"SAFETY"}]}"#, .blocked),
             (#"{"promptFeedback":{"blockReason":"SAFETY"}}"#, .blocked),
+            (#"{"candidates":[{"content":{"parts":[{"text":"The authors say"}]},"finishReason":"RECITATION"}]}"#, .blocked),
         ] {
             let server = try await LoopbackServer(.stream(gemini(body)))
             #expect(await error { try await LiveChatService.test(key: "k", gemini: server.origin).answer(.gemini) } as? ChatError == expected)
@@ -299,7 +300,7 @@ struct LiveChatServiceTests {
         // A thinking model can spend all five tokens before any text, which the web app calls a failure.
         let gemini = try await LoopbackServer(.json(#"{"candidates":[{"finishReason":"MAX_TOKENS"}]}"#))
         try await LiveChatService.test(key: "k", gemini: gemini.origin).testConnection(.gemini)
-        #expect(gemini.requests.first?.target == "/models/gemini-2.5-flash:generateContent")
+        #expect(gemini.requests.first?.target == "/models/gemini-3.5-flash-lite:generateContent")
 
         let page = try await LoopbackServer(.init(headers: ["Content-Type": "text/html"], pieces: [Data("<html>".utf8)]))
         #expect(await error { try await LiveChatService.test().testConnection(.endpoint(page.baseURL)) } as? ChatError == .notAModelServer(page.baseURL.absoluteString))
@@ -331,7 +332,7 @@ struct LiveChatServiceTests {
         var settings = AppSettings.gemini
         settings.endpointModel = "local-model"
         #expect(try await LiveChatService.test(key: "k", gemini: server.origin).tutorTurn(session(), settings: settings) { _ in }.content == "Q")
-        #expect(server.requests.first?.target == "/models/gemini-2.5-flash:streamGenerateContent?alt=sse")
+        #expect(server.requests.first?.target == "/models/gemini-3.5-flash-lite:streamGenerateContent?alt=sse")
     }
 
     @Test func tutorIgnoresAStatusThatDoesNotFitThePhase() async throws {

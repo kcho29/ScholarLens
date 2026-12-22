@@ -146,13 +146,14 @@ public actor LlamaEngine: ModelEngine {
         defer { starting = nil }
         do {
             await recovery.value
-            guard FileManager.default.isReadableFile(atPath: modelPath) else {
-                throw EngineError("The model file could not be found. Choose a model in Settings.")
-            }
+            // Also when the new model turns out to be missing: nothing would show that the old one still holds memory.
             if let server {
                 await waitForReplies(server)
                 try Task.checkCancellation()
                 await shutDown(server)
+            }
+            guard FileManager.default.isReadableFile(atPath: modelPath) else {
+                throw EngineError("The model file could not be found. Choose a model in Settings.")
             }
             await stopping?.value
             try await install()

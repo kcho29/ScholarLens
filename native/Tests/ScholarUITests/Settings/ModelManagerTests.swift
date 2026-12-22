@@ -161,6 +161,18 @@ import Testing
         #expect(await engine.log == ["install", "download small", "start /models/small-4b.gguf"])
     }
 
+    @Test func aChoiceMadeDuringSetupIsKept() async {
+        let install = Gate(open: false)
+        let app = await makeApp(engine: FakeEngine(.notInstalled, catalog: [.small], installGate: install))
+        let manager = app.modelManager
+        await manager.start()
+        manager.setUp(with: .download(.small))
+        app.updateSettings { $0.provider = .gemini }
+        await install.open()
+        #expect(await eventually { manager.setup == .idle })
+        #expect(app.settings.provider == .gemini && app.settings.builtInModelPath == nil)
+    }
+
     @Test func aFailedSetupSavesNothingAndCanBeRetried() async {
         let engine = FakeEngine(models: [.gemma])
         await engine.failStart("This model needs more memory than is free.")

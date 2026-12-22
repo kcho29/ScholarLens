@@ -68,6 +68,7 @@ public final class AppModel {
             tutorSessions = saved.tutorSessions
             readingPositions = saved.readingPositions
             settings = saved.settings
+            settings.geminiModel = GeminiModel.current(settings.geminiModel)
             damagedRecords = saved.damagedRecords
             isLoaded = true
         } catch {

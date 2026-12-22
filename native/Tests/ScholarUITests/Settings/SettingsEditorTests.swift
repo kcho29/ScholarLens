@@ -21,7 +21,7 @@ import Testing
         let editor = app.settingsEditor
         #expect(editor[.endpoint] == "http://127.0.0.1:1234/v1")
         #expect(editor[.endpointModel] == "local-model")
-        #expect(editor.geminiModel == "gemini-2.5-flash")
+        #expect(editor.geminiModel == "gemini-3.5-flash-lite")
         #expect(editor[.tunnelPort] == "22")
         #expect(editor[.tunnelKeyPath] == "~/.ssh/id_ed25519")
         #expect(editor[.tunnelRemotePort] == "8000" && editor[.tunnelLocalPort] == "8000")
@@ -85,7 +85,7 @@ import Testing
         first.settingsEditor[.endpointModel] = "qwen3"
         first.settingsEditor[.geminiKey] = "AIza-real"
         first.settingsEditor[.tunnelHost] = "gpu.local"
-        first.settingsEditor.geminiModel = "gemini-2.5-pro"
+        first.settingsEditor.geminiModel = "gemini-3.8-flash"
         await first.flush()
         var expected = first.settings
 
@@ -93,7 +93,7 @@ import Testing
             { $0.updateSettings { $0.appearance = .dark }; $1.appearance = .dark },
             { $0.updateSettings { $0.spoilerGuardInProjectChat = false }; $1.spoilerGuardInProjectChat = false },
             { $0.settingsEditor.provider = .gemini; $1.provider = .gemini },
-            { $0.settingsEditor.geminiModel = "gemini-2.5-flash"; $1.geminiModel = "gemini-2.5-flash" },
+            { $0.settingsEditor.geminiModel = "gemini-3.5-flash-lite"; $1.geminiModel = "gemini-3.5-flash-lite" },
             { $0.settingsEditor[.tunnelUser] = "me"; $1.tunnel.user = "me" },
             { $0.settingsEditor[.endpointModel] = "llama"; $1.endpointModel = "llama" },
         ]
@@ -230,7 +230,7 @@ import Testing
         let editor = SettingsEditor(app: app) { _ in [] }
         let changes: [(SettingsEditor) -> Void] = [
             { $0[.endpoint] += "x" }, { $0[.endpointModel] += "x" }, { $0[.geminiKey] += "x" },
-            { $0.geminiModel = "gemini-2.5-pro" }, { $0.preset = .ollama }, { $0.provider = .builtIn },
+            { $0.geminiModel = "gemini-3.8-flash" }, { $0.preset = .ollama }, { $0.provider = .builtIn },
         ]
         for change in changes {
             editor.testConnection()
@@ -252,11 +252,11 @@ import Testing
         editor[.tunnelPort] = "2222"
         editor[.tunnelLocalPort] = "8123"
         editor.connectTunnel()
-        #expect(await eventually { editor.isTunnelConnected && app.settings.endpoint == "http://localhost:8123/v1" })
+        #expect(await eventually { editor.isTunnelConnected && app.settings.endpoint == "http://127.0.0.1:8123/v1" })
         #expect(await tunnel.log == ["connect me@gpu.local:2222 8123->8000 ~/.ssh/id_ed25519"])
         editor.disconnectTunnel()
         #expect(await eventually { editor.tunnel == .disconnected })
-        #expect(app.settings.endpoint == "http://localhost:8123/v1" && app.settings.tunnel.isEnabled)
+        #expect(app.settings.endpoint == "http://127.0.0.1:8123/v1" && app.settings.tunnel.isEnabled)
     }
 
     @Test func tunnelFailuresAndDropsAreShown() async {

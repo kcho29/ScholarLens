@@ -10,6 +10,11 @@ struct Downloader: Sendable {
         return values?.volumeAvailableCapacityForImportantUsage
     }
     var retryDelay: Duration = .seconds(1)
+    /// Fetches the rest of a file. Replaced in tests.
+    var transfer: @Sendable (RemoteFile, URL, Int64, @escaping @Sendable (Int64) -> Void) async throws -> Void = {
+        try await Transfer.run($0, partial: $1, offset: $2, progress: $3)
+    }
+    private static let offline: Set<URLError.Code> = [.notConnectedToInternet, .cannotFindHost, .dnsLookupFailed, .cannotConnectToHost, .timedOut]
 
     static func partialURL(for destination: URL) -> URL { destination.appendingPathExtension("partial") }
 
@@ -25,7 +30,7 @@ struct Downloader: Sendable {
         let partial = Self.partialURL(for: destination)
         try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
 
-        var failures = 0
+        var failures = 0, hasArrived = false
         while true {
             try Task.checkCancellation()
             var have = ModelScanner.bytes(partial)
@@ -36,15 +41,18 @@ struct Downloader: Sendable {
             progress(have)
             if have == file.bytes, have > 0 { break }
             do {
-                try await Transfer.run(file, partial: partial, offset: have, progress: progress)
+                try await transfer(file, partial, have, progress)
                 guard ModelScanner.bytes(partial) >= file.bytes else { throw URLError(.networkConnectionLost) }
             } catch let error as URLError where error.code != .cancelled {
                 // Any progress earns a fresh set of retries, so long downloads survive a flaky connection.
-                failures = ModelScanner.bytes(partial) > have ? 1 : failures + 1
-                guard failures < 4 else {
+                let isProgress = ModelScanner.bytes(partial) > have
+                failures = isProgress ? 1 : failures + 1
+                hasArrived = hasArrived || isProgress
+                // A Mac that slept or changed networks gets about ten minutes to come back.
+                guard failures < (hasArrived && Self.offline.contains(error.code) ? 60 : 4) else {
                     throw EngineError("The download was interrupted. Check your internet connection and try again; it will continue where it stopped.")
                 }
-                try await Task.sleep(for: retryDelay * failures)
+                try await Task.sleep(for: retryDelay * min(failures, 10))
             } catch let error as URLError where error.code == .cancelled {
                 throw CancellationError()
             }

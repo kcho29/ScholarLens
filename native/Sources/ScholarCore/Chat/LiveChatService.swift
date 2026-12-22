@@ -33,6 +33,8 @@ public struct LiveChatService: ChatService {
                 do {
                     let result = try await run(request, settings: settings) { continuation.yield(text($0)) }
                     if result.isEmpty { throw result.emptyError }
+                    // What arrived stays on screen, but must not pass for a whole answer.
+                    if result.wasBlocked { throw ChatError.blocked }
                     if result.hitLimit, let cutOff { continuation.yield(cutOff) }
                     continuation.finish()
                 } catch {
@@ -61,7 +63,7 @@ public struct LiveChatService: ChatService {
             }
             var reply = parser.finish()
             reply.status = turn.status(of: reply)
-            reply.isCutOff = result.hitLimit
+            reply.isCutOff = result.hitLimit || result.wasBlocked
             if reply.content.isEmpty, reply.status == .continue { throw result.emptyError }
             if !reply.content.isEmpty { onPartial(reply.content) }
             return reply
