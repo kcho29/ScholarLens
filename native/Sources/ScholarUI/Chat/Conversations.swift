@@ -25,6 +25,15 @@ public final class Conversation {
     /// Text typed but not sent.
     public var draft = ""
     public let reply = StreamingReply()
+    @ObservationIgnored private var kept: [ObjectIdentifier: AnyObject] = [:]
+
+    /// One object of each type that lives as long as the chat, for what a pane must not lose when it is replaced.
+    func keeping<State: AnyObject>(_ make: () -> State) -> State {
+        if let state = kept[ObjectIdentifier(State.self)] as? State { return state }
+        let state = make()
+        kept[ObjectIdentifier(State.self)] = state
+        return state
+    }
 
     init(id: ConversationID) { self.id = id }
 }

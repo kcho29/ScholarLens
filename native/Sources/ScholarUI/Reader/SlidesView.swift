@@ -39,7 +39,7 @@ struct SlidesContent: View {
     var body: some View {
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(WindowReader { [weak slides] in slides?.attach(to: $0) })
+            .background(SlidesWindowReader { [weak slides] in slides?.attach(to: $0) })
             .task { await slides.open() }
             .onChange(of: session.navigation?.token, initial: true) {
                 if let page = session.navigation?.page { slides.go(to: page) }

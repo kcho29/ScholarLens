@@ -8,6 +8,8 @@ public struct TranscriptView<Empty: View>: View {
     private let reply: StreamingReply
     private let pageCount: Int
     private let onPage: ((Int) -> Void)?
+    private let documents: LinkedDocuments
+    private let onDocumentPage: ((String, Int) -> Void)?
     private let onQuote: ((String) -> Void)?
     private let onRetry: ((ChatMessage) -> Void)?
     private let empty: Empty
@@ -20,16 +22,21 @@ public struct TranscriptView<Empty: View>: View {
 
     /// - Parameters:
     ///   - onPage: Goes to a page of the document. References outside `pageCount` are not links.
+    ///   - documents: For a chat about several documents, in place of `pageCount` and `onPage`.
+    ///   - onDocumentPage: Gets the document's id and the page.
     ///   - onQuote: Puts selected text into the composer. Leave out to offer no quoting.
     ///   - onRetry: Asks again for the last answer. The caller removes that message first.
     public init(
         messages: [ChatMessage], reply: StreamingReply, pageCount: Int = 0, onPage: ((Int) -> Void)? = nil,
+        documents: LinkedDocuments = .none, onDocumentPage: ((String, Int) -> Void)? = nil,
         onQuote: ((String) -> Void)? = nil, onRetry: ((ChatMessage) -> Void)? = nil, @ViewBuilder empty: () -> Empty
     ) {
         self.messages = messages.filter { !$0.isHidden }
         self.reply = reply
         self.pageCount = pageCount
         self.onPage = onPage
+        self.documents = documents
+        self.onDocumentPage = onDocumentPage
         self.onQuote = onQuote
         self.onRetry = onRetry
         self.empty = empty()
@@ -67,10 +74,10 @@ public struct TranscriptView<Empty: View>: View {
             LazyVStack(alignment: .leading, spacing: Space.m) {
                 ForEach(rows) { row in
                     if let message = row.message, message.role == .user {
-                        UserRow(message: message, pageCount: pageCount)
+                        UserRow(message: message, pageCount: pageCount, documents: documents)
                     } else {
                         AnswerRow(
-                            message: row.message, reply: row.id == reply.messageID ? reply : nil, pageCount: pageCount,
+                            message: row.message, reply: row.id == reply.messageID ? reply : nil, pageCount: pageCount, documents: documents,
                             onRetry: row.id == messages.last?.id && !reply.isActive ? onRetry : nil
                         )
                     }
@@ -90,7 +97,7 @@ public struct TranscriptView<Empty: View>: View {
         .onChange(of: reply.state == .waiting) { _, isWaiting in if isWaiting { goToEnd() } }
         .environment(\.chatSelection, selection)
         .environment(\.messageWidth, width)
-        .environment(\.chatActions, ChatActions(openPage: onPage, quote: onQuote.map { quote in { quote($0); selection.clear() } }))
+        .environment(\.chatActions, ChatActions(openPage: onPage, quote: onQuote.map { quote in { quote($0); selection.clear() } }, openDocumentPage: onDocumentPage))
         .overlay { QuoteButton(selection: selection, onQuote: onQuote) }
         .overlay(alignment: .bottom) {
             if isAway {
@@ -112,6 +119,9 @@ public struct TranscriptView<Empty: View>: View {
             selection.hide()
             // Any step up lets go; coming within reach of the end takes hold again.
             isFollowing = new.distance < 150 && (new.offset > old.offset || new.distance < 2)
+        } else if isFollowing, new.distance > 1 {
+            // Rows are measured only once they show, so the end can turn out to be further down than the anchor put it.
+            goToEnd()
         }
         let isAway = !isFollowing && new.distance > 150
         if isAway != self.isAway { self.isAway = isAway }
@@ -191,12 +201,13 @@ private struct CappedWidth: Layout {
 private struct UserRow: View {
     let message: ChatMessage
     let pageCount: Int
+    let documents: LinkedDocuments
     @Environment(\.messageWidth) private var width
 
     var body: some View {
         let available = max(80, (width ?? 320) * 0.9 - 2 * Space.m)
         CappedWidth(maximum: available) {
-            MarkdownView(document: .parsed(message.content, pageCount: pageCount), hugsWidth: true)
+            MarkdownView(document: .parsed(message.content, pageCount: pageCount, documents: documents), hugsWidth: true)
         }
         .environment(\.messageWidth, available)
         .padding(.horizontal, Space.m)
@@ -225,11 +236,12 @@ private struct AnswerRow: View {
     /// Set while this row is, or has just been, the answer in progress.
     let reply: StreamingReply?
     let pageCount: Int
+    let documents: LinkedDocuments
     let onRetry: ((ChatMessage) -> Void)?
     @State private var isHovering = false
 
     private var document: MarkdownDocument {
-        message.map { .parsed($0.content, pageCount: pageCount) } ?? reply?.document ?? MarkdownDocument()
+        message.map { .parsed($0.content, pageCount: pageCount, documents: documents) } ?? reply?.document ?? MarkdownDocument()
     }
 
     var body: some View {

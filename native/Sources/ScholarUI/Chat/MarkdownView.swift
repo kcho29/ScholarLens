@@ -38,7 +38,7 @@ public struct MarkdownView: View {
         }
         .frame(maxWidth: hugsWidth ? nil : .infinity, alignment: .leading)
         .onGeometryChange(for: CGFloat.self, of: \.size.width) { if messageWidth == nil, !hugsWidth { ownWidth = $0 } }
-        .environment(\.chatActions, ChatActions(openPage: onPage ?? inherited.openPage, quote: onQuote ?? inherited.quote))
+        .environment(\.chatActions, ChatActions(openPage: onPage ?? inherited.openPage, quote: onQuote ?? inherited.quote, openDocumentPage: inherited.openDocumentPage))
     }
 }
 

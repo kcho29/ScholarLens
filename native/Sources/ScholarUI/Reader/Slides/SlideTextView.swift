@@ -65,7 +65,7 @@ final class SlideNSTextView: NSTextView {
 }
 
 /// Tells the controller which window it is in.
-struct WindowReader: NSViewRepresentable {
+struct SlidesWindowReader: NSViewRepresentable {
     let onChange: (NSWindow?) -> Void
 
     final class Probe: NSView {
