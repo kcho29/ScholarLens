@@ -283,7 +283,12 @@ public final class AppModel {
     public func flush() async {
         marginalia.endNoteEdit(saving: true)
         await settingsEditor.finishSaving()
-        await lastWrite?.value
+        // A change made while waiting is queued behind the write that was last until then.
+        var seen: Int
+        repeat {
+            seen = writeCount
+            await lastWrite?.value
+        } while writeCount != seen
     }
 
     private func persist(_ write: @escaping @Sendable (any LibraryStore) async throws -> Void) {

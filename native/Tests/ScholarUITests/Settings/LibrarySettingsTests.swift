@@ -23,13 +23,39 @@ import Testing
         app.open(document)
         #expect(app.messageCount == 4 && !app.isLibraryEmpty)
 
-        app.clearLibrary()
-        await app.flush()
+        await app.clearLibrary()
         #expect(app.isLibraryEmpty && app.messageCount == 0 && app.reader == nil && app.errorMessage == nil)
         let saved = try await FileLibraryStore(root: root).load()
         #expect(saved.projects.isEmpty && saved.documents.isEmpty && saved.annotations.isEmpty && saved.chats.isEmpty)
         #expect(saved.tutorSessions.isEmpty && saved.readingPositions.isEmpty)
         #expect(saved.settings.endpointModel == "kept" && secrets.geminiKey() == "AIza-kept")
+    }
+
+    /// Notes can outlive their document's record: a damaged one is set aside when the library opens.
+    @Test func clearingAlsoRemovesWhatADamagedRecordLeftBehind() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "ScholarLensTests-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let first = await makeApp(store: FileLibraryStore(root: root))
+        first.updateSettings { $0.endpointModel = "kept" }
+        #expect(await first.addDocument(Document(id: "doc-1", name: "a.txt", kind: .text), data: Data("private".utf8)))
+        first.addAnnotation(Annotation(kind: .assistant(.explain), page: 1, messages: [ChatMessage(role: .assistant, content: "!")]), to: "doc-1")
+        first.setTutorSession(TutorSession(scope: "All", depth: .recall, chunks: []), for: "doc-1")
+        first.setReadingPosition(4, for: "doc-1")
+        await first.flush()
+        #expect(await first.addDocument(Document(id: "doc-2", name: "b.txt", kind: .text), data: Data("private".utf8)))
+        for id in ["doc-1", "doc-2"] { try Data("{private, broken".utf8).write(to: root.appending(path: "documents/\(id).json")) }
+
+        let app = await makeApp(store: FileLibraryStore(root: root))
+        #expect(app.documents.isEmpty && app.messageCount == 1)
+        #expect(!app.isLibraryEmpty, "there is something to clear")
+        await app.clearLibrary()
+        #expect(app.messageCount == 0)
+        let saved = try await FileLibraryStore(root: root).load()
+        #expect(saved.annotations.isEmpty && saved.tutorSessions.isEmpty && saved.readingPositions.isEmpty)
+        for folder in ["files", "damaged"] {
+            #expect(try FileManager.default.contentsOfDirectory(atPath: root.appending(path: folder).path).isEmpty, "\(folder)")
+        }
+        #expect(saved.settings.endpointModel == "kept")
     }
 
     @Test func importReportsWhatArrivedWhatDidNotAndTheNewProvider() async throws {
