@@ -281,6 +281,7 @@ public final class AppModel {
 
     /// Waits for queued writes. Call before quitting.
     public func flush() async {
+        reader?.saveOpenWork?()
         marginalia.endNoteEdit(saving: true)
         await settingsEditor.finishSaving()
         await lastWrite?.value

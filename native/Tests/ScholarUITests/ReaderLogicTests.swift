@@ -150,7 +150,9 @@ import Testing
         #expect(resolve("G", [.command, .shift]) == .findPrevious)
         #expect(resolve("+", [.command, .shift]) == .zoomIn)
         #expect(resolve("=", .command) == .zoomIn)
-        #expect(resolve("2", [.command, .control]) == .layout(.paired))
+        #expect(resolve("2", .command) == .layout(.paired))
+        // These colour the selection.
+        #expect(resolve("2", [.command, .control]) == nil)
         #expect(resolve("f", [.command, .control]) == nil)
         #expect(resolve(left, .command) == nil)
     }

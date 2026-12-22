@@ -5,7 +5,8 @@ import Foundation
 struct ReaderPreferences {
     var defaults: UserDefaults?
 
-    static let standard = ReaderPreferences(defaults: .standard)
+    /// Tests set this to `none` before showing the whole reader.
+    static var standard = ReaderPreferences(defaults: .standard)
     static let none = ReaderPreferences(defaults: nil)
 
     private static let layoutKey = "reader.layout", cropKey = "reader.crop"

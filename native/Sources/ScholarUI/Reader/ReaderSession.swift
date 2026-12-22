@@ -39,7 +39,11 @@ public final class ReaderSession {
     public var activeSections: Set<Int> = []
 
     public var railTab: RailTab = .marginalia
-    public var activeAnnotationID: String?
+    public var activeAnnotationID: String? {
+        didSet { if activeAnnotationID != nil { annotationRequests += 1 } }
+    }
+    /// Counts openings, so that opening the same annotation again shows a side panel that was hidden meanwhile.
+    private(set) var annotationRequests = 0
     /// Set by viewers with a full-screen mode, so the window can hide what surrounds the page.
     public var isFullScreen = false
     /// Quoted into the composer of whichever chat is showing.
@@ -50,6 +54,8 @@ public final class ReaderSession {
     /// Viewers observe this and scroll. The token makes repeat requests for one page distinct.
     public private(set) var navigation: (page: Int, token: Int)?
 
+    /// Set by viewers that hold work not saved yet, such as an open note. Called before quitting.
+    @ObservationIgnored var saveOpenWork: (@MainActor () -> Void)?
     /// Set by viewers that can picture the current page, for vision models.
     @ObservationIgnored public var renderCurrentPage: (@MainActor () async -> Data?)?
     /// Set by viewers with page thumbnails, once they can draw them. Takes a 1-based page.

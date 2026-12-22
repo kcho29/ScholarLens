@@ -146,6 +146,10 @@ final class PDFReaderController {
             guard let page = self?.session.currentPage else { return nil }
             return await worker.pngOfPage(page, side: 1600)
         }
+        session.saveOpenWork = { [weak self] in
+            self?.annotations?.commitNotes()
+            self?.savePosition()
+        }
         find.attach(worker: worker, pageCount: count)
         session.thumbnail = { await worker.image(ofPage: $0, side: 240) }
     }
@@ -173,6 +177,7 @@ final class PDFReaderController {
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
         session.renderCurrentPage = nil
+        session.saveOpenWork = nil
         session.thumbnail = nil
         session.selection = nil
         session.isFullScreen = false
@@ -392,6 +397,7 @@ final class PDFReaderController {
     // MARK: Find
 
     func showFind() {
+        _ = annotations?.dismiss()
         find.isPresented = true
         findFieldFocus += 1
         // Command-F again selects what is there, once the field has focus.
@@ -557,7 +563,8 @@ final class PDFReaderController {
         case .nextPage: nextPage()
         case .toggleFullScreen: toggleFullScreen()
         case .escape:
-            if find.isPresented { find.close() }
+            if annotations?.dismiss() == true {}
+            else if find.isPresented { find.close() }
             else if isFullScreen { toggleFullScreen() }
             else { return false }
         case .find: showFind()

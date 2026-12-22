@@ -1,0 +1,358 @@
+import AppKit
+import PDFKit
+import ScholarCore
+import Testing
+@testable import ScholarUI
+
+/// The page, its annotations, the side panel and the window together.
+@MainActor @Suite(.serialized, .timeLimit(.minutes(5))) struct ReaderWindowTests {
+    private func paper(_ pages: Int = 6) throws -> URL {
+        try TestPDF.make((1...pages).map { "This is page \($0).\nAlpha beta gamma on sheet \($0).\nDelta epsilon zeta." })
+    }
+
+    @Test func highlightsFromTheKeyboard() async throws {
+        let w = try await ReaderWindow()
+        try await w.open(w.add(paper()))
+        try await w.select("Alpha beta")
+        #expect(w.bar != nil)
+        w.snapshot("window-selection")
+        await w.key("2", code: 19, [.command, .control])
+        #expect(w.annotations.map(\.text) == ["Alpha beta"])
+        #expect(w.annotations.first?.color == HighlightColor.allCases[1])
+        #expect(w.bar == nil)
+        w.snapshot("window-highlight")
+        await w.close()
+    }
+
+    @Test func aThreadOpensInThePanelAndIsAnswered() async throws {
+        let w = try await ReaderWindow()
+        w.library.library.showsRail = false
+        let document = try await w.add(paper())
+        try await w.open(document)
+        w.session?.railTab = .tutor
+        try await w.select("gamma")
+        await w.key("l", code: 37, [.command, .control])
+        #expect(w.library.library.showsRail)
+        #expect(w.session?.railTab == .marginalia)
+        #expect(w.session?.activeAnnotationID == w.annotations.first?.id)
+        try #require(await eventually { w.chat.calls.count == 1 })
+        #expect(w.chat.calls[0].request.messages.last?.content.hasPrefix("Define \"gamma\".") == true)
+        #expect(w.chat.calls[0].request.context.hasSuffix("Alpha beta gamma"))
+        w.chat.calls[0].feed.yield(.text("It is a letter. See [Page 5]."))
+        w.chat.calls[0].feed.finish()
+        #expect(await eventually { w.annotations.first?.messages.count == 2 })
+        await w.wait(0.5)
+        w.snapshot("window-thread")
+
+        // The page in the answer leads there.
+        let text = try #require(w.views(NSTextView.self).first { $0.string.contains("See") })
+        let at = (text.string as NSString).range(of: "Page 5").location
+        let link = try #require(text.textStorage?.attribute(.link, at: at, effectiveRange: nil))
+        text.clicked(onLink: link, at: at)
+        #expect(await eventually { w.session?.currentPage == 5 })
+        #expect(w.pdfView?.visiblePages.contains { $0.string?.contains("page 5") == true } == true)
+        await w.close()
+    }
+
+    @Test func clickingTheOpenHighlightBringsTheHiddenPanelBack() async throws {
+        let w = try await ReaderWindow()
+        try await w.open(w.add(paper()))
+        try await w.select("Alpha beta")
+        await w.key("1", code: 18, [.command, .control])
+        w.library.library.showsRail = false
+        await w.wait(0.8)
+        await w.click(try w.point(of: "Alpha beta"))
+        #expect(w.session?.activeAnnotationID == w.annotations.first?.id)
+        #expect(w.library.library.showsRail)
+        await w.close()
+    }
+
+    @Test func aNotePlacedFromTheToolbarSurvivesQuitting() async throws {
+        let w = try await ReaderWindow()
+        let document = try await w.add(paper())
+        try await w.open(document)
+        #expect(await w.press("Add note"))
+        await w.click(try w.point(of: "sheet 2", page: 2))
+        try await w.type("Remember this")
+        w.snapshot("window-note")
+        // As the app delegate does. The note box is still open.
+        w.app.conversations.stopAll()
+        let saved = await w.saved(document.id)
+        #expect(saved.map(\.note) == ["Remember this"])
+        #expect(saved.first?.page == 2)
+        await w.close()
+        #expect(w.app.annotations(for: document.id).count == 1)
+    }
+
+    @Test func aPageTurnedJustBeforeQuittingIsRemembered() async throws {
+        let w = try await ReaderWindow()
+        let document = try await w.add(paper())
+        try await w.open(document)
+        w.window.makeFirstResponder(w.pdfView)
+        for _ in 0..<2 { w.session?.go(to: (w.session?.currentPage ?? 0) + 2); await w.wait(0.05) }
+        #expect(w.session?.currentPage == 5)
+        await w.app.flush()
+        #expect(await w.store.load().readingPositions[document.id] == 5)
+        await w.close()
+    }
+
+    @Test func leavingADocumentSavesItsOpenNoteWhateverComesNext() async throws {
+        let w = try await ReaderWindow()
+        let first = try await w.add(paper(), name: "First.pdf"), second = try await w.add(paper(), name: "Second.pdf")
+        try await w.open(first)
+        #expect(await w.press("Add note"))
+        await w.click(try w.point(of: "sheet 1"))
+        try await w.type("One")
+        try await w.open(second)
+        #expect(w.app.annotations(for: first.id).map(\.note) == ["One"])
+        #expect(w.app.annotations(for: second.id).isEmpty)
+        #expect(w.session?.activeAnnotationID == nil)
+
+        #expect(await w.press("Add note"))
+        await w.click(try w.point(of: "sheet 1"))
+        try await w.type("Two")
+        await w.close()
+        #expect(w.app.annotations(for: second.id).map(\.note) == ["Two"])
+    }
+
+    @Test func deletingADocumentWithAnOpenNoteLeavesNothingBehind() async throws {
+        let w = try await ReaderWindow()
+        let document = try await w.add(paper())
+        try await w.open(document)
+        #expect(await w.press("Add note"))
+        await w.click(try w.point(of: "sheet 1"))
+        try await w.type("Doomed")
+        w.app.deleteDocument(document.id)
+        await w.wait(0.5)
+        #expect(w.app.annotations[document.id] == nil)
+        let saved = await w.saved(document.id)
+        #expect(saved.isEmpty)
+        await w.close()
+    }
+
+    @Test func undoGoesThroughPageAndPanelInOrder() async throws {
+        let w = try await ReaderWindow()
+        let document = try await w.add(paper())
+        try await w.open(document)
+        try await w.select("Alpha beta")
+        await w.key("1", code: 18, [.command, .control])
+        #expect(await w.press("Add a note"))
+        try await w.type("From the panel")
+        await w.key("\r", code: 36, .command)
+        #expect(w.annotations.first?.note == "From the panel")
+        try await w.select("epsilon")
+        await w.key("3", code: 20, [.command, .control])
+        #expect(w.annotations.count == 2)
+        w.undo.undo()
+        #expect(w.annotations.map(\.note) == ["From the panel"])
+        w.undo.undo()
+        #expect(w.annotations.map(\.note) == [""])
+        w.undo.undo()
+        #expect(w.annotations.isEmpty)
+        w.undo.redo(); w.undo.redo(); w.undo.redo()
+        #expect(w.annotations.map(\.note) == ["From the panel", ""])
+        await w.wait()
+        #expect(w.overlays.flatMap(\.shapes).count == 2)
+        // Nothing can be undone in a document that is no longer open.
+        await w.close()
+        #expect(!w.undo.canUndo)
+    }
+
+    @Test func findingKeepsTheSelectionUsable() async throws {
+        let w = try await ReaderWindow()
+        try await w.open(w.add(paper()))
+        try await w.select("Alpha beta")
+        await w.key("f", code: 3, .command)
+        #expect(w.bar == nil)
+        try await w.type("page 4")
+        #expect(await eventually { w.session?.currentPage == 4 })
+        await w.wait(0.7)
+        w.snapshot("window-find")
+        await w.key("g", code: 5, .command)
+        #expect(w.session?.currentPage == 4)
+        await w.escape()
+        #expect(w.pdfView?.highlightedSelections == nil)
+        try await w.select("gamma", page: 4)
+        #expect(w.bar != nil)
+        await w.key("4", code: 21, [.command, .control])
+        #expect(w.annotations.map(\.page) == [4])
+        await w.close()
+    }
+
+    @Test func turningThePageTakesTheActionsAway() async throws {
+        let w = try await ReaderWindow()
+        try await w.open(w.add(paper()))
+        try await w.select("Alpha beta")
+        #expect(w.bar != nil)
+        await w.key(String(UnicodeScalar(NSRightArrowFunctionKey)!), code: 124)
+        #expect(w.session?.currentPage == 3)
+        #expect(w.bar == nil)
+        await w.close()
+    }
+
+    @Test func escapeClosesWhatIsInFrontFirst() async throws {
+        let w = try await ReaderWindow()
+        try await w.open(w.add(paper()))
+        w.window.makeFirstResponder(w.pdfView)
+        await w.key("f", code: 3)
+        #expect(w.window.isInFullScreen)
+        try await w.select("Alpha beta")
+        #expect(w.bar != nil)
+        await w.escape()
+        #expect(w.bar == nil)
+        #expect(w.window.isInFullScreen)
+        await w.key("f", code: 3, .command)
+        try await w.type("beta")
+        await w.escape()
+        #expect(w.window.isInFullScreen)
+        w.window.makeFirstResponder(w.pdfView)
+        #expect(await w.press("Add note"))
+        await w.escape()
+        #expect(w.window.isInFullScreen)
+        await w.escape()
+        #expect(!w.window.isInFullScreen)
+        #expect(w.annotations.isEmpty)
+        await w.close()
+    }
+
+    @Test func fullScreenHidesTheSidebarAndPutsItBack() async throws {
+        let w = try await ReaderWindow()
+        let first = try await w.add(paper(), name: "First.pdf"), second = try await w.add(paper(), name: "Second.pdf")
+        try await w.open(first)
+        let split = try #require(w.views(NSSplitView.self).first)
+        func sidebarIsShown() -> Bool { split.arrangedSubviews.first.map { !split.isSubviewCollapsed($0) && $0.frame.width > 50 && $0.frame.maxX > 50 } ?? false }
+        #expect(sidebarIsShown())
+        w.window.makeFirstResponder(w.pdfView)
+        await w.key("f", code: 3)
+        await w.wait(0.8)
+        #expect(w.session?.isFullScreen == true)
+        #expect(!sidebarIsShown())
+        w.snapshot("window-full-screen")
+        // Another document from Quick Open, say, while in full screen.
+        try await w.open(second)
+        await w.wait(0.8)
+        #expect(w.session?.isFullScreen == true)
+        #expect(!sidebarIsShown())
+        w.window.makeFirstResponder(w.pdfView)
+        await w.key("f", code: 3)
+        await w.wait(0.8)
+        #expect(sidebarIsShown())
+        await w.close()
+    }
+
+    @Test func switchingDocumentsQuicklyEndsAtTheLast() async throws {
+        let w = try await ReaderWindow()
+        var documents: [Document] = []
+        for count in 3...7 { documents.append(try await w.add(paper(count), name: "\(count).pdf")) }
+        for round in 0..<12 {
+            w.app.open(documents[round % documents.count])
+            if round % 3 == 0 { await w.wait(0.02) }
+        }
+        let last = documents[11 % documents.count]
+        let session = try await w.ready(last)
+        #expect(session.pageCount == 4)
+        #expect(w.pdfView?.document?.pageCount == 4)
+        #expect(session.text?.pages.count == 4)
+        #expect(session.renderCurrentPage != nil)
+        await w.close()
+    }
+
+    @Test func aNewFileReplacesTheOpenOne() async throws {
+        let w = try await ReaderWindow()
+        let document = try await w.add(paper(3))
+        try await w.open(document)
+        try await w.select("Alpha beta")
+        await w.key("1", code: 18, [.command, .control])
+        #expect(await w.press("Add note"))
+        await w.click(try w.point(of: "sheet 2", page: 2))
+        try await w.type("Kept")
+        w.session?.go(to: 3)
+        await w.wait(0.7)
+        try await w.app.replaceContents(of: document, with: Data(contentsOf: paper(5)))
+        let session = try await w.ready(document)
+        #expect(session.pageCount == 5)
+        #expect(session.currentPage == 3)
+        #expect(session.text?.pages.count == 5)
+        #expect(w.annotations.map(\.note) == ["", "Kept"])
+        await w.close()
+    }
+
+    @Test func quickOpenLeavesAnAnswerRunning() async throws {
+        let w = try await ReaderWindow()
+        let first = try await w.add(paper(), name: "First.pdf"), second = try await w.add(paper(), name: "Second.pdf")
+        try await w.open(first)
+        try await w.select("gamma")
+        await w.key("l", code: 37, [.command, .control])
+        try #require(await eventually { w.chat.calls.count == 1 })
+        w.chat.calls[0].feed.yield(.text("Half"))
+        w.app.quickOpen.present()
+        await w.wait()
+        w.app.quickOpen.query = "second"
+        try #require(await eventually { w.app.quickOpen.settledQuery == "second" })
+        w.snapshot("window-quick-open")
+        w.app.quickOpen.activateSelection()
+        try await w.ready(second)
+        #expect(!w.app.quickOpen.isPresented)
+        #expect(w.annotations.isEmpty)
+        w.chat.calls[0].feed.yield(.text(" and whole"))
+        w.chat.calls[0].feed.finish()
+        #expect(await eventually { w.app.annotations(for: first.id).first?.messages.last?.content == "Half and whole" })
+        #expect(w.session?.document.id == second.id)
+        await w.close()
+    }
+
+    @Test func quittingMidAnswerKeepsWhatArrived() async throws {
+        let w = try await ReaderWindow()
+        let document = try await w.add(paper())
+        try await w.open(document)
+        try await w.select("gamma")
+        await w.key("l", code: 37, [.command, .control])
+        try #require(await eventually { w.chat.calls.count == 1 })
+        w.chat.calls[0].feed.yield(.text("The start of"))
+        await w.wait()
+        w.app.conversations.stopAll()
+        let saved = await w.saved(document.id)
+        #expect(saved.first?.messages.map(\.role) == [.user, .assistant])
+        #expect(saved.first?.messages.last?.content == "The start of")
+        await w.close()
+    }
+
+    @Test func anUnlockedPDFIsReadForItsThreads() async throws {
+        let w = try await ReaderWindow()
+        let locked = try TestPDF.edit(paper(), options: [.userPasswordOption: "open", .ownerPasswordOption: "own"]) { _ in }
+        let document = try await w.add(locked)
+        w.app.open(document)
+        await w.wait(0.6)
+        w.snapshot("window-locked")
+        try await w.type("open")
+        #expect(await w.press("Unlock"))
+        try await w.ready(document)
+        #expect(await eventually { w.session?.text?.hasText == true })
+        try await w.select("gamma")
+        await w.key("l", code: 37, [.command, .control])
+        try #require(await eventually { w.chat.calls.count == 1 })
+        #expect(w.chat.calls[0].request.context.contains("This is page 1."))
+        await w.close()
+    }
+
+    @Test func changingTheWindowKeepsThePlace() async throws {
+        let w = try await ReaderWindow()
+        try await w.open(w.add(paper()))
+        w.session?.go(to: 2)
+        await w.wait()
+        let view = w.pdfView
+        w.window.makeFirstResponder(view)
+        await w.key(String(UnicodeScalar(NSRightArrowFunctionKey)!), code: 124)
+        await w.key(String(UnicodeScalar(NSRightArrowFunctionKey)!), code: 124)
+        #expect(w.session?.currentPage == 5)
+        w.library.library.showsRail.toggle()
+        await w.wait(0.6)
+        await w.key("f", code: 3)
+        await w.wait(0.6)
+        await w.key("f", code: 3)
+        await w.wait(0.6)
+        #expect(w.session?.currentPage == 5)
+        #expect(w.pdfView === view)
+        await w.close()
+    }
+}

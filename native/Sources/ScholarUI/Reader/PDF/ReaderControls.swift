@@ -87,7 +87,7 @@ struct ReaderControls: View {
             Label("Page layout", systemImage: reader.layout.symbol)
         }
         .fixedSize()
-        .help("Page layout: \(reader.layout.title) (⌃⌘1, 2 or 3)")
+        .help("Page layout: \(reader.layout.title) (⌘1, 2 or 3)")
     }
 }
 

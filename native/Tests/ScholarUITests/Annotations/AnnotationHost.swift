@@ -72,7 +72,7 @@ final class AnnotationHost {
         RunLoop.main.perform { MainActor.assumeIsolated { NSApp.run() } }
     }()
 
-    private static func startApplication() async {
+    static func startApplication() async {
         _ = isRunning
         while !NSApp.isRunning { try? await Task.sleep(for: .milliseconds(5)) }
     }
@@ -170,7 +170,7 @@ final class AnnotationHost {
 }
 
 /// Behaves as the key window without taking focus from the person using this Mac.
-private final class KeyWindow: NSWindow {
+class KeyWindow: NSWindow {
     override var isKeyWindow: Bool { true }
     override var isMainWindow: Bool { true }
     override var canBecomeKey: Bool { true }
