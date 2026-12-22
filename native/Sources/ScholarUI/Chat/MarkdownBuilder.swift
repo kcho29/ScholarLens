@@ -81,16 +81,16 @@ struct MarkdownDocument {
         return cache
     }()
 
-    @MainActor static func parsed(_ text: String, pageCount: Int) -> MarkdownDocument {
-        let key = "\(pageCount)|\(text)" as NSString
+    @MainActor static func parsed(_ text: String, pageCount: Int, documents: LinkedDocuments = .none) -> MarkdownDocument {
+        let key = "\(pageCount)|\(documents.key)|\(text)" as NSString
         if let entry = cache.object(forKey: key) { return entry.document }
-        let document = MarkdownStream(pageCount: pageCount).update(text, isComplete: true)
+        let document = MarkdownStream(pageCount: pageCount, documents: documents).update(text, isComplete: true)
         cache.setObject(Entry(document), forKey: key)
         return document
     }
 
-    @MainActor func remember(as text: String, pageCount: Int) {
-        Self.cache.setObject(Entry(self), forKey: "\(pageCount)|\(text)" as NSString)
+    @MainActor func remember(as text: String, pageCount: Int, documents: LinkedDocuments = .none) {
+        Self.cache.setObject(Entry(self), forKey: "\(pageCount)|\(documents.key)|\(text)" as NSString)
     }
 }
 
@@ -127,20 +127,26 @@ struct MarkdownBuilder {
     }
 
     private let formulas: [Formula]
-    private let pageCount: Int
+    private var linker: PageLinker
     private var pieces: [MarkdownPiece] = []
     private var context = Context()
 
     static func build(_ text: String, formulas: [Formula], pageCount: Int) -> [MarkdownPiece] {
-        var builder = MarkdownBuilder(formulas: formulas, pageCount: pageCount)
+        var linker = PageLinker(pageCount: pageCount)
+        return build(text, formulas: formulas, linker: &linker)
+    }
+
+    static func build(_ text: String, formulas: [Formula], linker: inout PageLinker) -> [MarkdownPiece] {
+        var builder = MarkdownBuilder(formulas: formulas, linker: linker)
         let document = Document(parsing: text, options: [.disableSmartOpts, .disableSourcePosOpts])
         builder.blocks(document.children)
+        linker = builder.linker
         return builder.pieces
     }
 
-    private init(formulas: [Formula], pageCount: Int) {
+    private init(formulas: [Formula], linker: PageLinker) {
         self.formulas = formulas
-        self.pageCount = pageCount
+        self.linker = linker
     }
 
     // MARK: Blocks
@@ -230,6 +236,7 @@ struct MarkdownBuilder {
     /// Adds a paragraph, setting display formulas apart from the text around them.
     private mutating func paragraph(_ markup: any Markup, font: NSFont, in context: Context) {
         let text = inline(markup, attributes: [.font: font, .foregroundColor: context.color], splitsDisplay: true)
+        linker.finish(text, isHeading: markup is Heading)
         var parts: [(range: NSRange, formula: Formula, rendered: RenderedFormula)] = []
         text.enumerateAttribute(Self.displayKey, in: NSRange(location: 0, length: text.length)) { value, range, _ in
             guard let index = value as? Int, let rendered = MathRenderer.render(formulas[index], isDisplay: true, fontSize: MarkdownStyle.mathSize + 1) else { return }
@@ -297,6 +304,7 @@ struct MarkdownBuilder {
         }
         let header = cells(table.head.cells, bold)
         let rows = Array(table.body.rows).map { cells($0.cells, font) }
+        linker.finish(header: header, rows: rows)
         let source = ([header] + rows).map { $0.map(\.copyText).joined(separator: "\t") }.joined(separator: "\n")
         append(.table(TableContent(header: header, rows: rows, alignments: alignments, source: source)))
     }
@@ -318,7 +326,7 @@ struct MarkdownBuilder {
             for part in FormulaToken.split(pending, formulas) {
                 switch part {
                 case .text(let text):
-                    result.append(LinkFinder.linked(text, attributes: attributes, pageCount: attributes[.link] == nil ? pageCount : nil))
+                    result.append(LinkFinder.linked(text, attributes: attributes, pageCount: attributes[.link] == nil ? linker.pageCount : nil))
                 case .formula(let formula):
                     if formula.isDisplay, splitsDisplay, let index = formulas.firstIndex(of: formula), MathRenderer.render(formula, isDisplay: true, fontSize: MarkdownStyle.mathSize + 1) != nil {
                         result.append(NSAttributedString(string: "\u{FFFC}", attributes: attributes.merging([Self.displayKey: index]) { $1 }))
@@ -502,7 +510,17 @@ enum LinkFinder {
 
     static func page(_ url: URL) -> Int? {
         guard url.scheme == pageScheme else { return nil }
-        return Int(url.absoluteString.dropFirst(pageScheme.count + 1))
+        return Int(url.absoluteString.dropFirst(pageScheme.count + 1).prefix { $0 != "#" })
+    }
+
+    /// The document a page link belongs to. Nil for the only one there is.
+    static func document(_ url: URL) -> String? {
+        guard url.scheme == pageScheme else { return nil }
+        return url.fragment(percentEncoded: true)?.removingPercentEncoding
+    }
+
+    static func url(page: Int, document: String) -> URL? {
+        document.addingPercentEncoding(withAllowedCharacters: .alphanumerics).flatMap { URL(string: "\(pageScheme):\(page)#\($0)") }
     }
 
     /// `pageCount` is nil inside links, where nothing further is linked.
