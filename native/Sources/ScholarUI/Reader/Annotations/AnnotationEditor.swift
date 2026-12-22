@@ -80,7 +80,13 @@ public final class AnnotationEditor {
     }
 
     /// Removes every annotation in the document as one step.
-    public func deleteAll() { replaceAll(with: [], actionName: "Delete All Annotations") }
+    public func deleteAll() {
+        let old = model.annotations(for: documentID)
+        guard !old.isEmpty else { return }
+        model.setAnnotations([], for: documentID)
+        closeThread(ifIn: old)
+        register("Delete All Annotations") { $0.restore(old) }
+    }
 
     public func setNote(_ note: String, of id: String) { set(\.note, to: note, of: id, actionName: "Edit Note") }
     public func setColor(_ color: HighlightColor, of id: String) { set(\.color, to: color, of: id, actionName: "Change Color") }
@@ -113,13 +119,11 @@ public final class AnnotationEditor {
         register(actionName) { $0.insert(removed, at: index, actionName: actionName) }
     }
 
-    private func replaceAll(with list: [Annotation], actionName: String) {
-        let old = model.annotations(for: documentID)
-        guard old != list else { return }
-        model.setAnnotations(list, for: documentID)
-        let kept = Set(list.map(\.id))
-        closeThread(ifIn: old.filter { !kept.contains($0.id) })
-        register(actionName) { $0.replaceAll(with: old, actionName: actionName) }
+    /// Keeps what was added since the deletion, for example by an import.
+    private func restore(_ old: [Annotation]) {
+        let restored = Set(old.map(\.id))
+        model.setAnnotations(old + model.annotations(for: documentID).filter { !restored.contains($0.id) }, for: documentID)
+        register("Delete All Annotations") { $0.deleteAll() }
     }
 
     private func closeThread(ifIn removed: [Annotation]) {

@@ -150,10 +150,12 @@ final class PDFReaderController {
         session.thumbnail = { await worker.image(ofPage: $0, side: 240) }
     }
 
-    /// The place to create `PDFAnnotationController(pdfView: pdfView, session: session, model: model)`. It runs
-    /// before the view gets its document, because PDFKit asks for page overlays only then. Keep a strong
-    /// reference on this controller and let go of it in `close()`.
-    private func attachAnnotations() {}
+    private(set) var annotations: PDFAnnotationController?
+
+    /// Runs before the view gets its document, because PDFKit asks for page overlays only then.
+    private func attachAnnotations() {
+        annotations = PDFAnnotationController(pdfView: pdfView, session: session, model: model)
+    }
 
     func close() {
         guard !isClosed else { return }
@@ -174,6 +176,8 @@ final class PDFReaderController {
         session.thumbnail = nil
         session.selection = nil
         session.isFullScreen = false
+        annotations?.invalidate()
+        annotations = nil
         pdfView.document = nil
     }
 

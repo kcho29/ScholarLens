@@ -21,6 +21,7 @@ import Testing
         let host = await AnnotationHost()
         defer { host.close() }
         await host.drag(from: host.point(13, 10.3), to: host.point(45, 14.5))
+        await host.until { host.session.selection != nil && host.controller.actionsPresenter?.isVisible == true }
 
         let selection = try #require(host.session.selection)
         #expect(selection.page == 1 && selection.rects.count == 3)

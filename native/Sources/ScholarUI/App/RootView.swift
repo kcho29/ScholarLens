@@ -5,11 +5,14 @@ public struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(LibraryModel.self) private var library
 
+    @State private var columns = NavigationSplitViewVisibility.automatic
+    @State private var columnsBeforeFullScreen: NavigationSplitViewVisibility?
+
     public init() {}
 
     public var body: some View {
         @Bindable var library = library
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columns) {
             SidebarView().navigationSplitViewColumnWidth(min: 200, ideal: 280, max: 500)
         } detail: {
             if let reader = model.reader {
@@ -36,6 +39,16 @@ public struct RootView: View {
         }
         .frame(minWidth: 900, minHeight: 560)
         .modifier(LibraryDialogs())
+        .quickOpen()
+        .onChange(of: model.reader?.isFullScreen ?? false) { _, isFullScreen in
+            if isFullScreen {
+                columnsBeforeFullScreen = columns
+                columns = .detailOnly
+            } else if let before = columnsBeforeFullScreen {
+                columns = before
+                columnsBeforeFullScreen = nil
+            }
+        }
         .task { await library.start() }
         .onChange(of: model.reader?.document.id, initial: true) { _, id in
             if let id { library.noteOpened(id) }

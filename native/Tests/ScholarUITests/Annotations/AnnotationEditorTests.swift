@@ -107,6 +107,20 @@ import Testing
         #expect(try await model.services.store.load().annotations[session.document.id]?.count == before.count)
     }
 
+    @Test func undoingDeleteAllKeepsWhatArrivedSince() {
+        step { editor.perform(.highlight(.green), on: passage) }
+        let before = saved
+        step { editor.deleteAll() }
+        let imported = Annotation(kind: .highlight, page: 2, text: "imported")
+        model.setAnnotations([imported], for: session.document.id)
+        undo.undo()
+        #expect(saved == before + [imported])
+        undo.redo()
+        #expect(saved.isEmpty)
+        undo.undo()
+        #expect(saved == before + [imported])
+    }
+
     @Test func undoCannotReviveADeletedDocument() {
         step { editor.perform(.highlight(.green), on: passage) }
         step { editor.delete(saved[0].id) }

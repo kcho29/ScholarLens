@@ -45,6 +45,13 @@ struct ReaderControls: View {
             Button("Crop margins", systemImage: "crop") { showsCrop.toggle() }
                 .help("Crop margins")
                 .popover(isPresented: $showsCrop) { CropSlider(reader: reader) }
+            if let annotations = reader.annotations {
+                @Bindable var annotations = annotations
+                Toggle("Add note", systemImage: "note.text.badge.plus", isOn: $annotations.isPlacingNote)
+                    .toggleStyle(.button)
+                    .help("Add note: click where it should go")
+                AnnotationExportButton(session: reader.session)
+            }
             Button("Find", systemImage: "magnifyingglass") { reader.find.isPresented ? reader.find.close() : reader.showFind() }
                 .help("Find in document (⌘F)")
             Button(reader.isFullScreen ? "Exit full screen" : "Full screen", systemImage: reader.isFullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") { reader.toggleFullScreen() }

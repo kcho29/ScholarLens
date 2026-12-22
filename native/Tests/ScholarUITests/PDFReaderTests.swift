@@ -44,6 +44,20 @@ import Testing
         #expect(reader.crop == 0)
     }
 
+    @Test func theReaderDrawsAndMakesAnnotations() async throws {
+        let f = try await open(TestPDF.numbered(4))
+        let annotations = try #require(f.reader.annotations)
+        try await wait { annotations.overlays[0] != nil }
+        #expect(annotations.overlays[0] != nil)
+        let match = try #require(f.reader.pdfView.document?.page(at: 0)?.selection(for: NSRange(location: 0, length: 4)))
+        f.reader.pdfView.setCurrentSelection(match, animate: false)
+        annotations.perform(.highlight(.blue))
+        let saved = try #require(f.model.annotations(for: f.session.document.id).first)
+        #expect(saved.color == .blue && saved.page == 1 && saved.text == match.string)
+        f.reader.close()
+        #expect(f.reader.annotations == nil && annotations.overlays.isEmpty)
+    }
+
     @Test func turnsBySpread() async throws {
         let f = try await open(TestPDF.numbered(6))
         #expect(f.session.pageCount == 6)

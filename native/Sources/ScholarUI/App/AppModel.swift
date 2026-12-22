@@ -12,7 +12,7 @@ public final class AppModel {
     public private(set) var projects: [Project] = []
     public private(set) var documents: [Document] = [] {
         // The one place the search index learns about changes. It compares, so repeated calls cost little.
-        didSet { services.index?.follow(documents, in: services.store, using: services.extractor) }
+        didSet { updateIndex() }
     }
     public private(set) var annotations: [String: [Annotation]] = [:]
     public private(set) var chats: [ChatKey: [ChatMessage]] = [:]
@@ -172,11 +172,15 @@ public final class AppModel {
             if let index = documents.firstIndex(of: document) { documents[index] = old }
             throw error
         }
+        // The index may have looked before the new file was in place.
+        updateIndex()
         if reader?.document.id == document.id {
             reader = nil
             open(documents.first { $0.id == document.id } ?? document)
         }
     }
+
+    private func updateIndex() { services.index?.follow(documents, in: services.store, using: services.extractor) }
 
     @discardableResult
     public func addDocument(_ document: Document, data: Data) async -> Bool {
