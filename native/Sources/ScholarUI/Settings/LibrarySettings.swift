@@ -129,5 +129,6 @@ extension AppModel {
         for key in chats.keys { setChat([], for: key) }
         for document in documents { deleteDocument(document.id) }
         for project in projects { deleteProject(project.id) }
+        conversations.discard(.project(nil))
     }
 }
