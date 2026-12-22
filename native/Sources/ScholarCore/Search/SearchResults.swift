@@ -32,8 +32,7 @@ public struct UnsearchableDocument: Sendable, Hashable, Identifiable {
 public struct SearchResults: Sendable, Hashable {
     /// Best document first, and the best pages of each together.
     public var hits: [SearchHit] = []
-    /// All matching pages, also those left out of `hits`.
-    public var pageCount = 0
+    /// Every document with a match, also those left out of `hits`.
     public var documentCount = 0
     public var unsearchable: [UnsearchableDocument] = []
     public init() {}

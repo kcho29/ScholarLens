@@ -158,28 +158,30 @@ struct IndexDatabase {
         var results = SearchResults()
         guard let expression = query.expression else { return results }
 
-        var best: [Int64: [Match]] = [:]
+        // Matches arrive in the order of their rows, so those of one document follow each other.
+        var documents: [(row: Int64, matches: [Match])] = []
         try connection.query("SELECT rowid, bm25(terms) FROM terms WHERE terms MATCH ?", [.text(expression)]) { row in
-            let match = Match(row: row.integer(0), rank: row.double(1))
-            results.pageCount += 1
             // Lower ranks are better.
-            var matches = best[match.row / Self.passagesPerDocument, default: []]
-            if matches.count == Self.pagesPerDocumentShown {
-                guard match.rank < matches[matches.count - 1].rank else { return }
-                matches.removeLast()
+            let match = Match(row: row.integer(0), rank: row.double(1)), document = match.row / Self.passagesPerDocument
+            guard let last = documents.indices.last, documents[last].row == document else {
+                documents.append((document, [match]))
+                return
             }
-            matches.insert(match, at: matches.firstIndex { match.rank < $0.rank } ?? matches.count)
-            best[match.row / Self.passagesPerDocument] = matches
+            let count = documents[last].matches.count
+            if count == Self.pagesPerDocumentShown, match.rank >= documents[last].matches[count - 1].rank { return }
+            let position = documents[last].matches.firstIndex { match.rank < $0.rank } ?? count
+            documents[last].matches.insert(match, at: position)
+            if count == Self.pagesPerDocumentShown { documents[last].matches.removeLast() }
         }
-        results.documentCount = best.count
+        results.documentCount = documents.count
 
-        let ranked = best.values.sorted { ($0[0].rank, $0[0].row) < ($1[0].rank, $1[0].row) }
-        documents: for matches in ranked {
+        documents.sort { ($0.matches[0].rank, $0.row) < ($1.matches[0].rank, $1.row) }
+        hits: for (row, matches) in documents {
             var documentID = ""
-            try connection.query("SELECT id FROM documents WHERE row = ?", [.integer(matches[0].row / Self.passagesPerDocument)]) { documentID = $0.text(0) }
+            try connection.query("SELECT id FROM documents WHERE row = ?", [.integer(row)]) { documentID = $0.text(0) }
             var pages: Set<Int> = []
             for match in matches {
-                if results.hits.count == limit { break documents }
+                if results.hits.count == limit { break hits }
                 try Task.checkCancellation()
                 var page = 0, text = ""
                 try connection.query("SELECT page, text FROM passages WHERE id = ?", [.integer(match.row)]) { (page, text) = (Int($0.integer(0)), $0.text(1)) }

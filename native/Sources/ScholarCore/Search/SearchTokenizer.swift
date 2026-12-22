@@ -48,7 +48,8 @@ struct SearchTokenizer {
     static func normalized(_ text: String) -> String {
         if text.utf8.allSatisfy({ $0 < 0x80 }) { return text }
         let hasHalfWidthKana = text.unicodeScalars.contains { (0xFF65...0xFF9F).contains($0.value) }
-        return hasHalfWidthKana ? text.precomposedStringWithCompatibilityMapping : text.precomposedStringWithCanonicalMapping
+        // Half-width voicing marks only combine with their letter after both have been widened.
+        return (hasHalfWidthKana ? text.decomposedStringWithCompatibilityMapping : text).precomposedStringWithCanonicalMapping
     }
 
     /// `text` should be normalized.

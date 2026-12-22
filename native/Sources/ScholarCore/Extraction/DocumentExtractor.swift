@@ -53,6 +53,12 @@ public actor DocumentExtractor: TextExtracting {
         return try outcome.get()
     }
 
+    /// Runs at the caller's priority and keeps nothing, so a whole library can be read this way.
+    public nonisolated func searchableText(_ document: Document, at url: URL) async throws -> DocumentText {
+        let version = try Self.version(of: url)
+        return try await Self.read(document.kind, at: url, isEmpty: version.size == 0, wholeText: true, readPresentation: readPresentation).text
+    }
+
     /// The text if it has already been read.
     public func cached(_ documentID: String) -> ExtractedDocument? { cache[documentID]?.result }
 
@@ -82,11 +88,11 @@ public actor DocumentExtractor: TextExtracting {
         return Version(size: (attributes[.size] as? NSNumber)?.intValue ?? 0, modified: attributes[.modificationDate] as? Date)
     }
 
-    private static func read(_ kind: DocumentKind, at url: URL, isEmpty: Bool, readPresentation: PresentationReader) async throws -> ExtractedDocument {
+    private static func read(_ kind: DocumentKind, at url: URL, isEmpty: Bool, wholeText: Bool = false, readPresentation: PresentationReader) async throws -> ExtractedDocument {
         switch kind {
         case .pdf:
             if isEmpty { throw ExtractionError.emptyFile }
-            return try PDFTextReader.read(url)
+            return try PDFTextReader.read(url, wholeText: wholeText)
         case .pptx:
             if isEmpty { throw ExtractionError.emptyFile }
             return ExtractedDocument(text: try await readPresentation(url))

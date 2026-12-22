@@ -159,7 +159,7 @@ public actor LibraryIndex {
                 // Whatever the step was, the documents read before are gone from the new index.
                 try compareWithLibrary()
             }
-            report { $0.problem = nil }
+            if database != nil { report { $0.problem = nil } }
         } catch {
             // The next change to the library, or the next launch, tries again.
             jobs = []
@@ -214,7 +214,8 @@ public actor LibraryIndex {
         var pages: [DocumentText.Page] = []
         var failure: String?
         do {
-            pages = try await extractor.searchableText(job.document, at: job.url).pages
+            let text = try await extractor.searchableText(job.document, at: job.url)
+            if text.hasText { pages = text.pages }
         } catch is CancellationError {
             // Someone else stopped the extractor. Try once more at the end, unless this task is what was cancelled.
             if !Task.isCancelled, interrupted.insert(job.document.id).inserted { jobs.insert(job, at: 0) }
