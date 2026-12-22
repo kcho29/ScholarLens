@@ -65,6 +65,25 @@ struct PromptParityTests {
         }
     }
 
+    private static let statusFormats = [
+        (
+            """
+            <status>CONTINUE</status>
+
+            In <status>, write one word only: CONTINUE while you still need the student's answer, or DIAGNOSTIC_COMPLETE once the student has answered and you have assessed their baseline.
+            """,
+            #"<status>[Output "CONTINUE" if you still need the student's answer, or "DIAGNOSTIC_COMPLETE" once you have assessed their baseline.]</status>"#
+        ),
+        (
+            """
+            <status>CONTINUE</status>
+
+            In <status>, write one word only: CONTINUE if more questions remain, or CHUNK_MASTERED if the user has demonstrated sufficient understanding.
+            """,
+            #"<status>[Output exactly "CONTINUE" if more questions remain, or "CHUNK_MASTERED" if the user has demonstrated sufficient understanding.]</status>"#
+        ),
+    ]
+
     @Test func tutorRequestsMatchTheWebApp() throws {
         let endpoint = try ChatTarget.endpoint("http://x/v1", model: "m")
         let expected = try #require(bodies["turns"] as? [NSDictionary])
@@ -80,7 +99,11 @@ struct PromptParityTests {
                 learningGoal: turn.goal, baselineKnowledge: turn.baseline, chunks: Array(repeating: "wrong chunk", count: turn.chunk) + [turn.chunkText],
                 currentChunk: turn.chunk, evaluationState: turn.isOpening ? "left over from the last section" : turn.evaluation, messages: messages
             )
-            #expect(try body(endpoint, TutorTurn(session).request) == web["body"] as? NSDictionary, "\(turn.name)")
+            var request = TutorTurn(session).request
+            // The one deliberate difference: small models copied the web app's description of the status as their status.
+            #expect(request.context.contains("<status>CONTINUE</status>"))
+            for (ours, theirs) in Self.statusFormats { request.context = request.context.replacingOccurrences(of: ours, with: theirs) }
+            #expect(try body(endpoint, request) == web["body"] as? NSDictionary, "\(turn.name)")
         }
     }
 

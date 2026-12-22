@@ -122,6 +122,15 @@ struct TutorParserTests {
         #expect(parse("<response>Is a < b", neverShowing: []).content == "Is a < b")
     }
 
+    /// Small models copy the brackets of the format they are shown.
+    @Test func dropsBracketsAroundTheWholeText() {
+        #expect(parse("<evaluation>SECRET</evaluation><response>[Hello! What is [1]?]</response>").content == "Hello! What is [1]?")
+        #expect(parse("<response>[Never closed").content == "Never closed")
+        #expect(parse("<response>[Page 3] says so.</response>").content == "[Page 3] says so.")
+        #expect(parse("<response>See [Page 3]</response>").content == "See [Page 3]")
+        #expect(parse("<response>[1] or [2]?</response>").content == "[1] or [2]?")
+    }
+
     @Test func statuses() {
         #expect(TutorReplyParser.normalizedStatus("  chunk_mastered\n") == .chunkMastered)
         #expect(TutorReplyParser.normalizedStatus("\"Chunk Mastered\".") == .chunkMastered)
