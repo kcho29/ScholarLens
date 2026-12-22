@@ -4,13 +4,17 @@ import Foundation
 /// only the unfinished end is built again.
 @MainActor
 final class MarkdownStream {
-    private let pageCount: Int
+    private var linker: PageLinker
+    private let unusedLinker: PageLinker
     private var finished: [MarkdownPiece] = []
     /// The source behind `finished`.
     private var finishedSource: [UInt8] = []
     private var cuts: [Int] = []
 
-    init(pageCount: Int) { self.pageCount = pageCount }
+    init(pageCount: Int, documents: LinkedDocuments = .none) {
+        unusedLinker = PageLinker(pageCount: pageCount, documents: documents)
+        linker = unusedLinker
+    }
 
     /// How many bytes have been built for good. For tests.
     var finishedCount: Int { finishedSource.count }
@@ -23,6 +27,7 @@ final class MarkdownStream {
             finished = []
             finishedSource = []
             cuts = []
+            linker = unusedLinker
         }
 
         let tail = Array(source[finishedSource.count...])
@@ -45,7 +50,9 @@ final class MarkdownStream {
         let (protected, formulas) = FormulaToken.protect(tail, range: start..<end, scan: scan)
         let isInFence = scan.fences.last.map { $0.range.upperBound >= end } ?? false
         let healed = isInFence ? protected : UnfinishedText.closeMarkers(protected)
-        return MarkdownDocument(finished + MarkdownBuilder.build(healed, formulas: formulas, pageCount: pageCount))
+        // What is built here is built again, so it must not change where later references lead.
+        var linker = linker
+        return MarkdownDocument(finished + MarkdownBuilder.build(healed, formulas: formulas, linker: &linker))
     }
 
     /// Malformed text can pair up differently once its end is known. Checking this at the end makes sure a
@@ -61,7 +68,7 @@ final class MarkdownStream {
 
     private func build(_ bytes: [UInt8], _ range: Range<Int>, _ scan: MarkdownScan) -> [MarkdownPiece] {
         let (text, formulas) = FormulaToken.protect(bytes, range: range, scan: scan)
-        return MarkdownBuilder.build(text, formulas: formulas, pageCount: pageCount)
+        return MarkdownBuilder.build(text, formulas: formulas, linker: &linker)
     }
 }
 

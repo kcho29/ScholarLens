@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct RailView: View {
+    @Environment(AppModel.self) private var app
     @Bindable var session: ReaderSession
 
     var body: some View {
@@ -25,5 +26,6 @@ struct RailView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .task { await app.modelManager.start() }
     }
 }
