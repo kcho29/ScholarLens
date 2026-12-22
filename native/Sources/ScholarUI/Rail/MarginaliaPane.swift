@@ -26,6 +26,8 @@ struct MarginaliaPane: View {
                     }
                 }
                 .id(active.id)
+            } else if annotations.isEmpty, session.document.kind == .pptx {
+                ContentUnavailableView("No notes on presentations", systemImage: "highlighter", description: Text("Highlights and notes work in PDFs and articles. Ask about these slides under Document."))
             } else if annotations.isEmpty {
                 ContentUnavailableView("No annotations yet", systemImage: "highlighter", description: Text("Select text in the document to highlight it, add a note or ask about it."))
             } else {
