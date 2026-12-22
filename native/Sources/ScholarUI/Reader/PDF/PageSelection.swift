@@ -20,25 +20,13 @@ extension TextSelection {
             .map { $0.bounds(for: page) }
             .filter { $0.width > 0 && $0.height > 0 }
             .map(geometry.percentRect)
-        let offset = page.string.flatMap { string in ranges.map(\.location).min().flatMap { Self.collapsedOffset(of: $0, in: string) } }
-        self.init(text: text, page: document.index(for: page) + 1, rects: rects, offset: offset)
-    }
-
-    /// Where the UTF-16 `offset` in `text` lands once whitespace is collapsed as `offset` documents.
-    /// Whitespace at the offset itself is skipped, since a selection's text is trimmed.
-    static func collapsedOffset(of offset: Int, in text: String) -> Int? {
-        var result = 0, position = 0, pendingSpace = false
-        for scalar in text.unicodeScalars {
-            if scalar.properties.isWhitespace {
-                pendingSpace = result > 0
-            } else {
-                if pendingSpace { result += 1 }
-                pendingSpace = false
-                if position >= offset { return result }
-                result += UTF16.width(scalar)
-            }
-            position += UTF16.width(scalar)
+        let start = ranges.map(\.location).min() ?? 0
+        let before = page.string.map { $0 as NSString }.map { string in
+            // Whole characters only, so an emoji is never cut in half.
+            let location = min(start, string.length)
+            let from = location > 100 ? string.rangeOfComposedCharacterSequence(at: location - 100).location : 0
+            return string.substring(with: NSRange(location: from, length: location - from))
         }
-        return nil
+        self.init(text: text, page: document.index(for: page) + 1, rects: rects, before: before)
     }
 }

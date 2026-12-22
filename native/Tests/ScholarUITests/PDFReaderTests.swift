@@ -20,11 +20,10 @@ import Testing
         let document = Document(name: "paper.pdf", kind: .pdf)
         #expect(await model.addDocument(document, data: Data()))
         let session = ReaderSession(document: document, fileURL: url, page: page)
-        let defaults = try #require(UserDefaults(suiteName: "ScholarLensTests-" + UUID().uuidString))
-        defaults.set(layout.rawValue, forKey: PDFReaderController.layoutKey)
-        let reader = PDFReaderController(session: session, model: model, defaults: defaults)
+        let reader = PDFReaderController(session: session, model: model, preferences: .none)
         let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
+        reader.setLayout(layout)
         reader.pdfView.frame = CGRect(origin: .zero, size: size)
         window.contentView?.addSubview(reader.pdfView)
         await reader.open()
@@ -38,9 +37,8 @@ import Testing
     // MARK: Pages
 
     @Test func defaultsMatchTheWebApp() async throws {
-        let defaults = try #require(UserDefaults(suiteName: "ScholarLensTests-" + UUID().uuidString))
         let session = ReaderSession(document: Document(name: "a.pdf", kind: .pdf), fileURL: try TestPDF.numbered(3), page: 1)
-        let reader = PDFReaderController(session: session, model: AppModel(services: .stub()), defaults: defaults)
+        let reader = PDFReaderController(session: session, model: AppModel(services: .stub()), preferences: .none)
         #expect(reader.layout == .paired)
         #expect(reader.crop == 0)
     }
@@ -219,16 +217,17 @@ import Testing
         let parts = TextSelection.parts(of: all, in: try #require(f.reader.pdfView.document))
         #expect(parts.map(\.page) == [1, 2, 3])
         #expect(parts.map(\.text) == ["This is page 1.", "This is page 2.", "This is page 3."])
-        #expect(parts.allSatisfy { $0.rects.count == 1 && $0.offset == 0 })
+        #expect(parts.allSatisfy { $0.rects.count == 1 && $0.before == "" })
     }
 
-    @Test func offsetTellsRepeatedWordsApart() async throws {
-        let f = try await open(TestPDF.make(["the cat saw\nthe dog and the bird"]))
+    @Test func textBeforeTheSelectionTellsRepeatedWordsApart() async throws {
+        let f = try await open(TestPDF.make([String(repeating: "word ", count: 14) + "\nthe cat saw\nthe dog and the bird"]))
         let page = try #require(f.reader.pdfView.document?.page(at: 0))
         let last = try #require(page.string.map { ($0 as NSString).range(of: "the", options: .backwards) })
         let selection = try #require(page.selection(for: last))
-        let offset = try #require(PDFReaderController.textSelection(selection, in: f.reader.pdfView.document)?.offset)
-        #expect(offset == ("the cat saw the dog and " as NSString).length)
+        let before = try #require(PDFReaderController.textSelection(selection, in: f.reader.pdfView.document)?.before)
+        #expect(before.hasSuffix("the cat saw\nthe dog and "))
+        #expect(before.utf16.count == min(100, last.location))
     }
 
     @Test func zoomCarriesOverUntilTheReaderIsLeft() async throws {
@@ -259,13 +258,22 @@ import Testing
         #expect(f.session.currentPage == 1)
         #expect(f.reader.pdfView.highlightedSelections?.compactMap(\.string) == ["page 1"])
         f.reader.go(to: 11)
-        #expect(f.reader.pdfView.highlightedSelections?.count == 2)
+        // Pages 11 and 12 match; neither is the current match.
+        #expect(f.reader.pdfView.highlightedSelections?.map { $0.pages.count } == [2])
         f.reader.find.query = "zebra"
         await f.reader.find.finished()
         #expect(f.reader.find.status == "No matches")
         #expect(f.reader.pdfView.highlightedSelections == nil)
         f.reader.find.close()
         #expect(f.reader.find.query.isEmpty)
+    }
+
+    /// The text given to the assistant stops at the references; find must not.
+    @Test func findsTextInTheReferences() async throws {
+        let f = try await open(TestPDF.make(SamplePaper.pages))
+        f.reader.find.query = "adler"
+        await f.reader.find.finished()
+        #expect(f.reader.find.matches.map(\.page) == [3])
     }
 
     @Test func aNewQueryReplacesARunningSearch() async throws {
@@ -275,24 +283,7 @@ import Testing
         #expect(f.reader.find.matches.map(\.page) == [6, 60])
     }
 
-    // MARK: Outline
-
-    /// The file's outline also loops back on itself, which must not hang.
-    @Test(.timeLimit(.minutes(1))) func readsTheOutline() async throws {
-        let f = try await open(TestPDF.withOutline())
-        try await wait { f.reader.outline != nil }
-        let outline = Array((f.reader.outline ?? []).prefix(2))
-        try #require(outline.count == 2)
-        #expect(outline.map(\.title) == ["Chapter one", "Section"])
-        #expect(outline.map(\.level) == [0, 1])
-        #expect(outline.map(\.page) == [2, 4])
-        #expect(f.reader.outline?.last?.title == "Nowhere")
-        #expect(f.reader.outline?.last?.page == nil)
-        f.reader.go(to: outline[1])
-        #expect(f.session.currentPage == 4)
-        if let last = f.reader.outline?.last { f.reader.go(to: last) }
-        #expect(f.session.currentPage == 4)
-    }
+    // MARK: Peek
 
     @Test func namedDestinationsResolve() async throws {
         let f = try await open(TestPDF.withOutline())
@@ -301,8 +292,6 @@ import Testing
         #expect(f.reader.lastPeek?.page == 4)
         #expect(f.session.currentPage == 1)
     }
-
-    // MARK: Peek
 
     private func click(_ text: String, page index: Int, onLink: Bool = false, in f: Fixture) throws {
         let page = try #require(f.reader.pdfView.document?.page(at: index))
@@ -400,6 +389,7 @@ import Testing
         #expect(f.session.currentPage == 3)
         try await wait { f.session.text?.pages.count == 4 }
         #expect(f.session.text?.pages.last?.text.contains("page 4") == true)
+        #expect(f.session.loading == .ready)
         f.reader.find.query = "page 2"
         await f.reader.find.finished()
         #expect(f.reader.find.matches.count == 1)
@@ -423,7 +413,7 @@ import Testing
     @Test func navigationBeforeOpeningIsKept() async throws {
         let model = AppModel(services: .stub())
         let session = ReaderSession(document: Document(name: "a.pdf", kind: .pdf), fileURL: try TestPDF.numbered(9), page: 2)
-        let reader = PDFReaderController(session: session, model: model, defaults: try #require(UserDefaults(suiteName: "ScholarLensTests-" + UUID().uuidString)))
+        let reader = PDFReaderController(session: session, model: model, preferences: .none)
         reader.go(to: 7)
         await reader.open()
         #expect(session.currentPage == 7)
@@ -435,6 +425,8 @@ import Testing
         let data = try #require(await render())
         let image = try #require(NSBitmapImageRep(data: data))
         #expect(image.pixelsHigh == 1600)
+        #expect(await f.session.thumbnail?(2)?.height == 240)
+        #expect(await f.session.thumbnail?(9) == nil)
         f.reader.close()
         #expect(f.session.renderCurrentPage == nil)
     }

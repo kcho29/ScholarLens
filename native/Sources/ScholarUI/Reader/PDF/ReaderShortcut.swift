@@ -7,7 +7,6 @@ enum ReaderShortcut: Equatable {
     case zoomIn, zoomOut, actualSize, fitWidth, fitPage
     case layout(PageLayout)
     case goToPage
-    case navigator(NavigatorTab?)
 
     static func resolve(characters: String, modifiers: NSEvent.ModifierFlags, isTyping: Bool) -> ReaderShortcut? {
         let held = modifiers.intersection([.command, .shift, .option, .control])
@@ -37,9 +36,6 @@ enum ReaderShortcut: Equatable {
             switch character {
             case "g", "©": return .goToPage
             case "9": return .fitPage
-            case "1": return .navigator(nil)
-            case "2": return .navigator(.pages)
-            case "3": return .navigator(.contents)
             default: return nil
             }
         case [.command, .control]:
@@ -59,5 +55,3 @@ enum ReaderShortcut: Equatable {
         return responder is NSTextInputClient && !(responder is ReaderPDFView) || responder is NSSlider || responder is NSSegmentedControl
     }
 }
-
-enum NavigatorTab: String, CaseIterable, Sendable { case contents, pages }

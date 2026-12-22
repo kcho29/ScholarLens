@@ -28,8 +28,6 @@ final class PDFReaderController {
     /// Percent of the page hidden, 0 to 15.
     private(set) var crop: Double
     private(set) var isFullScreen = false
-    private(set) var outline: [OutlineEntry]?
-    var navigator: NavigatorTab?
     /// Bumped to move keyboard focus to the page field.
     private(set) var pageFieldFocus = 0
     /// Bumped to move keyboard focus to the find field.
@@ -43,7 +41,7 @@ final class PDFReaderController {
     @ObservationIgnored let pdfView = ReaderPDFView()
     @ObservationIgnored private(set) var worker: PDFWorker?
 
-    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let preferences: ReaderPreferences
     @ObservationIgnored private var pendingPage: Int?
     @ObservationIgnored private var observers: [any NSObjectProtocol] = []
     @ObservationIgnored private var windowObservers: [any NSObjectProtocol] = []
@@ -56,18 +54,19 @@ final class PDFReaderController {
     @ObservationIgnored private var peekTask: Task<Void, Never>?
     @ObservationIgnored private var peekPopover: NSPopover?
     @ObservationIgnored private var isClosed = false
+    @ObservationIgnored private var shownMatches: [TextMatch] = []
+    @ObservationIgnored private var shownCurrent: TextMatch?
 
     /// Zoom carries over from one document to the next until the reader is left.
     static var sharedZoom: PageZoom = .fitWidth
-    static let layoutKey = "reader.layout", cropKey = "reader.crop"
 
-    init(session: ReaderSession, model: AppModel, defaults: UserDefaults = .standard) {
+    init(session: ReaderSession, model: AppModel, preferences: ReaderPreferences = .standard) {
         self.session = session
         self.model = model
-        self.defaults = defaults
-        layout = defaults.string(forKey: Self.layoutKey).flatMap(PageLayout.init) ?? .paired
+        self.preferences = preferences
+        layout = preferences.layout
         zoom = Self.sharedZoom
-        crop = min(max(defaults.double(forKey: Self.cropKey), 0), 15)
+        crop = preferences.crop
         configureView()
     }
 
@@ -117,9 +116,12 @@ final class PDFReaderController {
         locked = nil
         guard document.pageCount > 0 else { return phase = .failed(.empty) }
         finishOpening(document, password: password)
-        // The app's extractor had no password, so give the rail the text from here.
-        let session = session, worker = worker
-        Task { if let extracted = await worker?.extracted() { session.finishLoading(extracted) } }
+        // The app's extractor had no password, so the rail has no text yet.
+        let session = session
+        Task {
+            do { session.finishLoading(try await DocumentExtractor.extractPDF(at: session.fileURL, password: password)) }
+            catch { session.failLoading(error) }
+        }
     }
 
     private func finishOpening(_ document: PDFDocument, password: String?) {
@@ -144,10 +146,7 @@ final class PDFReaderController {
             return await worker.pngOfPage(page, side: 1600)
         }
         find.attach(worker: worker, pageCount: count)
-        Task { [weak self] in
-            let entries = await worker.outline()
-            self?.outline = entries
-        }
+        session.thumbnail = { await worker.image(ofPage: $0, side: 240) }
         attachAnnotations()
     }
 
@@ -172,6 +171,7 @@ final class PDFReaderController {
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
         session.renderCurrentPage = nil
+        session.thumbnail = nil
         session.selection = nil
         session.isFullScreen = false
         pdfView.document = nil
@@ -223,14 +223,6 @@ final class PDFReaderController {
         refreshHighlights()
     }
 
-    func go(to entry: OutlineEntry) {
-        guard let page = entry.page else { return }
-        go(to: page)
-        if let point = entry.point, let target = pdfView.document?.page(at: page - 1) {
-            pdfView.go(to: PDFDestination(page: target, at: point))
-        }
-    }
-
     /// Accepts what the page field shows, such as “3–4”.
     func go(toTyped text: String) {
         let digits = text.drop { !$0.isNumber }.prefix { $0.isNumber }
@@ -279,7 +271,7 @@ final class PDFReaderController {
     func setLayout(_ layout: PageLayout) {
         guard layout != self.layout else { return }
         self.layout = layout
-        defaults.set(layout.rawValue, forKey: Self.layoutKey)
+        preferences.layout = layout
         guard let document = pdfView.document else { return }
         applyCrop(to: document)
         settle { applyLayout() }
@@ -298,7 +290,7 @@ final class PDFReaderController {
         let percent = min(max(percent.rounded(), 0), 15)
         guard percent != crop else { return }
         crop = percent
-        defaults.set(percent, forKey: Self.cropKey)
+        preferences.crop = percent
         guard let document = pdfView.document else { return }
         applyCrop(to: document)
         settle {
@@ -409,18 +401,27 @@ final class PDFReaderController {
         if !pdfView.convert(pdfView.bounds, to: page).contains(bounds) { pdfView.go(to: bounds.insetBy(dx: -40, dy: -80), on: page) }
     }
 
-    /// Only the pages showing: a common letter can match a hundred thousand times.
+    /// Only the pages showing: a common letter can match a hundred thousand times. Setting highlights is slow
+    /// in PDFKit, and slower with each separate selection, so it is done only when they change and the
+    /// matches share one.
     private func refreshHighlights() {
-        guard let document = pdfView.document, !find.matches.isEmpty else {
-            if pdfView.highlightedSelections != nil { pdfView.highlightedSelections = nil }
-            return
+        let matches = Array(find.matches(on: spread)), current = find.current
+        guard matches != shownMatches || current != shownCurrent else { return }
+        shownMatches = matches
+        shownCurrent = current
+        guard let document = pdfView.document, !matches.isEmpty else { return pdfView.highlightedSelections = nil }
+        func selection(_ matches: [TextMatch], _ color: NSColor) -> PDFSelection? {
+            let parts = matches.compactMap { document.page(at: $0.page - 1)?.selection(for: $0.range) }
+            guard !parts.isEmpty else { return nil }
+            let joined = PDFSelection(document: document)
+            joined.add(parts)
+            joined.color = color
+            return joined
         }
-        let current = find.current
-        pdfView.highlightedSelections = find.matches(on: spread).compactMap { match in
-            guard let selection = document.page(at: match.page - 1)?.selection(for: match.range) else { return nil }
-            selection.color = (match == current ? NSColor.systemOrange : .systemYellow).withAlphaComponent(0.5)
-            return selection
-        }
+        pdfView.highlightedSelections = [
+            selection(matches.filter { $0 != current }, .systemYellow.withAlphaComponent(0.4)),
+            selection(matches.filter { $0 == current }, .systemOrange.withAlphaComponent(0.85)),
+        ].compactMap { $0 }
     }
 
     // MARK: Peek
@@ -567,7 +568,6 @@ final class PDFReaderController {
         case .goToPage:
             idle.pointerMoved()
             pageFieldFocus += 1
-        case let .navigator(tab): navigator = tab
         }
         return true
     }

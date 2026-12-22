@@ -2,6 +2,13 @@ import ScholarCore
 import SwiftUI
 
 struct PDFReaderView: View {
+    let session: ReaderSession
+
+    // Replacing the file of an open document makes a new session under the same document id.
+    var body: some View { PDFReaderHost(session: session).id(ObjectIdentifier(session)) }
+}
+
+private struct PDFReaderHost: View {
     @Environment(AppModel.self) private var model
     let session: ReaderSession
     @State private var reader: PDFReaderController?
@@ -40,7 +47,7 @@ struct PDFReaderContent: View {
         case .loading:
             ProgressView("Opening…").controlSize(.small)
         case let .locked(wrongPassword):
-            PasswordView(name: session.document.name, wrongPassword: wrongPassword, unlock: reader.unlock)
+            PasswordView(name: model.documents.first { $0.id == session.document.id }?.name ?? session.document.name, wrongPassword: wrongPassword, unlock: reader.unlock)
         case let .failed(error):
             ContentUnavailableView {
                 Label(error.title, systemImage: "exclamationmark.triangle")
@@ -63,14 +70,8 @@ struct PDFReaderContent: View {
                     FindBar(find: reader.find, focusRequest: reader.findFieldFocus)
                     Divider()
                 }
-                HStack(spacing: 0) {
-                    if reader.navigator != nil {
-                        NavigatorView(reader: reader, session: session).frame(width: 200)
-                        Divider()
-                    }
-                    PDFCanvas(view: reader.pdfView)
-                        .overlay(alignment: .bottom) { if reader.isFullScreen { floatingControls } }
-                }
+                PDFCanvas(view: reader.pdfView)
+                    .overlay(alignment: .bottom) { if reader.isFullScreen { floatingControls } }
             }
             .onContinuousHover { _ in reader.idle.pointerMoved() }
         }

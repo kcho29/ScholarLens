@@ -70,12 +70,9 @@ import Testing
     }
 }
 
-@Test func offsetsIgnoreExtraWhitespace() {
-    #expect(TextSelection.collapsedOffset(of: 0, in: "  one") == 0)
-    #expect(TextSelection.collapsedOffset(of: 7, in: " one \n two") == 4)
-    #expect(TextSelection.collapsedOffset(of: 4, in: "one   two") == 4)
-    #expect(TextSelection.collapsedOffset(of: 2, in: "😀 a") == 3)
-    #expect(TextSelection.collapsedOffset(of: 3, in: "one ") == nil)
+@MainActor @Test func damagedCropFallsBackToZero() {
+    #expect(ReaderPreferences.validCrop(8.0) == 8)
+    for value in [nil, "junk", 99.0, -1.0, Double.nan] as [Any?] { #expect(ReaderPreferences.validCrop(value) == 0) }
 }
 
 @Suite struct CitationTests {

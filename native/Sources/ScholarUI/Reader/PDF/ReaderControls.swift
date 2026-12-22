@@ -18,11 +18,6 @@ struct ReaderControls: View {
 
     private func controls(showsZoomSteps: Bool, showsSpacers: Bool) -> some View {
         HStack(spacing: Space.m) {
-            Toggle("Contents and pages", systemImage: "sidebar.squares.leading", isOn: Binding(
-                get: { reader.navigator != nil }, set: { reader.navigator = $0 ? .contents : nil }))
-                .toggleStyle(.button)
-                .help("Show contents (⌥⌘3) or pages (⌥⌘2)")
-            if showsSpacers { Spacer(minLength: 0) }
             HStack(spacing: Space.xs) {
                 Button("Previous page", systemImage: "chevron.left") { reader.previousPage() }
                     .help("Previous page (←)")

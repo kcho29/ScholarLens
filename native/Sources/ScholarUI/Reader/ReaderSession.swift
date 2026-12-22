@@ -6,14 +6,10 @@ public struct TextSelection: Sendable, Hashable {
     public var text: String
     public var page: Int
     public var rects: [PercentRect]
-    /// UTF-16 offset of the selection in the page's text, once leading whitespace is dropped and every
-    /// run of whitespace is one space. Tells repeated words apart. nil when unknown.
-    public var offset: Int?
-    public init(text: String, page: Int, rects: [PercentRect] = [], offset: Int? = nil) {
+    public init(text: String, page: Int, rects: [PercentRect] = []) {
         self.text = text
         self.page = page
         self.rects = rects
-        self.offset = offset
     }
 }
 
@@ -50,6 +46,8 @@ public final class ReaderSession {
 
     /// Set by viewers that can picture the current page, for vision models.
     @ObservationIgnored public var renderCurrentPage: (@MainActor () async -> Data?)?
+    /// Set by viewers with page thumbnails, once they can draw them. Takes a 1-based page.
+    public var thumbnail: (@MainActor (Int) async -> CGImage?)?
 
     public init(document: Document, fileURL: URL, page: Int) {
         self.document = document

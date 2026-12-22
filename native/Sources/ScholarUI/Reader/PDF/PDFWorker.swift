@@ -1,16 +1,5 @@
 import Foundation
 import PDFKit
-import ScholarCore
-
-struct OutlineEntry: Sendable, Hashable, Identifiable {
-    var id: Int
-    var title: String
-    var level: Int
-    /// 1-based. nil when the entry leads nowhere in this document.
-    var page: Int?
-    /// Where on the page, in page space, when the PDF says.
-    var point: CGPoint?
-}
 
 /// Reads the PDF away from the main thread. It opens its own copy, because a `PDFDocument` must not be
 /// shared between threads. Callers ask for little at a time, so requests interleave.
@@ -19,6 +8,8 @@ actor PDFWorker {
     private let password: String?
     private var opened: PDFDocument?
     private var strings: [Int: String] = [:]
+    /// Pages whose text layout PDFKit is holding on to.
+    private var pagesRead = 0
     private var citations: CitationIndex?
 
     init(url: URL, password: String?) {
@@ -43,6 +34,13 @@ actor PDFWorker {
         if let known = strings[number] { return known }
         let text = autoreleasepool { page(number)?.string ?? "" }
         strings[number] = text
+        // PDFKit never lets go of a page's layout, so reading a long document would keep hundreds of
+        // megabytes. Reopening takes a few milliseconds.
+        pagesRead += 1
+        if pagesRead == 64 {
+            pagesRead = 0
+            opened = nil
+        }
         return text
     }
 
@@ -83,39 +81,6 @@ actor PDFWorker {
 
     func pngOfPage(_ number: Int, side: CGFloat) -> Data? {
         image(ofPage: number, side: side).flatMap { NSBitmapImageRep(cgImage: $0).representation(using: .png, properties: [:]) }
-    }
-
-    /// Outlines can be broken: loops, thousands of entries, links to nowhere.
-    func outline(limit: Int = 5000) -> [OutlineEntry] {
-        guard let document, let root = document.outlineRoot else { return [] }
-        var entries: [OutlineEntry] = []
-        func visit(_ parent: PDFOutline, level: Int) {
-            guard level < 16 else { return }
-            for index in 0..<parent.numberOfChildren {
-                guard entries.count < limit, let item = parent.child(at: index) else { return }
-                let destination = item.destination ?? (item.action as? PDFActionGoTo)?.destination
-                let pageIndex = destination?.page.map(document.index(for:)) ?? NSNotFound
-                let title = (item.label ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
-                entries.append(OutlineEntry(
-                    id: entries.count, title: title.isEmpty ? "Untitled" : title, level: level,
-                    page: pageIndex == NSNotFound ? nil : pageIndex + 1, point: destination?.point.specified))
-                visit(item, level: level + 1)
-            }
-        }
-        visit(root, level: 0)
-        return entries
-    }
-
-    /// Text and sections for a document the app's extractor could not open because it was locked.
-    func extracted() -> ExtractedDocument {
-        let count = document?.pageCount ?? 0
-        let pages = count > 0 ? (1...count).map { DocumentText.Page(number: $0, text: string($0)) } : []
-        let entries = outline().compactMap { entry in entry.page.map { (entry, $0) } }
-        let sections = entries.enumerated().map { index, item in
-            let next = index + 1 < entries.count ? entries[index + 1].1 - 1 : count
-            return DocumentSection(title: item.0.title, startPage: item.1, endPage: max(item.1, next), level: item.0.level)
-        }
-        return ExtractedDocument(text: DocumentText(pages: pages), sections: sections)
     }
 }
 
