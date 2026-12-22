@@ -43,6 +43,8 @@ struct PromptParityTests {
     /// - Parameter change: Our wording and the web app's, which is put back before comparing.
     private func body(_ target: ChatTarget, _ request: ChatRequest, replacing change: (ours: String, theirs: String)? = nil) throws -> NSDictionary {
         var data = try #require(try target.chatRequest(request).httpBody)
+        // The limit differs on purpose. See `ChatTarget.maxTokens`.
+        data = Data(String(decoding: data, as: UTF8.self).replacing(/"(max_tokens|maxOutputTokens)":3584/) { "\"\($0.1)\":2048" }.utf8)
         if let change { data = Data(String(decoding: data, as: UTF8.self).replacingOccurrences(of: change.ours, with: change.theirs).utf8) }
         return try #require(try JSONSerialization.jsonObject(with: data) as? NSDictionary)
     }

@@ -77,7 +77,7 @@ struct LiveChatServiceTests {
             return (events, nil)
         }
         #expect(try await outcome(300) == ([.text("Some text")], .contextTooLong))
-        #expect(try await outcome(2048) == ([.text("Some text"), .cutOff], nil))
+        #expect(try await outcome(ChatTarget.maxTokens) == ([.text("Some text"), .cutOff], nil))
         // Another server may have a limit of its own.
         #expect(try await outcome(300, builtIn: false) == ([.text("Some text"), .cutOff], nil))
     }
