@@ -2,14 +2,7 @@ import PDFKit
 import ScholarCore
 
 extension TextSelection {
-    /// The part of a PDF selection on each page it touches, in page order.
-    @MainActor static func parts(of selection: PDFSelection, in document: PDFDocument) -> [TextSelection] {
-        selection.pages
-            .sorted { document.index(for: $0) < document.index(for: $1) }
-            .compactMap { TextSelection(selection, on: $0, in: document) }
-    }
-
-    /// One rect per line. nil when nothing but whitespace is selected on the page.
+    /// The part of a PDF selection on one page, with a rect for each line. nil when nothing but whitespace is selected on the page.
     @MainActor init?(_ selection: PDFSelection, on page: PDFPage, in document: PDFDocument) {
         let ranges = (0..<selection.numberOfTextRanges(on: page)).map { selection.range(at: $0, on: page) }.filter { $0.length > 0 }
         let pieces = ranges.compactMap { page.selection(for: $0) }

@@ -135,6 +135,7 @@ final class PDFReaderController {
         session.currentPage = start
         phase = .ready
         applyCrop(to: document)
+        attachAnnotations()
         settle {
             applyLayout()
             pdfView.document = document
@@ -147,12 +148,11 @@ final class PDFReaderController {
         }
         find.attach(worker: worker, pageCount: count)
         session.thumbnail = { await worker.image(ofPage: $0, side: 240) }
-        attachAnnotations()
     }
 
-    /// The one place to build things that need a loaded PDF view, such as
-    /// `PDFAnnotationController(pdfView: pdfView, session: session, model: model)`.
-    /// Keep a strong reference on this controller and drop it in `close()`.
+    /// The place to create `PDFAnnotationController(pdfView: pdfView, session: session, model: model)`. It runs
+    /// before the view gets its document, because PDFKit asks for page overlays only then. Keep a strong
+    /// reference on this controller and let go of it in `close()`.
     private func attachAnnotations() {}
 
     func close() {
@@ -377,7 +377,6 @@ final class PDFReaderController {
     }
 
     /// A selection across pages belongs to the page it starts on; only that page's lines get rects.
-    /// Use `TextSelection.parts(of:in:)` for the part on each page.
     static func textSelection(_ selection: PDFSelection, in document: PDFDocument?) -> TextSelection? {
         guard let document, let text = selection.string?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty,
               let first = selection.pages.min(by: { document.index(for: $0) < document.index(for: $1) }),

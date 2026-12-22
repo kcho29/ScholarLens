@@ -215,10 +215,6 @@ import Testing
         #expect(result.page == 1)
         #expect(result.rects.count == 1)
         #expect(result.text.contains("page 3"))
-        let parts = TextSelection.parts(of: all, in: try #require(f.reader.pdfView.document))
-        #expect(parts.map(\.page) == [1, 2, 3])
-        #expect(parts.map(\.text) == ["This is page 1.", "This is page 2.", "This is page 3."])
-        #expect(parts.allSatisfy { $0.rects.count == 1 && $0.before == "" })
     }
 
     @Test func textBeforeTheSelectionTellsRepeatedWordsApart() async throws {
