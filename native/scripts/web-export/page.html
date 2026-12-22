@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<meta name="export-token" content="{{TOKEN}}">
+<title>Export ScholarLens library</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/scholarlens-export/page.css">
+</head>
+<body>
+<main>
+<h1>Export ScholarLens library</h1>
+<p>This copies your library from this browser to a folder on this Mac. It only reads: nothing in the browser is changed or removed.</p>
+<p class="quiet">Close any other ScholarLens tabs first, and leave the web app stopped until you have checked the copy in the Mac app.</p>
+
+<p id="status" role="status">Looking for a library…</p>
+
+<section id="none" hidden>
+<h2>No library at this address</h2>
+<p>Browsers keep a separate library for every address, and <code>localhost</code> and <code>127.0.0.1</code> count as different ones. This page can only see what was saved at <code class="origin"></code>.</p>
+<ul>
+<li>Try <a id="other"></a>.</li>
+<li>Open this page in the browser, and the browser profile, where you used ScholarLens.</li>
+<li>If you used another port, stop this script and start it with <code>--port</code> and that number.</li>
+</ul>
+<p>Nothing was created or changed here.</p>
+</section>
+
+<section id="found" hidden>
+<h2>Library at <span class="origin"></span></h2>
+<table><tbody id="counts"></tbody></table>
+<div id="notes"></div>
+<label id="older-row" hidden><input type="checkbox" id="older" checked> <span id="older-text"></span></label>
+<label id="key-row" hidden><input type="checkbox" id="key"> Include the Gemini key. It is saved as plain text in the exported folder.</label>
+<p>Saves to a new folder in <code>{{FOLDER}}</code></p>
+<button id="export" type="button">Export library</button>
+<progress id="progress" max="1" value="0" hidden aria-label="Export progress"></progress>
+</section>
+
+<section id="done" hidden>
+<h2>Export finished</h2>
+<p>Every file was read back from disk and matches the browser’s copy.</p>
+<p>Folder: <code id="path"></code></p>
+<p>In the ScholarLens Mac app, import this folder. You can then stop this script with Control-C in Terminal.</p>
+</section>
+<noscript>This page needs JavaScript to read the library.</noscript>
+</main>
+<script type="module" src="/scholarlens-export/page.js"></script>
+</body>
+</html>
