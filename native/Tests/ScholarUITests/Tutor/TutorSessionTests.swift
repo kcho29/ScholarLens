@@ -206,6 +206,33 @@ private func mastered(_ text: String = "Well done.") -> Step { .raw(tagged(text,
         #expect(tutor.session?.messages.count == count + 1)
     }
 
+    /// For models that never call a section mastered.
+    @Test func theReaderCanLeaveASection() async throws {
+        let stuck = Array(repeating: question("Q"), count: 4)
+        let tutor = await TutorFixture([diagnostic, assessed] + stuck, text: TutorFixture.text(pages: 1, wordsPerPage: 1000))
+        try tutor.start()
+        await tutor.settled()
+        for answer in ["a", "b", "c"] {
+            #expect(tutor.session?.canSkipSection == false)
+            await tutor.reply(answer)
+        }
+        tutor.driver.skipSection()
+        #expect(tutor.session?.currentChunk == 0, "too early")
+        await tutor.reply("d")
+        #expect(tutor.session?.canSkipSection == true)
+        tutor.chat.then(stuck)
+        tutor.driver.skipSection()
+        await tutor.settled()
+        #expect(tutor.session?.currentChunk == 1 && tutor.session?.evaluationState == "" && tutor.session?.hasQuestion == true)
+        #expect(tutor.chat.requests.last?.context.contains(tutor.session!.chunks[1]) == true)
+        #expect(tutor.chat.requests.last?.messages.map(\.content) == ["I am ready for the next section. Ask your first question."])
+        #expect(tutor.session?.canSkipSection == false && tutor.session?.skippedSections == 1)
+        for answer in ["a", "b", "c"] { await tutor.reply(answer) }
+        tutor.driver.skipSection()
+        #expect(tutor.session?.isCompleted == true && tutor.session?.skippedSections == 2)
+        #expect(!tutor.visible.contains { $0.contains("move on") })
+    }
+
     @Test func advancingWithoutWords() async throws {
         let tutor = await TutorFixture([diagnostic, .raw("<status>DIAGNOSTIC_COMPLETE</status>"), question("Q1"), .raw("<status>chunk mastered</status>"), question("Q2")])
         try tutor.start()

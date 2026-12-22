@@ -27,14 +27,17 @@ public struct LinkedDocuments: Sendable, Equatable {
     public static let none = LinkedDocuments([])
 
     public let items: [Item]
+    /// The document that pages belong to when none is named, by its place in `items`. Nil when that is unclear.
+    let home: Int?
     /// Tells apart answers that were drawn with different links.
     let key: String
     /// By first letter. Longer names come first, so that "Attention 2" is not taken for "Attention".
     private let spellings: [UInt16: [Spelling]]
 
-    public init(_ items: [Item]) {
+    public init(_ items: [Item], home id: String? = nil) {
         self.items = items
-        key = items.isEmpty ? "" : SHA256.hash(data: Data(items.map { "\($0.id)\u{0}\($0.name)\u{0}\($0.pageCount)" }.joined(separator: "\u{1}").utf8)).description
+        home = items.firstIndex { $0.id == id }
+        key = items.isEmpty ? "" : "\(home ?? -1)" + SHA256.hash(data: Data(items.map { "\($0.id)\u{0}\($0.name)\u{0}\($0.pageCount)" }.joined(separator: "\u{1}").utf8)).description
         var spellings: [[UInt16]: Spelling] = [:]
         func add(_ text: String, _ item: Int, matchesCase: Bool) {
             guard !text.isEmpty else { return }
@@ -53,7 +56,7 @@ public struct LinkedDocuments: Sendable, Equatable {
         self.spellings = Dictionary(grouping: spellings, by: { $0.key[0] }).mapValues { $0.map(\.value).sorted { $0.units.count > $1.units.count } }
     }
 
-    public static func == (a: LinkedDocuments, b: LinkedDocuments) -> Bool { a.items == b.items }
+    public static func == (a: LinkedDocuments, b: LinkedDocuments) -> Bool { a.items == b.items && a.home == b.home }
 
     var highestPage: Int { items.map(\.pageCount).max() ?? 0 }
 
@@ -122,6 +125,7 @@ struct PageLinker {
     init(pageCount: Int, documents: LinkedDocuments = .none) {
         self.pageCount = documents.items.isEmpty ? pageCount : documents.highestPage
         self.documents = documents
+        current = documents.home
     }
 
     /// Points the page links of one paragraph at their documents.
@@ -129,7 +133,7 @@ struct PageLinker {
         guard !documents.items.isEmpty else { return }
         let last = link(text, fallback: current)
         // A heading that names nothing starts a new subject.
-        if last != nil || isHeading { current = last.flatMap(\.item) }
+        if last != nil || isHeading { current = last.map(\.item) ?? documents.home }
     }
 
     /// Cells follow a name earlier in their row, or else the one at the top of their column.

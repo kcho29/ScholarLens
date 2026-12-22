@@ -60,7 +60,21 @@ struct TutorReplyParser {
 
     private static func response(in raw: String, from start: String.Index) -> String {
         let end = find(responseEnd, in: raw, from: start)?.lowerBound ?? raw.endIndex
-        return withoutPartialTag(raw[start..<end]).trimmingCharacters(in: .whitespacesAndNewlines)
+        return withoutBrackets(withoutPartialTag(raw[start..<end]).trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    /// The format shows each part as `[description]`, and small models keep the brackets around their own words.
+    private static func withoutBrackets(_ text: String) -> String {
+        guard text.first == "[", text.dropFirst().first?.isLetter == true else { return text }
+        var depth = 0
+        for index in text.indices {
+            if text[index] == "[" { depth += 1 } else if text[index] == "]" { depth -= 1 }
+            guard depth == 0 else { continue }
+            // Closed before the end: a page reference or a link.
+            guard text.index(after: index) == text.endIndex else { return text }
+            return text.dropFirst().dropLast().trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return String(text.dropFirst())
     }
 
     /// Drops a trailing fragment such as `</resp` that may turn into one of our tags.

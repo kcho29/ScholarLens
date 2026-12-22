@@ -67,7 +67,7 @@ final class ScriptedTutor: ChatService {
             }
         }
         var reply = parser.finish()
-        reply.status = turn.accepted(reply.status)
+        reply.status = turn.status(of: reply)
         reply.isCutOff = isCutOff
         if reply.content.isEmpty, reply.status == .continue { throw ChatError.emptyAnswer }
         return reply

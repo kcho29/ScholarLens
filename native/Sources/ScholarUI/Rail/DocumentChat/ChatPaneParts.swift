@@ -26,20 +26,64 @@ extension ChatKey {
     static let wholeLibrary = ChatKey.project("")
 }
 
+/// How much of a long chat is sent. It starts with everything and shrinks when the model has no room for it. What was
+/// left out once stays out, so that the next requests start alike and a local server can reuse its work.
+struct ChatRoom {
+    /// The first message that is still sent.
+    private var start: String?
+    /// Divides the usual amount of document text.
+    private(set) var share = 1
+
+    func recent(_ history: [ChatMessage]) -> [ChatMessage] { Array(history[(history.firstIndex { $0.id == start } ?? 0)...]) }
+
+    /// Leaves out the older half of the messages. With only the question left, it is the document text that gets less
+    /// space. False when nothing is left to save.
+    mutating func shrink(_ history: [ChatMessage]) -> Bool {
+        let sent = recent(history)
+        if let next = sent.dropFirst(max(sent.count / 2, 1)).first(where: { $0.role == .user }) {
+            start = next.id
+            return true
+        }
+        guard share < 4 else { return false }
+        share *= 2
+        return true
+    }
+}
+
 enum PreparedAnswer {
     /// Prepares a request, which may take a while, and passes on its answer. Many models cannot see pictures, so
-    /// a refused one is left out rather than reported.
-    static func events(from chat: any ChatService, settings: AppSettings, _ prepare: @escaping @MainActor () async throws -> ChatRequest) -> AsyncThrowingStream<ChatEvent, Error> {
+    /// a refused one is left out rather than reported. When there is too much to read, `shrink` makes the next request
+    /// smaller, until it returns false.
+    static func events(
+        from chat: any ChatService, settings: @escaping @MainActor () -> AppSettings,
+        _ prepare: @escaping @MainActor () async throws -> ChatRequest, shrink: @escaping @MainActor () -> Bool
+    ) -> AsyncThrowingStream<ChatEvent, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
                 do {
-                    var request = try await prepare()
-                    try Task.checkCancellation()
-                    do {
-                        for try await event in chat.events(request, settings: settings) { continuation.yield(event) }
-                    } catch ChatError.imagesUnsupported where request.image != nil {
-                        request.image = nil
-                        for try await event in chat.events(request, settings: settings) { continuation.yield(event) }
+                    var request = try await prepare(), hasText = false, isDone = false
+                    while !isDone {
+                        try Task.checkCancellation()
+                        do {
+                            for try await event in await chat.events(request, settings: settings()) {
+                                hasText = true
+                                continuation.yield(event)
+                            }
+                            isDone = true
+                        } catch ChatError.imagesUnsupported where request.image != nil {
+                            request.image = nil
+                        } catch ChatError.contextTooLong {
+                            if await shrink() {
+                                request = try await prepare()
+                                // The answer ran into the end of the context. It starts again.
+                                if hasText { continuation.yield(.replace("")) }
+                            } else if hasText {
+                                continuation.yield(.cutOff)
+                                isDone = true
+                            } else {
+                                throw ChatError.contextTooLong
+                            }
+                        }
                     }
                     continuation.finish()
                 } catch {

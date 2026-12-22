@@ -234,6 +234,7 @@ public final class AppModel {
             do { session.finishLoading(try await extractor.extract(document, at: session.fileURL)) }
             catch { session.failLoading(error) }
         }
+        Task { await modelManager.warmUp() }
     }
 
     public func closeReader() { reader = nil }

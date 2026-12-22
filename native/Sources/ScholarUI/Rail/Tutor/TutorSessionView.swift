@@ -37,7 +37,7 @@ struct TutorSessionView: View {
                     driver.end()
                 }
             } else {
-                if needsContinuing { continueBar }
+                if needsContinuing { continueBar } else if tutor.canSkipSection, !reply.isActive { skipBar }
                 composer
             }
         }
@@ -66,6 +66,21 @@ struct TutorSessionView: View {
         .padding(.horizontal, Space.m)
     }
 
+    private var skipBar: some View {
+        let isLast = tutor.currentChunk + 1 >= tutor.chunks.count
+        return HStack(spacing: Space.s) {
+            Text("You can move on at any time.")
+                .font(.meta)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button(isLast ? "Finish session" : "Next section", action: driver.skipSection)
+                .keyboardShortcut(.return, modifiers: [.command, .option])
+                .help((isLast ? "Finish without mastering this section" : "Leave this section without mastering it") + " (⌥⌘Return)")
+        }
+        .padding(.horizontal, Space.m)
+    }
+
     private var composer: some View {
         @Bindable var conversation = conversation
         return RequiresModel {
@@ -84,7 +99,7 @@ struct TutorSessionView: View {
 
     private func announceSection() async {
         defer { lastChunk = tutor.currentChunk }
-        guard let lastChunk, tutor.isUnderWay, tutor.currentChunk > lastChunk else { return showsMastered = false }
+        guard let lastChunk, tutor.isUnderWay, tutor.currentChunk > lastChunk, !tutor.hasJustSkipped else { return showsMastered = false }
         withAnimation { showsMastered = true }
         AccessibilityNotification.Announcement("Section mastered").post()
         try? await Task.sleep(for: .seconds(2.5))
@@ -143,13 +158,18 @@ private struct TutorResult: View {
 
     private var summary: String {
         let scope = tutor.scope.isEmpty ? "the document" : tutor.scope.prefix(1).lowercased() + tutor.scope.dropFirst()
+        let skipped = tutor.skippedSections, count = tutor.chunks.count
+        if skipped > 0 {
+            guard count > 1 else { return "You finished before the tutor called \(scope) mastered." }
+            return "The tutor called \(max(count - skipped, 0)) of \(count) sections of \(scope) mastered. You moved on from the \(skipped == 1 ? "other" : "others")."
+        }
         let sections = tutor.chunks.count > 1 ? "all \(tutor.chunks.count) sections of " : ""
         return "You’ve demonstrated \(tutor.depth.rawValue.lowercased())-level understanding of \(sections)\(scope)."
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s) {
-            Label("Mastery achieved", systemImage: "checkmark.circle.fill")
+            Label(tutor.skippedSections > 0 ? "Session finished" : "Mastery achieved", systemImage: "checkmark.circle.fill")
                 .font(.paneTitle)
                 .symbolRenderingMode(.multicolor)
             Text(summary)

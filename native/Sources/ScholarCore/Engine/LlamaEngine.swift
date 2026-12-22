@@ -249,7 +249,7 @@ public actor LlamaEngine: ModelEngine {
             // The defaults keep up to 8 GB of old prompts, too much for small Macs.
             "--cache-ram", String((memory.physicalBytes / 32) >> 20),
             "--ctx-checkpoints", "8",
-            // Replies are capped at 2,048 tokens, which thinking models would spend before answering.
+            // Replies are capped at 3,584 tokens, which thinking models would spend before answering.
             "--reasoning", "off",
             "--cors-origins", "localhost",
             "--offline", "--no-ui",

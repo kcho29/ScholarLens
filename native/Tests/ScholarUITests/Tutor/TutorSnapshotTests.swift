@@ -8,7 +8,7 @@ import Testing
 @MainActor @Suite(.serialized) struct TutorSnapshots {
     enum Scene: String, CaseIterable, Sendable {
         case setup, setupSections, setupArticle, setupLoading, setupNoText, setupFailed
-        case waiting, diagnostic, streaming, evaluating, failed, stopped, mastered, completed, completedNoText
+        case waiting, diagnostic, streaming, evaluating, failed, stopped, mastered, completed, completedNoText, stuck, finished
     }
 
     private static let sections = [("Introduction", 1, 2, 0), ("Background and related work on sequence transduction models", 2, 3, 0), ("Model architecture", 3, 6, 0), ("Attention", 3, 5, 1), ("Results", 7, 9, 0), ("Conclusion", 10, 10, 0)]
@@ -33,6 +33,7 @@ import Testing
         case .failed: (steps, answers) = ([ask, .fail("Can’t connect to 127.0.0.1:1234. Make sure LM Studio, Ollama or your server is running.")], 1)
         case .stopped: (steps, answers) = ([ask, .hang("<response>Half")], 1)
         case .mastered: (steps, answers) = ([ask, assessed, question, mastered, question], 2)
+        case .stuck, .finished: (steps, answers) = ([ask, assessed, question, question, question, question], 4)
         case .completed: (steps, answers) = ([ask, assessed, question, mastered, question, mastered, question, mastered], 4)
         }
         let tutor = await TutorFixture(steps, text: text, sections: [.setupArticle, .setup].contains(scene) ? [] : Self.sections, extractionError: scene == .setupFailed ? "The file is damaged." : nil)
@@ -51,6 +52,13 @@ import Testing
             if scene != .waiting { #expect(await tutor.streaming()) }
             if scene == .stopped { tutor.driver.conversation.reply.stop() }
         } else { await tutor.settled() }
+        if scene == .finished {
+            // The last of the sections, left like the others.
+            var session = try #require(tutor.session)
+            session.chunks = [session.chunks[0]]
+            tutor.model.setTutorSession(session, for: tutor.document.id)
+            tutor.driver.skipSection()
+        }
         return tutor
     }
 
