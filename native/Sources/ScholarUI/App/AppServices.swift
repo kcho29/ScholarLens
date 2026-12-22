@@ -26,7 +26,7 @@ public struct AppServices: Sendable {
             store: memory,
             secrets: memory,
             extractor: StubExtractor(),
-            importer: StubImporter(),
+            importer: WebImporter(),
             chat: StubChat(),
             engine: StubEngine(),
             tunnel: StubTunnel()
