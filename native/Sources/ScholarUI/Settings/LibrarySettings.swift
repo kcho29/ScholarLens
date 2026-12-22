@@ -130,6 +130,7 @@ extension AppModel {
     /// Settings are kept, as in the web app.
     func clearLibrary() async {
         guard isLoaded else { return }
+        clearings += 1
         for key in chats.keys { setChat([], for: key) }
         // Notes can outlive a document whose record was damaged, so go by everything that names one.
         let ids = Set(documents.map(\.id)).union(annotations.keys).union(tutorSessions.keys).union(readingPositions.keys)
