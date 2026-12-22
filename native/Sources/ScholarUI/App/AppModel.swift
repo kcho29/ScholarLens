@@ -80,11 +80,16 @@ public final class AppModel {
         return documents.filter { $0.projectID == projectID }
     }
 
+    /// Like `addDocument`, for callers that report failures themselves.
+    public func importDocument(_ document: Document, data: Data) async throws {
+        try await services.store.save(document, data: data)
+        documents.append(document)
+    }
+
     @discardableResult
     public func addDocument(_ document: Document, data: Data) async -> Bool {
         do {
-            try await services.store.save(document, data: data)
-            documents.append(document)
+            try await importDocument(document, data: data)
             return true
         } catch {
             errorMessage = "“\(document.name)” could not be added. \(error.localizedDescription)"
