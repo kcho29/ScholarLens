@@ -17,24 +17,28 @@ public struct SelectionActionsView: View {
     @Bindable private var state: SelectionActionsState
     private let perform: (SelectionAction) -> Void
     private let dismiss: () -> Void
+    private let sizeChanged: (CGSize) -> Void
 
-    public init(state: SelectionActionsState, perform: @escaping (SelectionAction) -> Void, dismiss: @escaping () -> Void) {
+    /// `sizeChanged` lets the container move the bar when typing makes it larger.
+    public init(state: SelectionActionsState, perform: @escaping (SelectionAction) -> Void, dismiss: @escaping () -> Void, sizeChanged: @escaping (CGSize) -> Void = { _ in }) {
         self.state = state
         self.perform = perform
         self.dismiss = dismiss
+        self.sizeChanged = sizeChanged
     }
 
     public var body: some View {
         Group {
             if let input = state.input { inputRow(input) } else { actionRow }
         }
-        .background(.regularMaterial, in: shape)
+        .background(Color(nsColor: .windowBackgroundColor), in: shape)
         .overlay { shape.strokeBorder(.separator) }
         .background {
             // Escape closes the bar whichever control has focus.
             Button("Close", action: cancel).keyboardShortcut(.cancelAction).hidden().accessibilityHidden(true)
         }
         .fixedSize()
+        .onGeometryChange(for: CGSize.self, of: \.size, action: sizeChanged)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Selection actions")
     }
@@ -130,7 +134,7 @@ private struct Swatch: View {
                 Text(color.label.prefix(1)).font(.system(size: 10, weight: .semibold)).foregroundStyle(.black.opacity(0.75))
             }
             .frame(width: 18, height: 18)
-            .frame(width: 24, height: 24)
+            .frame(width: 18, height: 24)
     }
 }
 

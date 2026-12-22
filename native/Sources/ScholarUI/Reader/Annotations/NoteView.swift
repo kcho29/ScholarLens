@@ -3,6 +3,9 @@ import ScholarCore
 
 /// A text note on the page. Drag it anywhere but the text of an open editor; click it to edit.
 /// It keeps one size on screen whatever the zoom, as in the web app.
+///
+/// The text is drawn directly and the editor exists only while it is open: a text view per note
+/// would cost milliseconds each time a page scrolls into view.
 final class NoteView: NSView, NSTextViewDelegate {
     static let width: CGFloat = 200
     static let headerHeight: CGFloat = 16
@@ -24,13 +27,11 @@ final class NoteView: NSView, NSTextViewDelegate {
     private(set) var isDragging = false
     /// Top left corner, in percent of the shown page.
     private(set) var origin: CGPoint
-    var isActive = false { didSet { if oldValue != isActive { needsDisplay = true } } }
+    var isActive = false { didSet { if oldValue != isActive { redraw() } } }
 
     private(set) var text: String
     private let actions: Actions
-    private let textView = NoteTextView(frame: .zero)
-    private let scroll = NSScrollView()
-    private let closeButton = NSButton()
+    private var editor: (scroll: NSScrollView, textView: NSTextView)?
     private let editingUndo = UndoManager()
     private var zoom: CGFloat = 1
     private var dragStart: (mouse: CGPoint, origin: CGPoint)?
@@ -44,53 +45,18 @@ final class NoteView: NSView, NSTextViewDelegate {
         self.actions = actions
         super.init(frame: CGRect(x: 0, y: 0, width: Self.width, height: 80))
         wantsLayer = true
-        let shadow = NSShadow()
-        shadow.shadowColor = .black.withAlphaComponent(0.2)
-        shadow.shadowBlurRadius = 5
-        shadow.shadowOffset = NSSize(width: 0, height: -1)
-        self.shadow = shadow
-
-        closeButton.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: "Delete note")?
-            .withSymbolConfiguration(.init(pointSize: 8, weight: .bold))
-        closeButton.isBordered = false
-        closeButton.contentTintColor = .secondaryLabelColor
-        closeButton.toolTip = "Delete note"
-        closeButton.setAccessibilityLabel("Delete note")
-        closeButton.target = self
-        closeButton.action = #selector(deleteNote)
-        closeButton.refusesFirstResponder = true
-
-        textView.delegate = self
-        textView.string = text
-        textView.font = .systemFont(ofSize: 13)
-        textView.textColor = .labelColor
-        textView.drawsBackground = false
-        textView.isRichText = false
-        textView.isEditable = false
-        textView.isSelectable = false
-        textView.allowsUndo = true
-        textView.textContainerInset = .zero
-        textView.textContainer?.lineFragmentPadding = 0
-        textView.textContainer?.widthTracksTextView = true
-        textView.isVerticallyResizable = true
-        textView.isHorizontallyResizable = false
-        textView.autoresizingMask = [.width]
-        textView.setAccessibilityLabel("Note")
-        textView.finish = { [weak self] saving in saving ? self?.commit() : self?.cancel() }
-
-        scroll.documentView = textView
-        scroll.drawsBackground = false
-        scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
-        scroll.scrollerStyle = .overlay
-        scroll.verticalScrollElasticity = .none
-        addSubview(scroll)
-        addSubview(closeButton)
+        layer?.shadowOpacity = 0.2
+        layer?.shadowRadius = 4
+        layer?.shadowOffset = CGSize(width: 0, height: -1)
 
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         setAccessibilityLabel("Note")
         setAccessibilityHelp("Press Return to edit and Delete to remove.")
+        setAccessibilityCustomActions([NSAccessibilityCustomAction(name: "Delete note") { [weak self] in
+            MainActor.assumeIsolated { self?.deleteNote() }
+            return true
+        }])
     }
 
     @available(*, unavailable)
@@ -102,9 +68,9 @@ final class NoteView: NSView, NSTextViewDelegate {
 
     func update(text: String, origin: CGPoint) {
         if !isDragging { self.origin = origin }
-        guard !isEditing else { return }
+        guard !isEditing, self.text != text else { return }
         self.text = text
-        if textView.string != text { textView.string = text }
+        redraw()
     }
 
     /// The model has this note now.
@@ -123,10 +89,12 @@ final class NoteView: NSView, NSTextViewDelegate {
         let corner = Self.clamp(CGPoint(x: origin.x / 100 * page.width, y: origin.y / 100 * page.height), size: size, page: page)
         frame = CGRect(x: corner.x, y: page.height - corner.y - size.height, width: size.width, height: size.height)
         setBoundsSize(CGSize(width: Self.width, height: height))
-        closeButton.frame = CGRect(x: Self.width - 20, y: 0, width: 18, height: Self.headerHeight)
-        scroll.frame = CGRect(x: Self.inset, y: Self.headerHeight + 5, width: Self.width - 2 * Self.inset, height: height - Self.headerHeight - 5 - Self.inset)
+        editor?.scroll.frame = textRect
+        // Without a path the shadow is worked out from the layer's pixels on every frame.
+        layer?.shadowPath = CGPath(roundedRect: CGRect(origin: .zero, size: frame.size), cornerWidth: 6 * unit, cornerHeight: 6 * unit, transform: nil)
+        layer?.shadowRadius = 4 * unit
         window?.invalidateCursorRects(for: self)
-        needsDisplay = true
+        redraw()
     }
 
     /// Keeps the whole note on the page.
@@ -134,21 +102,58 @@ final class NoteView: NSView, NSTextViewDelegate {
         CGPoint(x: max(0, min(corner.x, page.width - size.width)), y: max(0, min(corner.y, page.height - size.height)))
     }
 
-    private var contentHeight: CGFloat {
-        let width = Self.width - 2 * Self.inset
-        textView.setFrameSize(NSSize(width: width, height: max(textView.frame.height, 1)))
-        var textHeight: CGFloat = 0
-        if let manager = textView.layoutManager, let container = textView.textContainer {
-            manager.ensureLayout(for: container)
-            textHeight = max(manager.usedRect(for: container).height, manager.extraLineFragmentRect.maxY)
-        }
-        textHeight = max(textHeight, isEditing ? 48 : 17)
-        return ceil(min(textHeight, Self.maximumTextHeight)) + Self.headerHeight + 5 + Self.inset
+    private var closeRect: CGRect { CGRect(x: Self.width - 20, y: 0, width: 20, height: Self.headerHeight) }
+
+    private var textRect: CGRect {
+        CGRect(x: Self.inset, y: Self.headerHeight + 5, width: Self.width - 2 * Self.inset, height: bounds.height - Self.headerHeight - 5 - Self.inset)
     }
+
+    private var contentHeight: CGFloat {
+        var height: CGFloat
+        if let textView = editor?.textView, let manager = textView.layoutManager, let container = textView.textContainer {
+            manager.ensureLayout(for: container)
+            height = max(manager.usedRect(for: container).height, manager.extraLineFragmentRect.maxY, 48)
+        } else {
+            height = NSAttributedString(string: text, attributes: Self.attributes)
+                .boundingRect(with: CGSize(width: Self.width - 2 * Self.inset, height: .greatestFiniteMagnitude), options: Self.drawing).height
+        }
+        height = max(17, min(height, Self.maximumTextHeight))
+        return ceil(height) + Self.headerHeight + 5 + Self.inset
+    }
+
+    private static let drawing: NSString.DrawingOptions = [.usesLineFragmentOrigin, .usesFontLeading, .truncatesLastVisibleLine]
+    private static let font = NSFont.systemFont(ofSize: 13)
+    private static var attributes: [NSAttributedString.Key: Any] { [.font: font, .foregroundColor: NSColor.labelColor] }
 
     // MARK: Drawing
 
-    override func draw(_ dirtyRect: NSRect) {
+    private var isStale = true
+
+    private func redraw() {
+        isStale = true
+        needsDisplay = true
+    }
+
+    // PDFKit asks for a redraw at each scroll step. Drawn once and kept, that costs nothing.
+    override var wantsUpdateLayer: Bool { true }
+
+    override func updateLayer() {
+        guard isStale, bounds.width > 0 else { return }
+        isStale = false
+        let image = NSImage(size: bounds.size, flipped: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.paint() }
+            return true
+        }
+        let scale = (window?.backingScaleFactor ?? 2) * max(1, frame.width * zoom / Self.width)
+        effectiveAppearance.performAsCurrentDrawingAppearance { layer?.contents = image.layerContents(forContentsScale: scale) }
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        redraw()
+    }
+
+    private func paint() {
         let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 6, yRadius: 6)
         NSColor.textBackgroundColor.setFill()
         shape.fill()
@@ -161,27 +166,32 @@ final class NoteView: NSView, NSTextViewDelegate {
         (isFocused ? NSColor.controlAccentColor : .tertiaryLabelColor).setStroke()
         shape.lineWidth = isFocused ? 1.5 : 1
         shape.stroke()
+
+        let cross = NSBezierPath(), center = CGPoint(x: closeRect.midX, y: closeRect.midY)
+        cross.move(to: CGPoint(x: center.x - 3, y: center.y - 3))
+        cross.line(to: CGPoint(x: center.x + 3, y: center.y + 3))
+        cross.move(to: CGPoint(x: center.x - 3, y: center.y + 3))
+        cross.line(to: CGPoint(x: center.x + 3, y: center.y - 3))
+        cross.lineWidth = 1.3
+        cross.lineCapStyle = .round
+        NSColor.secondaryLabelColor.setStroke()
+        cross.stroke()
+
+        if !isEditing { NSAttributedString(string: text, attributes: Self.attributes).draw(with: textRect, options: Self.drawing) }
     }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
-        needsDisplay = true
+        redraw()
     }
 
     override func resetCursorRects() {
         addCursorRect(CGRect(x: 0, y: 0, width: bounds.width, height: Self.headerHeight), cursor: .openHand)
         if !isEditing { addCursorRect(CGRect(x: 0, y: Self.headerHeight, width: bounds.width, height: bounds.height - Self.headerHeight), cursor: .iBeam) }
-        addCursorRect(closeButton.frame, cursor: .arrow)
+        addCursorRect(closeRect, cursor: .arrow)
     }
 
     // MARK: Mouse
-
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        guard let hit = super.hitTest(point) else { return nil }
-        // Until the note is being edited its text is part of the handle, except for scrolling it.
-        if isEditing || hit === closeButton || NSApp.currentEvent?.type == .scrollWheel { return hit }
-        return self
-    }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
@@ -216,9 +226,10 @@ final class NoteView: NSView, NSTextViewDelegate {
         if didDrag {
             endDrag()
             if !isDraft { actions.move(id, origin) }
-        } else if !isEditing, convert(event.locationInWindow, from: nil).y > Self.headerHeight {
-            beginEditing()
+            return
         }
+        let point = convert(event.locationInWindow, from: nil)
+        if closeRect.contains(point) { deleteNote() } else if !isEditing, point.y > Self.headerHeight { beginEditing() }
     }
 
     private func endDrag() {
@@ -240,8 +251,8 @@ final class NoteView: NSView, NSTextViewDelegate {
     // MARK: Keyboard
 
     override var acceptsFirstResponder: Bool { !isEditing }
-    override func becomeFirstResponder() -> Bool { needsDisplay = true; return true }
-    override func resignFirstResponder() -> Bool { needsDisplay = true; return true }
+    override func becomeFirstResponder() -> Bool { redraw(); return true }
+    override func resignFirstResponder() -> Bool { redraw(); return true }
 
     override func keyDown(with event: NSEvent) {
         switch event.keyCode {
@@ -259,11 +270,40 @@ final class NoteView: NSView, NSTextViewDelegate {
     func beginEditing() {
         guard !isEditing, let window else { return }
         isEditing = true
-        textView.isEditable = true
-        textView.isSelectable = true
+        let (scroll, textView) = makeEditor()
+        editor = (scroll, textView)
+        addSubview(scroll)
         place(zoom: zoom)
         window.makeFirstResponder(textView)
         textView.setSelectedRange(NSRange(location: (textView.string as NSString).length, length: 0))
+    }
+
+    private func makeEditor() -> (NSScrollView, NSTextView) {
+        let textView = NoteTextView(frame: CGRect(x: 0, y: 0, width: Self.width - 2 * Self.inset, height: 17))
+        textView.delegate = self
+        textView.string = text
+        textView.font = Self.font
+        textView.textColor = .labelColor
+        textView.drawsBackground = false
+        textView.isRichText = false
+        textView.allowsUndo = true
+        textView.textContainerInset = .zero
+        textView.textContainer?.lineFragmentPadding = 0
+        textView.textContainer?.widthTracksTextView = true
+        textView.isVerticallyResizable = true
+        textView.isHorizontallyResizable = false
+        textView.autoresizingMask = [.width]
+        textView.setAccessibilityLabel("Note")
+        textView.finish = { [weak self] saving in saving ? self?.commit() : self?.cancel() }
+
+        let scroll = NSScrollView()
+        scroll.documentView = textView
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.scrollerStyle = .overlay
+        scroll.verticalScrollElasticity = .none
+        return (scroll, textView)
     }
 
     /// Saves and closes the editor. An empty note is deleted.
@@ -281,25 +321,26 @@ final class NoteView: NSView, NSTextViewDelegate {
     /// Closes the editor and keeps what was there before.
     func cancel() {
         guard finishEditing() != nil else { return }
-        textView.string = text
         place(zoom: zoom)
         if isDraft { actions.discard(id) }
     }
 
     /// Returns the typed text, or nil when the editor was not open.
     private func finishEditing() -> String? {
-        guard isEditing else { return nil }
+        guard isEditing, let editor else { return nil }
         isEditing = false
-        let written = textView.string
-        let hadFocus = window?.firstResponder === textView
-        textView.isEditable = false
-        textView.isSelectable = false
+        self.editor = nil
+        let written = editor.textView.string
+        let hadFocus = window?.firstResponder === editor.textView
         editingUndo.removeAllActions()
         if hadFocus { window?.makeFirstResponder(self) }
+        // This can be running inside the text view's own callback.
+        editor.scroll.isHidden = true
+        DispatchQueue.main.async { editor.scroll.removeFromSuperview() }
         return written
     }
 
-    @objc private func deleteNote() {
+    private func deleteNote() {
         if isEditing { _ = finishEditing() }
         isDraft ? actions.discard(id) : actions.delete(id)
     }

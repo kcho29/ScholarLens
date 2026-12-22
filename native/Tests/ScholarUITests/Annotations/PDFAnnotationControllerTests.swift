@@ -144,6 +144,11 @@ import Testing
         await host.select("Page 1 line 3 the")
         await host.key("n", code: 45, modifiers: [.control, .command])
         let editor = try #require(host.window.firstResponder as? NSTextView)
+        // The larger bar still keeps clear of the passage.
+        let bar = try #require(host.controller.actionsPresenter?.barView)
+        let shown = host.pdfView.convert(try #require(host.pdfView.currentSelection).bounds(for: host.page(1)), from: host.page(1))
+        print("SNAP", bar.frame, shown, bar.fittingSize)
+        #expect(bar.frame.height > 70 && !bar.frame.intersects(shown))
         // An empty comment is not saved.
         await host.key("\r", code: 36)
         #expect(host.annotations.isEmpty)
@@ -371,6 +376,19 @@ import Testing
         host.pdfView.go(to: host.page(38))
         await host.wait(0.5)
         #expect(host.annotations.map(\.note) == ["kept"])
+    }
+
+    @Test func hoveringShowsThePassage() async throws {
+        let host = await AnnotationHost(saved: [highlight(line)])
+        defer { host.close() }
+        let overlay = try #require(host.controller.overlays[0])
+        func move(to point: CGPoint) {
+            overlay.mouseMoved(with: NSEvent.mouseEvent(with: .mouseMoved, location: point, modifierFlags: [], timestamp: 0, windowNumber: host.window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0)!)
+        }
+        move(to: host.point(20, 11))
+        #expect(overlay.hovered?.passage == "text")
+        move(to: host.point(20, 30))
+        #expect(overlay.hovered == nil)
     }
 
     @Test func eachNoteKeepsItsOwnText() async throws {

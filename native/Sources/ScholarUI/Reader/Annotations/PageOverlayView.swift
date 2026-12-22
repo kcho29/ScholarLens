@@ -16,12 +16,12 @@ final class PageOverlayView: NSView {
     var activate: @MainActor (_ id: String) -> Void = { _ in }
 
     private let marks = MarksView()
-    private let badges = BadgesView()
+    private(set) var shapes: [MarkShape] = []
     /// Upright even on a turned page, so notes stay readable.
     private let noteLayer = NSView()
     private var noteActions: NoteView.Actions
     private var zoom: CGFloat
-    private var toolTips: [NSView.ToolTipTag: String] = [:]
+    private(set) var hovered: (id: String, passage: String)?
 
     init(page: PDFPage, displayBox: PDFDisplayBox, zoom: CGFloat, noteActions: NoteView.Actions) {
         self.page = page
@@ -31,12 +31,7 @@ final class PageOverlayView: NSView {
         super.init(frame: .zero)
         wantsLayer = true
         autoresizesSubviews = false
-        marks.wantsLayer = true
-        marks.layer?.compositingFilter = "multiplyBlendMode"
-        marks.layerContentsRedrawPolicy = .onSetNeedsDisplay
-        badges.layerContentsRedrawPolicy = .onSetNeedsDisplay
         addSubview(marks)
-        addSubview(badges)
         addSubview(noteLayer)
     }
 
@@ -121,7 +116,6 @@ final class PageOverlayView: NSView {
         super.layout()
         guard let page else { return }
         marks.frame = bounds
-        badges.frame = bounds
         let geometry = AnnotationGeometry(page: page)
         let size = geometry.displaySize
         // The bottom left corner of the page as shown, in this view.
@@ -137,7 +131,7 @@ final class PageOverlayView: NSView {
     private func redrawMarks() {
         guard let page else { return }
         let geometry = AnnotationGeometry(page: page), origin = shownBox.origin
-        let shapes = content.marks.map { mark in
+        let new = content.marks.map { mark in
             MarkShape(
                 id: mark.id,
                 rects: mark.rects.map { geometry.pageRect(from: $0).offsetBy(dx: -origin.x, dy: -origin.y) },
@@ -146,15 +140,10 @@ final class PageOverlayView: NSView {
                 isActive: mark.id == activeID
             )
         }
-        marks.shapes = shapes
-        // Hovering shows the whole passage, as in the web app.
-        removeAllToolTips()
-        toolTips = [:]
-        for (shape, mark) in zip(shapes, content.marks) where !mark.passage.isEmpty {
-            for rect in shape.rects { toolTips[addToolTip(rect, owner: self, userData: nil)] = mark.passage }
-        }
-        badges.shapes = shapes.filter { $0.badge != nil || $0.isActive }
-        badges.pageRotation = CGFloat(geometry.rotation)
+        guard new != shapes else { return }
+        shapes = new
+        marks.show(new, pageRotation: CGFloat(geometry.rotation))
+        hover(nil)
     }
 
     private static let badgeSize: CGFloat = 12
@@ -208,9 +197,31 @@ final class PageOverlayView: NSView {
         if isPlacingNote { addCursorRect(bounds, cursor: .crosshair) }
     }
 
+    // Hovering shows the whole passage, as in the web app. Only the passage under the pointer gets
+    // a tooltip: registering hundreds of areas per page makes scrolling stutter.
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.filter { $0.owner === self && $0.options.contains(.mouseMoved) }.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect], owner: self))
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        hover(shapes.last { shape in shape.rects.contains { $0.contains(point) } })
+    }
+
+    private func hover(_ shape: MarkShape?) {
+        guard shape?.id != hovered?.id else { return }
+        removeAllToolTips()
+        hovered = nil
+        guard let shape, let passage = content.marks.first(where: { $0.id == shape.id })?.passage, !passage.isEmpty else { return }
+        hovered = (shape.id, passage)
+        for rect in shape.rects { addToolTip(rect, owner: self, userData: nil) }
+    }
+
     /// AppKit asks the owner for a tooltip's text by this selector.
     @objc func view(_ view: NSView, stringForToolTip tag: NSView.ToolTipTag, point: NSPoint, userData data: UnsafeMutableRawPointer?) -> String {
-        toolTips[tag] ?? ""
+        hovered?.passage ?? ""
     }
 
     // MARK: Accessibility
@@ -262,44 +273,81 @@ struct MarkShape: Equatable {
     }
 }
 
-/// Highlights only. Its layer multiplies with the page, which keeps black text black.
+/// Highlights, comment marks and the outline of the open annotation, as shape layers. PDFKit
+/// redraws every view on the page at each scroll step, but layers are left alone, stay sharp at
+/// any zoom and need no bitmaps.
 private final class MarksView: NSView {
-    var shapes: [MarkShape] = [] { didSet { if oldValue != shapes { needsDisplay = true } } }
-
-    override func draw(_ dirtyRect: NSRect) {
-        guard let context = NSGraphicsContext.current?.cgContext else { return }
-        // Overlapping highlights darken, so both stay visible.
-        context.setBlendMode(.multiply)
-        for shape in shapes where shape.rects.contains(where: { $0.intersects(dirtyRect) }) {
-            context.addPath(shape.path)
-            context.setFillColor(shape.fill.cgColor)
-            context.fillPath()
-        }
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
     }
-}
 
-/// Comment marks and the outline of the open annotation, drawn normally on top.
-private final class BadgesView: NSView {
-    var shapes: [MarkShape] = [] { didSet { if oldValue != shapes { needsDisplay = true } } }
-    var pageRotation: CGFloat = 0
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used from a nib") }
 
-    override func draw(_ dirtyRect: NSRect) {
-        guard let context = NSGraphicsContext.current?.cgContext else { return }
-        for shape in shapes where shape.isActive {
-            context.setStrokeColor(HighlightPalette.outline(shape.fill).cgColor)
-            context.setLineWidth(1)
-            for rect in shape.rects { context.stroke(rect) }
-        }
+    func show(_ shapes: [MarkShape], pageRotation: CGFloat) {
+        layer?.sublayers = highlights(shapes) + badges(shapes, pageRotation: pageRotation) + outlines(shapes)
+    }
+
+    /// One layer per colour, multiplied with the page so black text stays black. Marks that overlap
+    /// in the same colour go on separate layers and darken, so both can be seen.
+    private func highlights(_ shapes: [MarkShape]) -> [CALayer] {
+        var groups: [(fill: NSColor, path: CGMutablePath, boxes: [CGRect])] = []
         for shape in shapes {
-            guard let badge = shape.badge, badge.intersects(dirtyRect) else { continue }
-            let color = HighlightPalette.outline(shape.fill)
-            let configuration = NSImage.SymbolConfiguration(pointSize: 9, weight: .regular).applying(.init(paletteColors: [color]))
-            guard let symbol = NSImage(systemSymbolName: "text.bubble.fill", accessibilityDescription: nil)?.withSymbolConfiguration(configuration) else { continue }
-            NSGraphicsContext.saveGraphicsState()
-            context.translateBy(x: badge.midX, y: badge.midY)
-            context.rotate(by: pageRotation * .pi / 180)
-            symbol.draw(in: CGRect(x: -badge.width / 2, y: -badge.height / 2, width: badge.width, height: badge.height))
-            NSGraphicsContext.restoreGraphicsState()
+            guard let first = shape.rects.first else { continue }
+            let box = shape.rects.dropFirst().reduce(first) { $0.union($1) }
+            if let index = groups.firstIndex(where: { group in group.fill == shape.fill && !group.boxes.contains { $0.intersects(box) } }) {
+                groups[index].path.addPath(shape.path)
+                groups[index].boxes.append(box)
+            } else {
+                let path = CGMutablePath()
+                path.addPath(shape.path)
+                groups.append((shape.fill, path, [box]))
+            }
+        }
+        return groups.map { group in
+            let layer = CAShapeLayer()
+            layer.path = group.path
+            layer.fillColor = group.fill.cgColor
+            layer.compositingFilter = "multiplyBlendMode"
+            return layer
         }
     }
+
+    private func badges(_ shapes: [MarkShape], pageRotation: CGFloat) -> [CALayer] {
+        var paths: [NSColor: CGMutablePath] = [:]
+        for shape in shapes {
+            guard let badge = shape.badge else { continue }
+            let place = CGAffineTransform(translationX: badge.midX, y: badge.midY).rotated(by: pageRotation * .pi / 180)
+            paths[HighlightPalette.outline(shape.fill), default: CGMutablePath()].addPath(Self.bubble, transform: place)
+        }
+        return paths.map { color, path in
+            let layer = CAShapeLayer()
+            layer.path = path
+            layer.fillColor = color.cgColor
+            return layer
+        }
+    }
+
+    private func outlines(_ shapes: [MarkShape]) -> [CALayer] {
+        shapes.filter(\.isActive).map { shape in
+            let layer = CAShapeLayer()
+            layer.path = shape.path
+            layer.fillColor = nil
+            layer.strokeColor = HighlightPalette.outline(shape.fill).cgColor
+            layer.lineWidth = 1
+            return layer
+        }
+    }
+
+    /// A speech bubble centred on the origin.
+    private static let bubble: CGPath = {
+        let path = CGMutablePath()
+        path.addRoundedRect(in: CGRect(x: -5, y: -2.5, width: 10, height: 7.5), cornerWidth: 2, cornerHeight: 2)
+        path.move(to: CGPoint(x: -3, y: -2.5))
+        path.addLine(to: CGPoint(x: -3, y: -5))
+        path.addLine(to: CGPoint(x: 0, y: -2.5))
+        path.closeSubpath()
+        return path
+    }()
 }

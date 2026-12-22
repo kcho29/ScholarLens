@@ -9,6 +9,7 @@ public final class SelectionActionsPresenter {
     private let state = SelectionActionsState()
     private var bar: SelectionActionsBar?
     private var selection: [CGRect] = []
+    private var size: CGSize?
 
     public var isVisible: Bool { bar?.isHidden == false }
     var barView: NSView? { bar }
@@ -61,9 +62,11 @@ public final class SelectionActionsPresenter {
         } dismiss: { [weak self] in
             self?.hide()
             self?.onDismiss()
+        } sizeChanged: { [weak self] size in
+            self?.size = size
+            self?.place()
         }
         let bar = SelectionActionsBar(rootView: view)
-        bar.sizeChanged = { [weak self] in self?.place() }
         host.addSubview(bar)
         return bar
     }
@@ -78,7 +81,7 @@ public final class SelectionActionsPresenter {
         }
         let local = bounds.offsetBy(dx: -bounds.minX, dy: -bounds.minY)
         let lines = selection.map { flipped($0.offsetBy(dx: -bounds.minX, dy: -bounds.minY)) }
-        let frame = SelectionActionsPlacement.frame(size: bar.fittingSize, selection: lines, bounds: local)
+        let frame = SelectionActionsPlacement.frame(size: size ?? bar.fittingSize, selection: lines, bounds: local)
         bar.frame = flipped(frame).offsetBy(dx: bounds.minX, dy: bounds.minY)
     }
 }
@@ -127,9 +130,6 @@ extension NSApplication {
 }
 
 final class SelectionActionsBar: NSHostingView<SelectionActionsView> {
-    var sizeChanged: () -> Void = {}
-    private var isUpdateScheduled = false
-
     required init(rootView: SelectionActionsView) {
         super.init(rootView: rootView)
         sizingOptions = [.intrinsicContentSize]
@@ -158,15 +158,4 @@ final class SelectionActionsBar: NSHostingView<SelectionActionsView> {
     }
 
     override func resetCursorRects() { addCursorRect(bounds, cursor: .arrow) }
-
-    override func invalidateIntrinsicContentSize() {
-        super.invalidateIntrinsicContentSize()
-        guard !isUpdateScheduled else { return }
-        isUpdateScheduled = true
-        // Reading the new size during SwiftUI's own layout pass would recurse.
-        DispatchQueue.main.async { [weak self] in
-            self?.isUpdateScheduled = false
-            self?.sizeChanged()
-        }
-    }
 }
