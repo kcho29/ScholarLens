@@ -44,6 +44,8 @@ public final class ReaderSession {
     public var isFullScreen = false
     /// Quoted into the composer of whichever chat is showing.
     public var pendingQuote: String?
+    /// The tutor's form, kept here so that it survives a change of tab and goes with the document.
+    let tutorSetup = TutorSetup()
 
     /// Viewers observe this and scroll. The token makes repeat requests for one page distinct.
     public private(set) var navigation: (page: Int, token: Int)?
