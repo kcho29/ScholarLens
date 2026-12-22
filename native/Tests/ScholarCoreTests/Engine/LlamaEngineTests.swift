@@ -175,7 +175,7 @@ import Testing
     }
 
     @Test func aLaunchCleansUpOnlyOrphansThatAreOurs() async throws {
-        let folder = try TemporaryFolder()
+        let folder = try Sandbox()
         let ledger = ProcessLedger(directory: folder.url)
         func orphan() throws -> pid_t {
             // The shell exits at once, so launchd adopts the sleep.
@@ -205,7 +205,7 @@ import Testing
     }
 
     @Test func terminateInsistsWhenAProcessIgnoresIt() async throws {
-        let folder = try TemporaryFolder()
+        let folder = try Sandbox()
         let log = folder.url.appending(path: "log")
         let child = try ChildProcess.launch(URL(filePath: "/bin/sh"), arguments: ["-c", "trap '' TERM; echo ready; while :; do sleep 0.1; done"], environment: ["PATH": "/bin"], log: log)
         #expect(await eventually { ServerLog.tail(log).contains("ready") })

@@ -4,7 +4,7 @@ import Testing
 
 @Suite struct SSHTunnelTests {
     private struct Fixture {
-        let folder: TemporaryFolder, tunnel: SSHTunnel
+        let folder: Sandbox, tunnel: SSHTunnel
         var settings = TunnelSettings()
         var pids: [pid_t] {
             let text = (try? String(contentsOf: folder.url.appending(path: "pids"), encoding: .utf8)) ?? ""
@@ -14,7 +14,7 @@ import Testing
 
     /// `body` runs with `port` set to the local port being forwarded.
     private func fixture(_ body: String, timeout: Duration = .seconds(15)) throws -> Fixture {
-        let folder = try TemporaryFolder()
+        let folder = try Sandbox()
         let script = """
         #!/usr/bin/python3 -I
         import os, socket, sys, time
@@ -109,7 +109,7 @@ import Testing
     }
 
     @Test func argumentsAreSafe() throws {
-        let folder = try TemporaryFolder()
+        let folder = try Sandbox()
         try folder.write(Data(), to: ".ssh/lab")
         var settings = TunnelSettings()
         settings.host = "lab.example"

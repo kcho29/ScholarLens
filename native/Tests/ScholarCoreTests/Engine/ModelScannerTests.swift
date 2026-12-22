@@ -80,7 +80,7 @@ import Testing
     }
 
     @Test func findsLMStudioFolders() throws {
-        let folder = try TemporaryFolder()
+        let folder = try Sandbox()
         try folder.write(Data(#"{"downloadsFolder":"/Volumes/Models"}"#.utf8), to: "custom/settings.json")
         try folder.write(Data("\(folder.url.path)/custom\n".utf8), to: ".lmstudio-home-pointer")
         let paths = LMStudio.modelFolders(home: folder.url).map(\.path)
@@ -89,7 +89,7 @@ import Testing
     }
 
     @Test func contextShrinksToFitMemory() throws {
-        let folder = try TemporaryFolder()
+        let folder = try Sandbox()
         // Numbers from Qwen3.5 9B: only every fourth layer keeps an attention cache.
         let hybrid = try GGUF(contentsOf: folder.write(GGUFWriter.chat(extra: [
             ("qwen35.block_count", .int(32)), ("qwen35.attention.head_count", .int(16)), ("qwen35.attention.head_count_kv", .int(4)),

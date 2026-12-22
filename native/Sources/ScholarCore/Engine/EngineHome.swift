@@ -10,10 +10,7 @@ struct EngineHome: Sendable {
     var processes: URL { root.appending(path: "Processes", directoryHint: .isDirectory) }
 
     static func standard(_ environment: [String: String] = ProcessInfo.processInfo.environment) -> EngineHome {
-        if let path = environment["SCHOLARLENS_HOME"], !path.isEmpty {
-            return .init(root: URL(filePath: (path as NSString).expandingTildeInPath, directoryHint: .isDirectory))
-        }
-        return .init(root: .applicationSupportDirectory.appending(path: "ScholarLens", directoryHint: .isDirectory))
+        .init(root: FileLibraryStore.defaultRoot(environment: environment))
     }
 }
 

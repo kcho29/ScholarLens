@@ -7,14 +7,14 @@ import Testing
     private let vision = Data(repeating: 7, count: 5_000)
 
     private struct Setup {
-        let folder: TemporaryFolder, server: FileServer, engine: LlamaEngine
+        let folder: Sandbox, server: FileServer, engine: LlamaEngine
         var model: DownloadableModel { engine.catalog()[0] }
         var directory: URL { folder.url.appending(path: "home/Models/tiny") }
         func bytes(_ name: String) -> Int64 { ModelScanner.bytes(directory.appending(path: name)) }
     }
 
     private func setUp(freeSpace: Int64? = nil, checksum: String? = nil) async throws -> Setup {
-        let folder = try TemporaryFolder()
+        let folder = try Sandbox()
         let server = try await FileServer(["tiny.gguf": body, "mmproj-tiny.gguf": vision])
         let entry = CatalogEntry(id: "tiny", name: "Tiny", summary: "", memoryGB: 1, model: server.file("tiny.gguf", sha256: checksum), projector: server.file("mmproj-tiny.gguf"))
         let engine = LlamaEngine(.init(

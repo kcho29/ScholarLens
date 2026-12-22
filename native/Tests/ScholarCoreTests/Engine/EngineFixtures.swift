@@ -5,7 +5,7 @@ import Synchronization
 @testable import ScholarCore
 
 /// A folder that disappears with the test.
-final class TemporaryFolder: Sendable {
+final class Sandbox: Sendable {
     let url = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appending(path: "ScholarLensTests-\(UUID().uuidString)", directoryHint: .isDirectory)
     init() throws { try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true) }
     deinit { try? FileManager.default.removeItem(at: url) }
@@ -57,13 +57,13 @@ enum FakeServer {
 
 /// An engine wired to the fake server inside a temporary home.
 struct EngineFixture {
-    let folder: TemporaryFolder
+    let folder: Sandbox
     let engine: LlamaEngine
     let build = EngineBuild(version: "b1", archive: .init(url: URL(string: "http://127.0.0.1:1/")!, bytes: 1, sha256: ""))
     var binaries: URL { folder.url.appending(path: "home/Engine/b1") }
 
     init(_ change: (inout LlamaEngine.Configuration) -> Void = { _ in }) throws {
-        folder = try TemporaryFolder()
+        folder = try Sandbox()
         try folder.write(Data(FakeServer.script.utf8), to: "home/Engine/b1/llama-server", executable: true)
         var configuration = LlamaEngine.Configuration(
             home: .init(root: folder.url.appending(path: "home")), build: build, catalog: [],

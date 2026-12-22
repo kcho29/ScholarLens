@@ -8,13 +8,16 @@ public struct ChatMessage: Identifiable, Codable, Sendable, Hashable {
     public var content: String
     /// Sent to the model but not shown, such as the tutor's phase transitions.
     public var isHidden: Bool
+    /// The tutor's full reply with its hidden tags, sent back as history so the model keeps to the format.
+    public var raw: String?
     public var createdAt: Date
 
-    public init(id: String = UUID().uuidString, role: Role, content: String, isHidden: Bool = false, createdAt: Date = .now) {
+    public init(id: String = UUID().uuidString, role: Role, content: String, isHidden: Bool = false, raw: String? = nil, createdAt: Date = .now) {
         self.id = id
         self.role = role
         self.content = content
         self.isHidden = isHidden
+        self.raw = raw
         self.createdAt = createdAt
     }
 }

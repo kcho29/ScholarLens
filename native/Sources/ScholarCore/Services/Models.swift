@@ -32,10 +32,13 @@ public struct TutorReply: Sendable, Hashable {
     public var content: String
     public var evaluationState: String
     public var status: Status
-    public init(content: String, evaluationState: String, status: Status) {
+    /// The whole reply, tags included. Keep it in `ChatMessage.raw`; never show it.
+    public var raw: String
+    public init(content: String, evaluationState: String, status: Status, raw: String = "") {
         self.content = content
         self.evaluationState = evaluationState
         self.status = status
+        self.raw = raw
     }
 }
 

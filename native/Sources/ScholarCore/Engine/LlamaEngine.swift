@@ -46,6 +46,7 @@ public actor LlamaEngine: ModelEngine {
     private var starting: Start?
     private var stopping: Task<Void, Never>?
     private var installing: Task<Void, any Error>?
+    private var installWaiters = 0
     private var downloads: [String: Task<Void, any Error>] = [:]
     private var lastUse = ContinuousClock.now
 
@@ -79,6 +80,9 @@ public actor LlamaEngine: ModelEngine {
             if state.current == .notInstalled { state.send(.stopped) }
             return
         }
+        // Let a cancelled attempt let go of its files first.
+        while let previous = installing, previous.isCancelled { _ = await previous.result }
+        if installer.isInstalled { return }
         let task = installing ?? Task {
             defer { installing = nil }
             state.send(.installing(progress: 0))
@@ -90,11 +94,17 @@ public actor LlamaEngine: ModelEngine {
                 }
                 state.send(.stopped)
             } catch {
-                state.send(.failed(error.localizedDescription))
+                state.send(Task.isCancelled ? .notInstalled : .failed(error.localizedDescription))
                 throw error
             }
         }
         installing = task
+        installWaiters += 1
+        defer {
+            installWaiters -= 1
+            // Nobody wants it any more. What was downloaded is kept.
+            if installWaiters == 0 { task.cancel() }
+        }
         try await task.valueUnlessCancelled
     }
 

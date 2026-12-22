@@ -44,6 +44,16 @@ struct LiveEngineTests {
             #expect(answer.lowercased().contains("red"))
         }
 
+        // The way the app asks.
+        var settings = AppSettings()
+        settings.provider = .builtIn
+        settings.builtInModelPath = model
+        let chat = LiveChatService(engine: engine, secrets: InMemoryStore())
+        var reply = ""
+        for try await piece in chat.stream(.init(messages: [.init(role: .user, content: "Say hello.")]), settings: settings) { reply += piece }
+        print("LIVE chat service: \(reply)")
+        #expect(!reply.isEmpty)
+
         var request = URLRequest(url: base.appending(path: "models"))
         request.setValue("Bearer wrong", forHTTPHeaderField: "Authorization")
         let (_, refused) = try await URLSession.shared.data(for: request)
