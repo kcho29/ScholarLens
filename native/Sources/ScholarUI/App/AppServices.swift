@@ -25,7 +25,7 @@ public struct AppServices: Sendable {
         return AppServices(
             store: memory,
             secrets: memory,
-            extractor: StubExtractor(),
+            extractor: DocumentExtractor(),
             importer: StubImporter(),
             chat: StubChat(),
             engine: StubEngine(),
