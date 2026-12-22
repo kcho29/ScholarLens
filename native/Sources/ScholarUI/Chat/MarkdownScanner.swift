@@ -251,14 +251,12 @@ struct MarkdownScan {
     }
 
     /// "$5 and 10$" is money, "$5$" and "$2 \times 3$" are maths. Money starts with an amount and
-    /// goes on in words without any mathematical symbol.
+    /// goes on in words before any mathematical symbol.
     static func isPrice(_ content: ArraySlice<UInt8>) -> Bool {
         guard let first = content.first, first.isDigit else { return false }
-        let rest = content.drop { $0.isDigit || $0 == .comma || $0 == .period }
-        if rest.isEmpty { return false }
-        if rest.contains(where: { [.backslash, .caret, .underscore, .equals, .openBrace].contains($0) }) { return false }
         var letters = 0
-        for byte in rest {
+        for byte in content.drop(while: { $0.isDigit || $0 == .comma || $0 == .period }) {
+            if [.backslash, .caret, .underscore, .equals, .openBrace].contains(byte) { return false }
             letters = byte.isLetter || byte >= 0x80 ? letters + 1 : 0
             if letters >= 2 { return true }
         }
@@ -274,6 +272,8 @@ extension UInt8 {
     static let greater = UInt8(ascii: ">"), dash = UInt8(ascii: "-"), plus = UInt8(ascii: "+"), asterisk = UInt8(ascii: "*")
     static let period = UInt8(ascii: "."), comma = UInt8(ascii: ","), hash = UInt8(ascii: "#"), pipe = UInt8(ascii: "|")
     static let caret = UInt8(ascii: "^"), underscore = UInt8(ascii: "_"), equals = UInt8(ascii: "="), colon = UInt8(ascii: ":")
+
+    static let exclamation = UInt8(ascii: "!")
 
     var isDigit: Bool { self >= UInt8(ascii: "0") && self <= UInt8(ascii: "9") }
     var isLetter: Bool { (self | 0x20) >= UInt8(ascii: "a") && (self | 0x20) <= UInt8(ascii: "z") }

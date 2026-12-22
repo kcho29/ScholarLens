@@ -22,6 +22,8 @@ public final class AppModel {
     /// Shown as an alert by the root view.
     public var errorMessage: String?
 
+    /// Drafts and answers in progress. They outlive the views that show them.
+    @ObservationIgnored public let conversations = Conversations()
     @ObservationIgnored public let services: AppServices
     @ObservationIgnored private var lastWrite: Task<Void, Never>?
 
@@ -63,6 +65,7 @@ public final class AppModel {
     /// Documents in the project are kept and become unfiled.
     public func deleteProject(_ id: String) {
         projects.removeAll { $0.id == id }
+        conversations.discard(.project(id))
         chats[.project(id)] = nil
         if selectedProjectID == id { selectedProjectID = nil }
         for document in documents where document.projectID == id {
@@ -101,6 +104,7 @@ public final class AppModel {
     public func deleteDocument(_ id: String) {
         if reader?.document.id == id { reader = nil }
         documents.removeAll { $0.id == id }
+        conversations.discardAll(of: id)
         annotations[id] = nil
         chats[.document(id)] = nil
         tutorSessions[id] = nil
@@ -127,6 +131,7 @@ public final class AppModel {
 
     public func setAnnotations(_ list: [Annotation], for documentID: String) {
         annotations[documentID] = list
+        conversations.discardThreads(of: documentID, except: Set(list.map(\.id)))
         persist { try await $0.save(list, for: documentID) }
     }
 
@@ -154,6 +159,8 @@ public final class AppModel {
 
     public func setTutorSession(_ session: TutorSession?, for documentID: String) {
         tutorSessions[documentID] = session
+        // An answer still on its way must not bring an ended session back.
+        if session?.isActive != true { conversations.discard(.tutor(documentID)) }
         persist { try await $0.save(session, for: documentID) }
     }
 

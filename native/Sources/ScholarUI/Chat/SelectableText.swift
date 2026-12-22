@@ -69,7 +69,7 @@ struct SelectableText: NSViewRepresentable {
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: ChatTextView, context: Context) -> CGSize? {
         let width = wraps ? proposal.width.flatMap { $0.isFinite ? max($0, 1) : nil } : nil
-        let used = nsView.measure(width: width)
+        let used = nsView.measure(width: width, hugging: hugsWidth)
         return CGSize(width: hugsWidth ? used.width : width ?? used.width, height: used.height)
     }
 }
@@ -140,14 +140,30 @@ final class ChatTextView: NSTextView, NSTextViewDelegate {
         return new.attributedSubstring(from: NSRange(location: 0, length: old.length)).isEqual(to: old)
     }
 
-    func measure(width: CGFloat?) -> CGSize {
+    func measure(width: CGFloat?, hugging: Bool = false) -> CGSize {
         if let measured, measured.width == width { return measured.size }
         guard let layoutManager, let textContainer else { return .zero }
         let target = width ?? 100_000
         if textContainer.size.width != target { textContainer.size.width = target }
         layoutManager.ensureLayout(for: textContainer)
         let used = layoutManager.usedRect(for: textContainer)
-        let size = CGSize(width: min(target, used.maxX.rounded(.up)), height: used.maxY.rounded(.up))
+        // A table ends in a line break, which adds an empty line below it.
+        let bottom = layoutManager.extraLineFragmentTextContainer == nil ? used.maxY : min(used.maxY, layoutManager.extraLineFragmentRect.minY)
+        var right = target
+        if hugging || width == nil {
+            // The used rectangle covers the whole container, so ask each line.
+            right = 0
+            layoutManager.enumerateLineFragments(forGlyphRange: layoutManager.glyphRange(for: textContainer)) { _, _, _, glyphs, _ in
+                let line = layoutManager.boundingRect(forGlyphRange: glyphs, in: textContainer)
+                let last = layoutManager.boundingRect(forGlyphRange: NSRange(location: NSMaxRange(glyphs) - 1, length: 1), in: textContainer)
+                let isBreak = layoutManager.textStorage.map { storage in
+                    let index = layoutManager.characterIndexForGlyph(at: NSMaxRange(glyphs) - 1)
+                    return index < storage.length && [0x0A, 0x2028].contains((storage.string as NSString).character(at: index))
+                } ?? false
+                right = max(right, isBreak ? last.minX : line.maxX)
+            }
+        }
+        let size = CGSize(width: min(target, right.rounded(.up)), height: bottom.rounded(.up))
         measured = (width, size)
         return size
     }
@@ -157,7 +173,7 @@ final class ChatTextView: NSTextView, NSTextViewDelegate {
         // The last size asked about is not always the one given.
         guard newSize.width > 0, let measured else { return }
         let fits = measured.width.map { abs($0 - newSize.width) < 1 } ?? true
-        if !fits, abs(measured.size.width - newSize.width) >= 1 { _ = measure(width: newSize.width) }
+        if !fits, abs(measured.size.width - newSize.width) >= 1 { _ = measure(width: newSize.width, hugging: true) }
     }
 
     // MARK: Selection
@@ -166,8 +182,6 @@ final class ChatTextView: NSTextView, NSTextViewDelegate {
         super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelecting)
         if !stillSelecting { selection?.update(from: self) }
     }
-
-    override func scrollWheel(with event: NSEvent) { nextResponder?.scrollWheel(with: event) }
 
     var selectedCopyText: String {
         let range = selectedRange()

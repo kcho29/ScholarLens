@@ -214,40 +214,118 @@ enum UnfinishedText {
         return end
     }
 
-    /// Closes bold and code that are still being written, and hides half-written links.
+    /// Closes emphasis and code that are still being written, and holds back half-written links and markers.
     static func closeMarkers(_ text: String) -> String {
-        let blockStart = text.range(of: "\n\n", options: .backwards)?.upperBound ?? text.startIndex
-        var block = String(text[blockStart...])
-        let head = text[..<blockStart]
+        var bytes = Array(text.utf8)
+        var start = bytes.count
+        while start > 0, !(start >= 2 && bytes[start - 1] == .newline && bytes[start - 2] == .newline) { start -= 1 }
 
-        if let match = block.firstMatch(of: #/!?\[([^\[\]\n]*)\]\([^()\n]*$/#) {
-            let label = String(match.1)
-            block.replaceSubrange(match.range, with: label)
+        struct Opener { var marker: UInt8; var count: Int; var position: Int }
+        var openers: [Opener] = [], bracket: Int?, cut: Int?, openTicks = 0
+        var i = start
+        while i < bytes.count, cut == nil {
+            let byte = bytes[i]
+            switch byte {
+            case .backslash:
+                i += 2
+            case .backtick:
+                let run = bytes[i...].prefix { $0 == .backtick }.count
+                var j = i + run, isClosed = false
+                while j < bytes.count {
+                    let other = bytes[j...].prefix { $0 == .backtick }.count
+                    j += max(1, other)
+                    if other == run { isClosed = true; break }
+                }
+                if !isClosed {
+                    if i + run == bytes.count { cut = i } else { openTicks = run }
+                }
+                i = j
+            case .newline:
+                i += 1
+                // Emphasis does not reach from one list item into the next.
+                if let next = bytes[i...].first(where: { $0 != .space && $0 != .tab }), next.isDigit || "-*+>#|".utf8.contains(next) { openers = [] }
+            case .asterisk, .underscore, .tilde:
+                let run = bytes[i...].prefix { $0 == byte }.count
+                let before = i > start ? bytes[i - 1] : .space, end = i + run
+                var left = run
+                if !before.isWhitespace {
+                    while left > 0, let top = openers.last, top.marker == byte, top.count <= left {
+                        openers.removeLast()
+                        left -= top.count
+                    }
+                }
+                if left > 0 {
+                    if end == bytes.count {
+                        cut = end - left
+                    } else if !bytes[end].isWhitespace, !before.isDigit, !before.isLetter, left <= 3, byte != .tilde || left == 2 {
+                        openers.append(Opener(marker: byte, count: left, position: i))
+                    }
+                }
+                i = end
+            case .openBracket:
+                bracket = i > start && bytes[i - 1] == .exclamation ? i - 1 : i
+                i += 1
+            case .closeBracket:
+                i += 1
+                guard let open = bracket else { break }
+                if i == bytes.count { cut = open; break }
+                bracket = nil
+                if bytes[i] == .openParen {
+                    var depth = 0, j = i
+                    while j < bytes.count, bytes[j] != .newline {
+                        if bytes[j] == .openParen { depth += 1 }
+                        if bytes[j] == .closeParen { depth -= 1; if depth == 0 { break } }
+                        j += 1
+                    }
+                    if j == bytes.count, j - open < 1000 { cut = open }
+                    i = j
+                }
+            case .exclamation where i == bytes.count - 1:
+                // Could begin a picture, but far more often ends a sentence.
+                i += 1
+            default:
+                i += 1
+            }
         }
+        if cut == nil, let bracket, bytes.count - bracket < 120 { cut = bracket }
 
-        // Odd counts mean one is open. Runs of other lengths do not occur in half-written code spans.
-        let ticks = block.matches(of: #/`+/#)
-        if let last = ticks.last {
-            var index = 0, open: Substring?
-            while index < ticks.count {
-                let run = ticks[index].output
-                if let close = ticks[(index + 1)...].firstIndex(where: { $0.output == run }) { index = close + 1 } else { open = run; break }
-            }
-            if let open {
-                if last.range.upperBound == block.endIndex { block.removeSubrange(last.range) } else { block += open }
-                return head + block
+        if let cut {
+            bytes.removeSubrange(cut...)
+            openers.removeAll { $0.position >= cut }
+            if openTicks > 0, cut == bracket { openTicks = 0 }
+        }
+        if openTicks > 0 {
+            bytes += [UInt8](repeating: .backtick, count: openTicks)
+        } else {
+            // Closing marks must touch the text before them, and there has to be some.
+            while let top = openers.last {
+                while bytes.last?.isWhitespace == true { bytes.removeLast() }
+                guard top.position + top.count == bytes.count else { break }
+                bytes.removeSubrange(top.position...)
+                openers.removeLast()
             }
         }
+        for opener in openers.reversed() { bytes += [UInt8](repeating: opener.marker, count: opener.count) }
 
-        let outsideCode = block.replacing(#/(`+)(?:.|\n)*?\1/#, with: "")
-        if outsideCode.ranges(of: "**").count % 2 == 1 {
-            while block.last == "*" { block.removeLast() }
-            let stillOpen = block.replacing(#/(`+)(?:.|\n)*?\1/#, with: "").ranges(of: "**").count % 2 == 1
-            if stillOpen {
-                while block.last?.isWhitespace == true { block.removeLast() }
-                if block.hasSuffix("**") { block.removeLast(2) } else { block += "**" }
-            }
+        // What is left of the last line may be nothing but a list marker or an empty checkbox.
+        let line = (bytes.lastIndex(of: .newline).map { $0 + 1 } ?? 0)
+        if isMarker(bytes[line...]) { bytes.removeSubrange(line...) }
+        return String(decoding: bytes, as: UTF8.self)
+    }
+
+    private static func isMarker(_ line: ArraySlice<UInt8>) -> Bool {
+        var rest = line.drop { $0.isWhitespace || $0 == .greater }
+        if rest.first?.isDigit == true {
+            rest = rest.drop(while: \.isDigit)
+            guard rest.isEmpty || rest.first == .period || rest.first == .closeParen else { return false }
+            rest = rest.dropFirst()
+        } else if let first = rest.first, first == .dash || first == .asterisk || first == .plus {
+            rest = rest.dropFirst()
+        } else {
+            return rest.allSatisfy(\.isWhitespace)
         }
-        return head + block
+        rest = rest.drop(while: \.isWhitespace)
+        if rest.first == .openBracket { rest = rest.dropFirst(3) }
+        return rest.allSatisfy(\.isWhitespace)
     }
 }

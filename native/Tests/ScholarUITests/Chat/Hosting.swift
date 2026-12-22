@@ -14,6 +14,7 @@ final class Hosted<Content: View> {
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: height), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        host.sizingOptions = []
         window.contentView = host
         host.layoutSubtreeIfNeeded()
     }

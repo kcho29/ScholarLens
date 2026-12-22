@@ -34,21 +34,52 @@ public struct TutorReply: Sendable, Hashable {
     public var status: Status
     /// The whole reply, tags included. Keep it in `ChatMessage.raw`; never show it.
     public var raw: String
-    public init(content: String, evaluationState: String, status: Status, raw: String = "") {
+    /// The model stopped at its length limit.
+    public var isCutOff: Bool
+    public init(content: String, evaluationState: String, status: Status, raw: String = "", isCutOff: Bool = false) {
         self.content = content
         self.evaluationState = evaluationState
         self.status = status
         self.raw = raw
+        self.isCutOff = isCutOff
     }
 }
 
+/// One step of an answer as it arrives.
+public enum ChatEvent: Sendable, Hashable {
+    case text(String)
+    /// The whole answer so far, for sources that report it that way, such as the tutor.
+    case replace(String)
+    /// The model stopped at its length limit, so the answer is incomplete.
+    case cutOff
+}
+
 public protocol ChatService: Sendable {
+    /// Like `stream`, and also reports an answer that was cut off.
+    func events(_ request: ChatRequest, settings: AppSettings) -> AsyncThrowingStream<ChatEvent, Error>
     /// Yields text deltas. Cancelling the consuming task stops the request.
     func stream(_ request: ChatRequest, settings: AppSettings) -> AsyncThrowingStream<String, Error>
     /// `onPartial` receives the visible reply so far, never the hidden evaluation.
     func tutorTurn(_ session: TutorSession, settings: AppSettings, onPartial: @escaping @Sendable (String) -> Void) async throws -> TutorReply
     /// Throws with a message worth showing when the provider is unreachable.
     func testConnection(_ settings: AppSettings) async throws
+}
+
+extension ChatService {
+    public func events(_ request: ChatRequest, settings: AppSettings) -> AsyncThrowingStream<ChatEvent, Error> {
+        let deltas = stream(request, settings: settings)
+        return AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    for try await delta in deltas { continuation.yield(.text(delta)) }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
 }
 
 public enum EngineState: Sendable, Hashable {

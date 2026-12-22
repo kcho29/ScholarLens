@@ -199,10 +199,10 @@ struct MarkdownBuilder {
         for (index, item) in items.enumerated() {
             var inner = context
             inner.indent += MarkdownStyle.listIndent
-            inner.gap = MarkdownStyle.itemGap
+            inner.gap = index == 0 && depth == 0 ? MarkdownStyle.blockGap - 2 : MarkdownStyle.itemGap
             if let checkbox = item.checkbox {
                 let isChecked = checkbox == .checked
-                inner.marker = (isChecked ? "\u{2611}\u{FE0E}\t" : "\u{2610}\u{FE0E}\t", isChecked ? "[x] " : "[ ] ")
+                inner.marker = (isChecked ? "\u{2611}\t" : "\u{2610}\t", isChecked ? "[x] " : "[ ] ")
             } else {
                 let drawn = marker(index, depth)
                 inner.marker = (drawn, drawn.replacing("\t", with: " "))
@@ -260,7 +260,14 @@ struct MarkdownBuilder {
             style.firstLineHeadIndent = context.indent - MarkdownStyle.listIndent + 2
             style.tabStops = [NSTextTab(textAlignment: .left, location: context.indent)]
             let font = NSFont.monospacedDigitSystemFont(ofSize: MarkdownStyle.body.pointSize, weight: .regular)
-            text.insert(NSAttributedString(string: marker.drawn, attributes: [.font: font, .foregroundColor: NSColor.secondaryLabelColor, .copyText: marker.copied]), at: 0)
+            let drawn = NSMutableAttributedString(string: marker.drawn, attributes: [.font: font, .foregroundColor: NSColor.secondaryLabelColor])
+            if let first = marker.drawn.first, first == "\u{2611}" || first == "\u{2610}" {
+                let attachment = NSTextAttachment()
+                attachment.attachmentCell = CheckboxCell(isChecked: first == "\u{2611}")
+                drawn.replaceCharacters(in: NSRange(location: 0, length: 1), with: NSAttributedString(attachment: attachment))
+            }
+            drawn.addAttributes([.copyText: marker.copied, .font: font], range: NSRange(location: 0, length: drawn.length))
+            text.insert(drawn, at: 0)
             self.context.marker = nil
             // Later paragraphs in the item keep a normal distance.
             self.context.gap = MarkdownStyle.blockGap - 2
@@ -440,6 +447,32 @@ final class FormulaCell: NSTextAttachmentCell {
         let scale = cellFrame.width / formula.size.width
         let inset = MathRenderer.inset(MarkdownStyle.mathSize) * scale
         image.draw(in: cellFrame.insetBy(dx: 0, dy: -inset), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+    }
+
+    override func draw(withFrame cellFrame: NSRect, in controlView: NSView?, characterIndex charIndex: Int, layoutManager: NSLayoutManager) {
+        draw(withFrame: cellFrame, in: controlView)
+    }
+}
+
+/// The box in front of a task.
+final class CheckboxCell: NSTextAttachmentCell {
+    private let isChecked: Bool
+
+    init(isChecked: Bool) {
+        self.isChecked = isChecked
+        super.init(imageCell: nil)
+    }
+
+    @available(*, unavailable) required init(coder: NSCoder) { fatalError("Not supported") }
+
+    override nonisolated func cellSize() -> NSSize { NSSize(width: 13, height: 13) }
+    override nonisolated func cellBaselineOffset() -> NSPoint { NSPoint(x: 0, y: -2) }
+
+    override func draw(withFrame cellFrame: NSRect, in controlView: NSView?) {
+        let style = NSImage.SymbolConfiguration(pointSize: 12, weight: .regular).applying(.init(hierarchicalColor: .secondaryLabelColor))
+        guard let image = NSImage(systemSymbolName: isChecked ? "checkmark.square" : "square", accessibilityDescription: nil)?.withSymbolConfiguration(style) else { return }
+        let size = image.size
+        image.draw(in: NSRect(x: cellFrame.midX - size.width / 2, y: cellFrame.midY - size.height / 2, width: size.width, height: size.height), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
     }
 
     override func draw(withFrame cellFrame: NSRect, in controlView: NSView?, characterIndex charIndex: Int, layoutManager: NSLayoutManager) {
