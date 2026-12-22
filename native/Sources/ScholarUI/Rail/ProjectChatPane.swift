@@ -14,7 +14,7 @@ struct ProjectChatPane: View {
     }
 }
 
-private struct ProjectChatContent: View {
+struct ProjectChatContent: View {
     @Environment(AppModel.self) private var model
     @Bindable var session: ReaderSession
     let chat: ProjectChat
@@ -62,25 +62,37 @@ private struct ProjectChatContent: View {
     }
 
     @ViewBuilder private func header(count: Int) -> some View {
-        let title = Self.title(project: chat.projectID == nil ? nil : project?.name, count: count)
+        let title = Self.title(project: chat.projectID == nil ? nil : project?.name)
+        HStack(spacing: Space.xs) {
+            scopeMenu(title)
+            // Beside the title, so that a long project name cannot push it out.
+            Text("(\(count))").monospacedDigit().layoutPriority(1)
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder private func scopeMenu(_ title: String) -> some View {
         if let project {
-            Menu(title) {
+            Menu {
                 Picker("Search in", selection: Binding(get: { scope.coversLibrary }, set: { scope.coversLibrary = $0 })) {
                     Text("“\(project.name)”").tag(false)
                     Text("All documents").tag(true)
                 }
                 .pickerStyle(.inline)
+            } label: {
+                Text(title).foregroundStyle(.secondary).truncationMode(.middle)
             }
-            .menuStyle(.borderlessButton)
-            .fixedSize(horizontal: false, vertical: true)
+            .menuStyle(.button)
+            .buttonStyle(.borderless)
+            .foregroundStyle(.secondary)
             .help("Choose which documents to search")
         } else {
             Text(title)
         }
     }
 
-    static func title(project: String?, count: Int) -> String {
-        project.map { "Searching in “\($0)” (\(count))" } ?? "Searching across all documents (\(count))"
+    static func title(project: String?) -> String {
+        project.map { "Searching in “\($0)”" } ?? "Searching across all documents"
     }
 
     static func unreadable(_ names: [String]) -> String {

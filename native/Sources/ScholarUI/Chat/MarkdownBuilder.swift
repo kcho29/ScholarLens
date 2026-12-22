@@ -515,8 +515,9 @@ enum LinkFinder {
 
     /// The document a page link belongs to. Nil for the only one there is.
     static func document(_ url: URL) -> String? {
-        guard url.scheme == pageScheme else { return nil }
-        return url.fragment(percentEncoded: true)?.removingPercentEncoding
+        // `URL.fragment` is nil for addresses without slashes.
+        guard url.scheme == pageScheme, let mark = url.absoluteString.firstIndex(of: "#") else { return nil }
+        return url.absoluteString[mark...].dropFirst().removingPercentEncoding
     }
 
     static func url(page: Int, document: String) -> URL? {

@@ -18,7 +18,7 @@ public struct LinkedDocuments: Sendable, Equatable {
 
     /// One way a document can be written in an answer.
     private struct Spelling: Sendable {
-        var text: String
+        var units: [UInt16]
         /// Nil when several documents share it.
         var item: Int?
         var matchesCase: Bool
@@ -29,17 +29,18 @@ public struct LinkedDocuments: Sendable, Equatable {
     public let items: [Item]
     /// Tells apart answers that were drawn with different links.
     let key: String
-    private let spellings: [Spelling]
+    /// By first letter. Longer names come first, so that "Attention 2" is not taken for "Attention".
+    private let spellings: [UInt16: [Spelling]]
 
     public init(_ items: [Item]) {
         self.items = items
         key = items.isEmpty ? "" : SHA256.hash(data: Data(items.map { "\($0.id)\u{0}\($0.name)\u{0}\($0.pageCount)" }.joined(separator: "\u{1}").utf8)).description
-        var spellings: [String: Spelling] = [:]
+        var spellings: [[UInt16]: Spelling] = [:]
         func add(_ text: String, _ item: Int, matchesCase: Bool) {
             guard !text.isEmpty else { return }
-            let folded = text.lowercased()
+            let units = Self.units(text), folded = units.map(Self.folded)
             let isShared = spellings[folded].map { $0.item != item } ?? false
-            spellings[folded] = Spelling(text: text, item: isShared ? nil : item, matchesCase: matchesCase)
+            spellings[folded] = Spelling(units: matchesCase ? units : folded, item: isShared ? nil : item, matchesCase: matchesCase)
         }
         for (index, item) in items.enumerated() {
             let name = item.name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -49,8 +50,7 @@ public struct LinkedDocuments: Sendable, Equatable {
             let isWord = stem.allSatisfy(\.isLetter)
             if !isWord || stem.contains(where: \.isUppercase) || !stem.allSatisfy(\.isASCII) { add(stem, index, matchesCase: isWord) }
         }
-        // Longer names first, so that "Attention 2" is not taken for "Attention".
-        self.spellings = spellings.values.sorted { ($0.text.count, $1.text) > ($1.text.count, $0.text) }
+        self.spellings = Dictionary(grouping: spellings, by: { $0.key[0] }).mapValues { $0.map(\.value).sorted { $0.units.count > $1.units.count } }
     }
 
     public static func == (a: LinkedDocuments, b: LinkedDocuments) -> Bool { a.items == b.items }
@@ -63,32 +63,50 @@ public struct LinkedDocuments: Sendable, Equatable {
         var item: Int?
     }
 
-    /// Where documents are named in a text, in order.
+    /// Where documents are named in a text, in order. Runs for every paragraph of a growing answer, so it reads the
+    /// text once instead of looking for each name in turn.
     func mentions(in text: String) -> [Mention] {
-        // Names can run over a line end.
-        let text = text.replacing("\u{2028}", with: " ") as NSString
-        var found: [Mention] = []
-        for spelling in spellings {
-            var start = 0
-            while start < text.length {
-                let options: NSString.CompareOptions = spelling.matchesCase ? [] : [.caseInsensitive]
-                let range = text.range(of: spelling.text, options: options, range: NSRange(location: start, length: text.length - start))
-                guard range.location != NSNotFound else { break }
-                start = NSMaxRange(range)
-                guard Self.isWhole(range, in: text), !found.contains(where: { NSIntersectionRange($0.range, range).length > 0 }) else { continue }
-                found.append(Mention(range: range, item: spelling.item))
+        let units = Self.units(text), folded = units.map(Self.folded)
+        var found: [Mention] = [], position = 0
+        while position < units.count {
+            defer { position += 1 }
+            guard position == 0 || !(Self.isLetter(units[position - 1]) && Self.isLetter(units[position])) else { continue }
+            let match = spellings[folded[position]]?.first { spelling in
+                let end = position + spelling.units.count
+                guard end <= units.count, Self.has(spelling.units, at: position, in: spelling.matchesCase ? units : folded) else { return false }
+                return end == units.count || !(Self.isLetter(units[end - 1]) && Self.isLetter(units[end]))
             }
+            guard let match else { continue }
+            found.append(Mention(range: NSRange(location: position, length: match.units.count), item: match.item))
+            position += match.units.count - 1
         }
-        return found.sorted { $0.range.location < $1.range.location }
+        return found
     }
 
-    private static func isWhole(_ range: NSRange, in text: NSString) -> Bool {
-        func isLetter(_ index: Int) -> Bool {
-            guard text.length > index, index >= 0, let scalar = Unicode.Scalar(text.character(at: index)) else { return false }
-            // Korean and Japanese attach particles to a name without a space.
-            return scalar.value < 0x1100 && CharacterSet.alphanumerics.contains(scalar)
+    private static func has(_ name: [UInt16], at position: Int, in text: [UInt16]) -> Bool {
+        name.withUnsafeBytes { name in
+            text.withUnsafeBytes { text in
+                guard let start = name.baseAddress, let place = text.baseAddress else { return false }
+                return memcmp(start, place + 2 * position, name.count) == 0
+            }
         }
-        return !(isLetter(range.location - 1) && isLetter(range.location)) && !(isLetter(NSMaxRange(range)) && isLetter(NSMaxRange(range) - 1))
+    }
+
+    /// Names can run over a line end.
+    private static func units(_ text: String) -> [UInt16] { text.utf16.map { $0 == 0x2028 ? 0x20 : $0 } }
+
+    /// Lowercase, one unit for one, so that places in the text stay the same.
+    private static func folded(_ unit: UInt16) -> UInt16 {
+        if unit < 0x80 { return (0x41...0x5A).contains(unit) ? unit + 0x20 : unit }
+        guard let scalar = Unicode.Scalar(unit) else { return unit }
+        let lower = scalar.properties.lowercaseMapping.utf16
+        return lower.count == 1 ? lower.first ?? unit : unit
+    }
+
+    /// Korean and Japanese attach particles to a name without a space, so their letters do not count.
+    private static func isLetter(_ unit: UInt16) -> Bool {
+        guard unit < 0x1100, let scalar = Unicode.Scalar(unit) else { return false }
+        return scalar.properties.isAlphabetic || scalar.properties.numericType != nil
     }
 }
 

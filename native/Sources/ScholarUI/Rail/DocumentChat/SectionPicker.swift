@@ -19,13 +19,13 @@ struct SectionPicker: View {
         Button { isOpen.toggle() } label: {
             HStack(spacing: Space.xs) {
                 Label(Self.title(chosen.count), systemImage: "line.3.horizontal.decrease")
-                if sections.contains(where: \.isHeuristic) { Text("(detected)").foregroundStyle(.tertiary) }
+                    .foregroundStyle(chosen.isEmpty ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
+                if sections.contains(where: \.isHeuristic) { Text("(detected)").foregroundStyle(Color.secondary) }
             }
             .contentShape(.rect)
         }
         .buttonStyle(.borderless)
         .font(.meta)
-        .foregroundStyle(chosen.isEmpty ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
         .keyboardShortcut("s", modifiers: [.command, .option])
         .help("Choose the sections to ask about (⌥⌘S)")
         .popover(isPresented: $isOpen, arrowEdge: .top) { SectionList(sections: sections, chosen: $chosen) }

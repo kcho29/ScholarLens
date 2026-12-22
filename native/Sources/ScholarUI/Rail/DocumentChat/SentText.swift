@@ -35,12 +35,22 @@ struct SentText: Sendable {
     static func next(after sent: SentText?, _ text: DocumentText, sections: [DocumentSection], question: ChatMessage) -> SentText {
         guard var sent, sent.sections == sections, sent.text == text else { return SentText(text, sections: sections, question: question) }
         guard sent.questions.insert(question.id).inserted else { return sent }
-        let more = ContextBuilder.documentContext(text, sections: sections, query: question.content, excluding: sent.passages)
-        guard !more.text.isEmpty else { return sent }
-        guard sent.units + more.text.utf16.count <= limit else { return SentText(text, sections: sections, question: question) }
-        sent.additions[question.id] = "More pages of the document, for the next question:\n\n" + more.text
-        sent.passages.formUnion(more.passages)
-        sent.units += more.text.utf16.count
+        if !sent.add(for: question) {
+            sent = SentText(text, sections: sections, question: question)
+            // The first page takes much of the first block. This question must not go without its own pages.
+            _ = sent.add(for: question)
+        }
         return sent
+    }
+
+    /// Adds what `question` needs and was not sent yet. False when there is no room for it.
+    private mutating func add(for question: ChatMessage) -> Bool {
+        let more = ContextBuilder.documentContext(text, sections: sections, query: question.content, excluding: passages)
+        guard !more.text.isEmpty else { return true }
+        guard units + more.text.utf16.count <= Self.limit else { return false }
+        additions[question.id] = "More pages of the document, for the next question:\n\n" + more.text
+        passages.formUnion(more.passages)
+        units += more.text.utf16.count
+        return true
     }
 }
