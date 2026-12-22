@@ -55,6 +55,11 @@ import Testing
         let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: rail.window.windowNumber, context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
         field.keyDown(with: event)
         #expect(note(test, "1") == "안녕\nthere")
+        // One history with the page.
+        await rail.settle()
+        #expect(rail.window.undoManager?.undoActionName == "Edit Note")
+        rail.window.undoManager?.undo()
+        #expect(note(test, "1") == "first")
     }
 
     @Test func clearingANote() async {
@@ -83,6 +88,7 @@ import Testing
 
     @Test func quittingAndClosingSaveAnOpenNote() async {
         let test = await highlights()
+        test.undo.groupsByEvent = true
         begin(test, "1")
         test.app.marginalia.noteEdit?.text = "typed"
         await test.app.flush()
@@ -91,7 +97,9 @@ import Testing
         test.app.marginalia.noteEdit?.text = "also typed"
         test.app.closeReader()
         #expect(await eventually { note(test, "2") == "also typed" })
-        #expect(await eventually { !test.undo.canUndo })
+        // An empty group may be left, so look at what Undo does and not at whether it is offered.
+        if test.undo.canUndo { test.undo.undo() }
+        #expect(note(test, "1") == "typed" && note(test, "2") == "also typed")
     }
 
     @Test func undoOutlivesTheRailButNotTheDocument() async {
@@ -100,7 +108,7 @@ import Testing
         #expect(test.app.annotations(for: "a").isEmpty)
         await test.app.flush()
         #expect(await test.store.load().annotations["a"] == [])
-        #expect(test.app.marginalia.editor(for: test.session, undoManager: test.undo) === test.editor)
+        #expect(test.app.marginalia.editor(for: test.session) === test.editor)
         test.undo.undo()
         #expect(test.app.annotations(for: "a").map(\.id) == ["1", "2", "3"])
         test.app.closeReader()
@@ -192,6 +200,10 @@ import Testing
         test.chat.calls[0].feed.finish(throwing: ChatError.unreachable("127.0.0.1:1234"))
         _ = await eventually { !test.reply("t").isActive }
         await take("failed", test, "t")
+
+        let passages = Hosted(VStack { PassageText(text: "short"); Divider(); PassageText(text: String(repeating: long + " ", count: 8)); Divider(); Spacer() }.padding(), width: CGFloat(width), height: 400, dark: dark)
+        await passages.settle()
+        passages.snapshot("marginalia-passage-\(width)-\(dark ? "dark" : "light")")
 
         let engine = FakeEngine(.notInstalled, models: [.gemma], catalog: [.small, .large])
         let new = await Marginalia(settings: AppSettings(), engine: engine)

@@ -4,7 +4,6 @@ import SwiftUI
 /// The document's annotations, or the one that is open.
 struct MarginaliaPane: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.undoManager) private var undoManager
     let session: ReaderSession
     @State private var showsPassage = false
     @State private var lastOpened: String?
@@ -37,6 +36,7 @@ struct MarginaliaPane: View {
                 )
             }
         }
+        .background(WindowReader { window in model.marginalia.undoManager = { [weak window] in window?.undoManager } })
         .onChange(of: session.activeAnnotationID, initial: true) { old, new in
             if let new { lastOpened = new }
             // A quote belongs to the thread it was made in.
@@ -44,7 +44,7 @@ struct MarginaliaPane: View {
         }
     }
 
-    private var editor: AnnotationEditor { model.marginalia.editor(for: session, undoManager: undoManager) }
+    private var editor: AnnotationEditor { model.marginalia.editor(for: session) }
 
     private func header(_ annotation: Annotation) -> some View {
         HStack(spacing: Space.s) {
@@ -80,22 +80,10 @@ struct MarginaliaPane: View {
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            if showsPassage {
-                // Short passages take their own height; long ones scroll.
-                ViewThatFits(in: .vertical) {
-                    passageText(annotation)
-                    ScrollView { passageText(annotation) }
-                }
-                .frame(maxHeight: 160)
-                .fixedSize(horizontal: false, vertical: true)
-            }
+            if showsPassage { PassageText(text: annotation.passage) }
         }
         .padding(.horizontal, Space.m)
         .padding(.vertical, Space.s)
-    }
-
-    private func passageText(_ annotation: Annotation) -> some View {
-        Text(annotation.passage).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func note(_ annotation: Annotation) -> some View {
@@ -106,4 +94,40 @@ struct MarginaliaPane: View {
         )
         .onDisappear { if threads.noteEdit?.id == annotation.id { threads.endNoteEdit(saving: true) } }
     }
+}
+
+/// Short passages take their own height; long ones scroll.
+struct PassageText: View {
+    let text: String
+    @State private var height: CGFloat = 0
+
+    var body: some View {
+        ScrollView {
+            Text(text)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .onGeometryChange(for: CGFloat.self, of: \.size.height) { height = $0 }
+        }
+        .frame(height: min(height, 160))
+    }
+}
+
+/// Reports the window it is placed in.
+private struct WindowReader: NSViewRepresentable {
+    let found: @MainActor (NSWindow) -> Void
+
+    final class Probe: NSView {
+        var found: @MainActor (NSWindow) -> Void = { _ in }
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let window { found(window) }
+        }
+    }
+
+    func makeNSView(context: Context) -> Probe {
+        let probe = Probe()
+        probe.found = found
+        return probe
+    }
+    func updateNSView(_ probe: Probe, context: Context) {}
 }

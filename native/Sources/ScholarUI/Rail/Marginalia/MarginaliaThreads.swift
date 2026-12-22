@@ -13,7 +13,8 @@ final class MarginaliaThreads {
     /// Page counts of documents that have been open. The text alone does not tell: it stops at the references.
     @ObservationIgnored private var pageCounts: [String: Int] = [:]
     @ObservationIgnored private var open: (session: ReaderSession, editor: AnnotationEditor)?
-    @ObservationIgnored private weak var undoManager: UndoManager?
+    /// The history of the window the rail is in, which the page uses too. One history keeps the steps in order.
+    @ObservationIgnored var undoManager: @MainActor () -> UndoManager? = { nil }
 
     init(app: AppModel) { self.app = app }
 
@@ -152,11 +153,10 @@ final class MarginaliaThreads {
 
     /// The editor for changes made in the rail. It lasts as long as the document is open, so that Undo still works
     /// after the rail has shown something else.
-    func editor(for session: ReaderSession, undoManager: UndoManager?) -> AnnotationEditor {
-        if let undoManager { self.undoManager = undoManager }
+    func editor(for session: ReaderSession) -> AnnotationEditor {
         if let open, open.session === session { return open.editor }
         closeEditor()
-        let editor = AnnotationEditor(model: app, session: session) { [weak self] in self?.undoManager }
+        let editor = AnnotationEditor(model: app, session: session) { [weak self] in self?.undoManager() }
         open = (session, editor)
         watchReader()
         return editor

@@ -41,7 +41,7 @@ import Testing
         let item = try #require(saved.first)
         #expect(item.kind == kind && item.color == color && item.note == note && item.prompt == prompt)
         #expect(item.text == "attention" && item.page == 3 && item.rects == passage.rects)
-        #expect(item.messages.isEmpty && item.frame == nil && item.continuation == nil)
+        #expect(item.messages.map(\.role) == (kind.isAssistant ? [.user] : []) && item.frame == nil && item.continuation == nil)
         #expect(session.activeAnnotationID == item.id && session.railTab == .marginalia)
     }
 

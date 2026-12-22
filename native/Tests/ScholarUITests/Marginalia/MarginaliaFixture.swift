@@ -71,7 +71,8 @@ struct ScriptedExtractor: TextExtracting {
     func open(_ id: String) {
         app.open(app.documents.first { $0.id == id }!)
         app.reader?.pageCount = 10
-        editor = app.marginalia.editor(for: session, undoManager: undo)
+        app.marginalia.undoManager = { [undo] in undo }
+        editor = app.marginalia.editor(for: session)
     }
 
     func step(_ work: () -> Void) {
