@@ -150,7 +150,7 @@ public final class PDFAnnotationController {
 
     fileprivate func overlay(for page: PDFPage) -> NSView? {
         guard let pdfView, let index = pdfView.document?.index(for: page), index != NSNotFound else { return nil }
-        let overlay = PageOverlayView(page: page, displayBox: pdfView.displayBox, zoom: pdfView.scaleFactor, noteActions: noteActions(pageIndex: index))
+        let overlay = PageOverlayView(page: page, displayBox: { [weak pdfView] in pdfView?.displayBox ?? .cropBox }, zoom: pdfView.scaleFactor, noteActions: noteActions(pageIndex: index))
         overlay.isPlacingNote = isPlacingNote
         overlay.placeNote = { [weak self, weak page] in if let page { self?.beginNote(on: page, at: $0) } }
         overlay.contextMenu = { [weak self] in self?.contextMenu(for: $0) }
@@ -166,6 +166,13 @@ public final class PDFAnnotationController {
         overlay.commitEditing()
         // PDFKit may already have asked for this page's next overlay.
         if let index = overlays.first(where: { $0.value === overlay })?.key { overlays[index] = nil }
+    }
+
+    /// Call after changing what part of a page is shown when nothing else about the view changes.
+    /// Scrolling, zooming, resizing and changing the layout or display box are noticed without it.
+    public func pagesChanged() {
+        for overlay in overlays.values { overlay.syncGeometry() }
+        followSelection()
     }
 
     fileprivate func scaleChanged() {
@@ -208,7 +215,8 @@ public final class PDFAnnotationController {
         settling?.cancel()
         guard let pdfView, let captured = pdfView.currentSelection.flatMap({ CapturedSelection($0, in: pdfView.document) }) else { return clearSelection() }
         selection = captured
-        if session.selection != captured.first { session.selection = captured.first }
+        // The reader may publish the same selection itself.
+        if session.selection.map({ captured.matches($0) }) != true { session.selection = captured.first }
     }
 
     private func clearSelection() {
@@ -370,13 +378,29 @@ struct CapturedSelection {
         }
         let parts = rects.sorted { $0.key < $1.key }.map { PageRects(page: $0.key + 1, rects: PageAnnotations.mergedLines($0.value)) }
         if let start = parts.first {
-            first = TextSelection(text: text, page: start.page, rects: start.rects)
+            first = TextSelection(text: text, page: start.page, rects: start.rects, before: document.page(at: start.page - 1).flatMap { Self.textBefore(selection, on: $0) })
         } else if let page = selection.pages.first, document.index(for: page) != NSNotFound {
             first = TextSelection(text: text, page: document.index(for: page) + 1)
         } else {
             return nil
         }
         rest = Array(parts.dropFirst())
+    }
+
+    func matches(_ other: TextSelection) -> Bool {
+        guard other.text == first.text, other.page == first.page, (other.before == nil) == (first.before == nil) else { return false }
+        guard let mine = first.rects.first, let theirs = other.rects.min(by: { ($0.midY, $0.x) < ($1.midY, $1.x) }) else { return first.rects.isEmpty == other.rects.isEmpty }
+        return abs(mine.midY - theirs.midY) < 0.5 && abs(mine.x - theirs.x) < 0.5
+    }
+
+    /// The page text leading up to the selection, which tells repeated words apart.
+    private static func textBefore(_ selection: PDFSelection, on page: PDFPage) -> String? {
+        let starts = (0..<selection.numberOfTextRanges(on: page)).map { selection.range(at: $0, on: page) }.filter { $0.length > 0 }.map(\.location)
+        guard let start = starts.min(), let text = page.string as NSString?, start <= text.length else { return nil }
+        guard start > 0 else { return "" }
+        let from = max(0, start - 100)
+        // Whole characters only, or the cut could split an emoji or accent.
+        return text.substring(with: text.rangeOfComposedCharacterSequences(for: NSRange(location: from, length: start - from)))
     }
 }
 
@@ -400,6 +424,9 @@ private final class PDFViewBridge: NSObject, @preconcurrency PDFPageOverlayViewP
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(selectionChanged), name: .PDFViewSelectionChanged, object: pdfView)
         center.addObserver(self, selector: #selector(scaleChanged), name: .PDFViewScaleChanged, object: pdfView)
+        for name in [Notification.Name.PDFViewDisplayModeChanged, .PDFViewDisplayBoxChanged, .PDFViewVisiblePagesChanged] {
+            center.addObserver(self, selector: #selector(layoutChanged), name: name, object: pdfView)
+        }
         center.addObserver(self, selector: #selector(documentChanged), name: .PDFViewDocumentChanged, object: pdfView)
         center.addObserver(self, selector: #selector(viewChanged), name: NSView.frameDidChangeNotification, object: pdfView)
         center.addObserver(self, selector: #selector(menuClosed), name: NSMenu.didEndTrackingNotification, object: nil)
@@ -427,6 +454,7 @@ private final class PDFViewBridge: NSObject, @preconcurrency PDFPageOverlayViewP
         if event.type == .leftMouseDown {
             let isPlain = event.clickCount == 1 && event.modifierFlags.isDisjoint(with: [.control, .command, .shift, .option])
             clickStart = isPlain && controller?.shouldHandleClick(event) == true ? event.locationInWindow : nil
+            if clickStart != nil { watchForSwallowedRelease() }
         } else if let start = clickStart {
             clickStart = nil
             let end = event.locationInWindow
@@ -439,10 +467,30 @@ private final class PDFViewBridge: NSObject, @preconcurrency PDFPageOverlayViewP
         }
     }
 
+    /// PDFView can track the mouse in a loop of its own, and then monitors never see the release.
+    private func watchForSwallowedRelease() {
+        Task { [weak self] in
+            repeat { try? await Task.sleep(for: .milliseconds(20)) } while self?.controller?.isMouseDown() == true
+            // Leave time for a release that did come through.
+            try? await Task.sleep(for: .milliseconds(20))
+            guard let self, let start = clickStart, let pdfView, let window = pdfView.window else { return }
+            let end = window.mouseLocationOutsideOfEventStream
+            guard hypot(end.x - start.x, end.y - start.y) < 3 else { return }
+            clickStart = nil
+            controller?.click(at: pdfView.convert(end, from: nil))
+        }
+    }
+
     @objc private func selectionChanged() { controller?.selectionChanged() }
     @objc private func scaleChanged() { controller?.scaleChanged() }
     @objc private func documentChanged() { controller?.documentChanged() }
-    @objc private func viewChanged() { controller?.followSelection() }
+    @objc private func viewChanged() { controller?.pagesChanged() }
+
+    /// The new boxes and layout are in place on the next turn.
+    @objc private func layoutChanged() {
+        DispatchQueue.main.async { [weak self] in self?.controller?.pagesChanged() }
+    }
+
     @objc private func menuClosed() { controller?.menuClosed() }
 
     func pdfView(_ view: PDFView, overlayViewFor page: PDFPage) -> NSView? {

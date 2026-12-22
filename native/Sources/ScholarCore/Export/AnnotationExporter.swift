@@ -33,7 +33,7 @@ public enum AnnotationExporter {
         var placed: [(item: Annotation, offset: Int)] = []
         var loose: [Annotation] = []
         for item in items {
-            if let pageText, let offset = uniqueOffset(of: squashed(item.text), in: pageText) {
+            if let pageText, let offset = offset(of: item, in: pageText) {
                 placed.append((item, offset))
             } else {
                 loose.append(item)
@@ -47,6 +47,13 @@ public enum AnnotationExporter {
             result.insert(item, at: index)
         }
         return result
+    }
+
+    private static func offset(of item: Annotation, in pageText: String) -> Int? {
+        if let offset = uniqueOffset(of: squashed(item.text), in: pageText) { return offset }
+        // A word that occurs often is placed by what stands before it.
+        guard let before = item.before, !before.isEmpty, !item.text.isEmpty else { return nil }
+        return uniqueOffset(of: squashed(before + item.text), in: pageText).map { $0 + squashed(before).count }
     }
 
     /// nil when the passage is missing or appears more than once, since then the position is a guess.

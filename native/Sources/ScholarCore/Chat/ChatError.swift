@@ -39,7 +39,7 @@ public enum ChatError: LocalizedError, Sendable, Hashable {
         case .unreachable(let address):
             "Can’t connect to \(address). Make sure LM Studio, Ollama or your server is running, and that the address in Settings is right."
         case .insecureEndpoint(let address):
-            "macOS blocked the unencrypted connection to \(address). Use an https address, or reach the server through the SSH tunnel in Settings."
+            "The connection to \(address) is not encrypted, so the password or key in the address was not sent. Use an https address, or reach the server through the SSH tunnel in Settings."
         case .notAModelServer(let address):
             "\(address) answered, but not like a model server. Check the address in Settings. It usually ends in /v1."
         case .modelNotFound(let model):

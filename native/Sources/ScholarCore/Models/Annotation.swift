@@ -51,6 +51,9 @@ public struct Annotation: Identifiable, Codable, Sendable, Hashable {
     /// 1-based.
     public var page: Int
     public var text: String
+    /// About 100 characters of page text just before the passage. Tells repeated words apart, so that
+    /// Spoiler Guard stops at the right one.
+    public var before: String?
     public var rects: [PercentRect]
     /// The rest of a passage that runs past `page`. nil when it does not, and in older data.
     public var continuation: [PageRects]?
@@ -62,11 +65,12 @@ public struct Annotation: Identifiable, Codable, Sendable, Hashable {
     public var messages: [ChatMessage]
     public var createdAt: Date
 
-    public init(id: String = "margin-" + UUID().uuidString, kind: Kind, page: Int, text: String = "", rects: [PercentRect] = [], continuation: [PageRects]? = nil, frame: PercentRect? = nil, color: HighlightColor = .yellow, note: String = "", prompt: String? = nil, messages: [ChatMessage] = [], createdAt: Date = .now) {
+    public init(id: String = "margin-" + UUID().uuidString, kind: Kind, page: Int, text: String = "", before: String? = nil, rects: [PercentRect] = [], continuation: [PageRects]? = nil, frame: PercentRect? = nil, color: HighlightColor = .yellow, note: String = "", prompt: String? = nil, messages: [ChatMessage] = [], createdAt: Date = .now) {
         self.id = id
         self.kind = kind
         self.page = page
         self.text = text
+        self.before = before
         self.rects = rects
         self.continuation = continuation
         self.frame = frame

@@ -5,7 +5,9 @@ import ScholarCore
 /// page, so scrolling and zooming move it without redrawing.
 final class PageOverlayView: NSView {
     private(set) weak var page: PDFPage?
-    let displayBox: PDFDisplayBox
+    /// Read live: the reader's margin crop switches to another box.
+    private let displayBox: @MainActor () -> PDFDisplayBox
+    private var laidOut: (box: CGRect, rotation: Int)?
     private(set) var content = PageAnnotations()
     private(set) var activeID: String?
     private(set) var notes: [String: NoteView] = [:]
@@ -23,7 +25,7 @@ final class PageOverlayView: NSView {
     private var zoom: CGFloat
     private(set) var hovered: (id: String, passage: String)?
 
-    init(page: PDFPage, displayBox: PDFDisplayBox, zoom: CGFloat, noteActions: NoteView.Actions) {
+    init(page: PDFPage, displayBox: @escaping @MainActor () -> PDFDisplayBox, zoom: CGFloat, noteActions: NoteView.Actions) {
         self.page = page
         self.displayBox = displayBox
         self.zoom = zoom
@@ -102,7 +104,7 @@ final class PageOverlayView: NSView {
     private var shownBox: CGRect {
         guard let page else { return .zero }
         let media = page.bounds(for: .mediaBox)
-        let box = page.bounds(for: displayBox).intersection(media)
+        let box = page.bounds(for: displayBox()).intersection(media)
         return box.isEmpty ? media : box
     }
 
@@ -112,9 +114,19 @@ final class PageOverlayView: NSView {
         if changed { needsLayout = true }
     }
 
+    /// The page's box or rotation can change while the view keeps its size.
+    func syncGeometry() {
+        if let page, let laidOut, laidOut.box != shownBox || laidOut.rotation != page.rotation { layOut() }
+    }
+
     override func layout() {
         super.layout()
+        layOut()
+    }
+
+    private func layOut() {
         guard let page else { return }
+        laidOut = (shownBox, page.rotation)
         marks.frame = bounds
         let geometry = AnnotationGeometry(page: page)
         let size = geometry.displaySize
@@ -319,7 +331,9 @@ private final class MarksView: NSView {
         for shape in shapes {
             guard let badge = shape.badge else { continue }
             let place = CGAffineTransform(translationX: badge.midX, y: badge.midY).rotated(by: pageRotation * .pi / 180)
-            paths[HighlightPalette.outline(shape.fill), default: CGMutablePath()].addPath(Self.bubble, transform: place)
+            let color = HighlightPalette.outline(shape.fill), path = paths[color] ?? CGMutablePath()
+            path.addPath(Self.bubble, transform: place)
+            paths[color] = path
         }
         return paths.map { color, path in
             let layer = CAShapeLayer()

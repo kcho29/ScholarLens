@@ -35,7 +35,7 @@ public final class AnnotationEditor {
     public func perform(_ action: SelectionAction, on selection: TextSelection, continuation: [PageRects] = []) -> Annotation? {
         let text = selection.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return nil }
-        var annotation = Annotation(kind: .highlight, page: selection.page, text: text, rects: selection.rects, continuation: continuation.isEmpty ? nil : continuation)
+        var annotation = Annotation(kind: .highlight, page: selection.page, text: text, before: selection.before, rects: selection.rects, continuation: continuation.isEmpty ? nil : continuation)
         let name: String
         switch action {
         case .copy:

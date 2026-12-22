@@ -140,12 +140,16 @@ final class NoteView: NSView, NSTextViewDelegate {
     override func updateLayer() {
         guard isStale, bounds.width > 0 else { return }
         isStale = false
-        let image = NSImage(size: bounds.size, flipped: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.paint() }
-            return true
-        }
-        let scale = (window?.backingScaleFactor ?? 2) * max(1, frame.width * zoom / Self.width)
-        effectiveAppearance.performAsCurrentDrawingAppearance { layer?.contents = image.layerContents(forContentsScale: scale) }
+        // Drawn into a bitmap at once: an NSImage would draw later, in the wrong light or dark mode.
+        let scale = window?.backingScaleFactor ?? 2
+        guard let context = CGContext(data: nil, width: Int(ceil(bounds.width * scale)), height: Int(ceil(bounds.height * scale)), bitsPerComponent: 8, bytesPerRow: 0, space: window?.colorSpace?.cgColorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
+        context.translateBy(x: 0, y: CGFloat(context.height))
+        context.scaleBy(x: scale, y: -scale)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
+        effectiveAppearance.performAsCurrentDrawingAppearance { paint() }
+        NSGraphicsContext.restoreGraphicsState()
+        layer?.contents = context.makeImage()
     }
 
     override func viewDidChangeBackingProperties() {
@@ -279,7 +283,9 @@ final class NoteView: NSView, NSTextViewDelegate {
     }
 
     private func makeEditor() -> (NSScrollView, NSTextView) {
-        let textView = NoteTextView(frame: CGRect(x: 0, y: 0, width: Self.width - 2 * Self.inset, height: 17))
+        // The height is measured with a layout manager, which the newer text system does not have.
+        let textView = NoteTextView(usingTextLayoutManager: false)
+        textView.frame = CGRect(x: 0, y: 0, width: Self.width - 2 * Self.inset, height: 17)
         textView.delegate = self
         textView.string = text
         textView.font = Self.font
@@ -290,13 +296,17 @@ final class NoteView: NSView, NSTextViewDelegate {
         textView.textContainerInset = .zero
         textView.textContainer?.lineFragmentPadding = 0
         textView.textContainer?.widthTracksTextView = true
+        textView.textContainer?.heightTracksTextView = false
+        textView.textContainer?.size = CGSize(width: textView.frame.width, height: .greatestFiniteMagnitude)
+        textView.maxSize = CGSize(width: textView.frame.width, height: .greatestFiniteMagnitude)
         textView.isVerticallyResizable = true
         textView.isHorizontallyResizable = false
         textView.autoresizingMask = [.width]
         textView.setAccessibilityLabel("Note")
         textView.finish = { [weak self] saving in saving ? self?.commit() : self?.cancel() }
 
-        let scroll = NSScrollView()
+        // Sized before it takes the text view, which would otherwise grow with it and stop wrapping.
+        let scroll = NSScrollView(frame: textView.frame)
         scroll.documentView = textView
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true

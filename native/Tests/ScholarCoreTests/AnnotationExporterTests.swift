@@ -72,6 +72,14 @@ import Testing
         #expect(AnnotationExporter.inReadingOrder(list, text: text).map(\.text) == ["left\ntop", "left bottom", "right top", "right bottom"])
     }
 
+    @Test func repeatedWordsAreOrderedByWhatStandsBefore() {
+        let text = DocumentText(pages: [.init(number: 1, text: "model one, then two, then model three")])
+        var late = mark("model", x: 5, y: 10)
+        late.before = "one, then two, then "
+        let list = [late, mark("two", x: 60, y: 10)]
+        #expect(AnnotationExporter.inReadingOrder(list, text: text).map(\.text) == ["two", "model"])
+    }
+
     @Test func nothingToExportIsStillAValidFile() {
         #expect(AnnotationExporter.markdown(for: document, annotations: []).hasSuffix("No annotations.\n"))
     }

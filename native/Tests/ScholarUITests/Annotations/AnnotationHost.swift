@@ -1,6 +1,7 @@
 import AppKit
 import PDFKit
 import ScholarCore
+import Testing
 @testable import ScholarUI
 
 /// A plain PDF view in a window far off screen, driven with real events.
@@ -135,6 +136,16 @@ final class AnnotationHost {
         let found = document.findString(text, withOptions: []).first!
         pdfView.setCurrentSelection(found, animate: false)
         await wait()
+    }
+
+    /// The open text editor, once it has focus.
+    func editor() async throws -> NSTextView {
+        await until { self.window.firstResponder is NSTextView }
+        return try #require(window.firstResponder as? NSTextView)
+    }
+
+    func type(_ text: String) async throws {
+        try await editor().insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
     }
 
     func note(_ id: String, page: Int = 1) -> NoteView? { controller.overlays[page - 1]?.notes[id] }
