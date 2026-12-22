@@ -68,7 +68,7 @@ struct ProjectChatContent: View {
         HStack(spacing: Space.xs) {
             scopeMenu(title)
             // Beside the title, so that a long project name cannot push it out.
-            Text("(\(count))").monospacedDigit().layoutPriority(1)
+            Text("(\(count))").monospacedDigit().layoutPriority(1).accessibilityLabel("\(count) documents")
         }
         .accessibilityElement(children: .contain)
     }

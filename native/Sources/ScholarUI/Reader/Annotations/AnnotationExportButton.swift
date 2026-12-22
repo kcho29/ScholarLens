@@ -12,10 +12,12 @@ public struct AnnotationExportButton: View {
 
     public var body: some View {
         let annotations = model.annotations(for: session.document.id)
-        Button("Export Annotations…", systemImage: "square.and.arrow.up") {
+        Button("Export Annotations…", systemImage: "square.and.arrow.up") { session.isExporting = true }
+        .onChange(of: session.isExporting) {
+            guard session.isExporting else { return }
+            session.isExporting = false
             file = MarkdownFile(text: AnnotationExporter.markdown(for: session.document, annotations: annotations, text: session.text))
         }
-        .keyboardShortcut("e", modifiers: [.command, .shift])
         .disabled(annotations.isEmpty)
         .help("Export annotations as Markdown (⇧⌘E)")
         .fileExporter(

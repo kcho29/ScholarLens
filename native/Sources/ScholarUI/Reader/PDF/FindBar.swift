@@ -11,6 +11,7 @@ struct FindBar: View {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
             TextField("Find in document", text: $find.query)
                 .textFieldStyle(.plain)
+                .accessibilityLabel("Find in document")
                 .focused($isFocused)
                 .onKeyPress(keys: [.return], phases: [.down, .repeat]) { press in
                     press.modifiers.contains(.shift) ? find.previous() : find.next()

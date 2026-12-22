@@ -69,6 +69,7 @@ final class PDFReaderController {
         zoom = Self.sharedZoom
         crop = preferences.crop
         configureView()
+        session.commands = self
     }
 
     private func configureView() {
@@ -177,6 +178,7 @@ final class PDFReaderController {
         keyMonitor = nil
         session.renderCurrentPage = nil
         session.thumbnail = nil
+        if session.commands === self { session.commands = nil }
         session.selection = nil
         session.isFullScreen = false
         annotations?.invalidate()
@@ -590,6 +592,26 @@ final class PDFReaderController {
         }
         return true
     }
+}
+
+extension PDFReaderController: ReaderCommands {
+    func can(_ shortcut: ReaderShortcut) -> Bool {
+        guard phase == .ready else { return false }
+        return switch shortcut {
+        case .previousPage: canGoBack
+        case .nextPage: canGoForward
+        case .zoomIn: scale < PageZoom.range.upperBound
+        case .zoomOut: scale > PageZoom.smallestStep
+        case .findNext, .findPrevious: !find.matches.isEmpty
+        default: true
+        }
+    }
+
+    var shownLayout: PageLayout? { layout }
+    var canAddNote: Bool { phase == .ready && annotations != nil }
+    func addNote() { annotations?.addNoteInView() }
+    func perform(_ action: SelectionAction) { annotations?.perform(action) }
+    func showActions(input: SelectionInput?) { annotations?.showActions(input: input) }
 }
 
 /// Follows links out of the document. A PDF can name any scheme, so only web and mail links open.

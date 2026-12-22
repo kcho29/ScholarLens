@@ -43,6 +43,7 @@ struct QuickOpenView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeight($0) }
         .frame(maxHeight: .infinity, alignment: .top)
         .background(Color(nsColor: .windowBackgroundColor))
+        .readableText()
     }
 
     private var list: some View {
@@ -125,7 +126,7 @@ private struct QuickOpenRow: View {
     }
 
     private var primary: Color { isSelected ? Color(nsColor: .alternateSelectedControlTextColor) : .primary }
-    private var secondary: Color { isSelected ? Color(nsColor: .alternateSelectedControlTextColor).opacity(0.8) : .secondary }
+    private var secondary: Color { isSelected ? Color(nsColor: .alternateSelectedControlTextColor).opacity(0.9) : .secondaryText }
 
     private var title: Text {
         item.matches.isEmpty ? Text(item.title) : Text(stressed(item.title, item.matches, plain: primary))
@@ -188,7 +189,8 @@ struct QuickOpenField: NSViewRepresentable {
         field.focusRingType = .none
         field.font = .preferredFont(forTextStyle: .title2)
         field.placeholderString = "Find documents, text and commands"
-        field.setAccessibilityLabel("Quick open")
+        // The cell is what VoiceOver reads.
+        field.cell?.setAccessibilityLabel("Quick open")
         field.cell?.isScrollable = true
         field.cell?.wraps = false
         field.delegate = context.coordinator

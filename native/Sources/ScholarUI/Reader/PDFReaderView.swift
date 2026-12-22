@@ -115,12 +115,13 @@ private struct PasswordView: View {
             HStack {
                 SecureField("Password", text: $password)
                     .textFieldStyle(.roundedBorder)
+                    .accessibilityLabel("Password")
                     .frame(width: 220)
                     .focused($isFocused)
                     .onSubmit(submit)
                 Button("Unlock", action: submit).keyboardShortcut(.defaultAction).disabled(password.isEmpty)
             }
-            if wrongPassword { Text("That password didn’t work. Try again.").foregroundStyle(.red) }
+            if wrongPassword { Text("That password didn’t work. Try again.").foregroundStyle(ErrorText()) }
         }
         .multilineTextAlignment(.center)
         .padding(Space.l)

@@ -83,7 +83,7 @@ struct SlideLayout: Equatable, Sendable {
 
 enum SlideText {
     /// The string is the paragraphs joined by line breaks, which find relies on, or a short remark when there are none.
-    static func body(of slide: Presentation.Slide, fontSize: CGFloat, ink: NSColor = .labelColor, faint: NSColor = .secondaryLabelColor) -> NSAttributedString {
+    static func body(of slide: Presentation.Slide, fontSize: CGFloat, ink: NSColor = .labelColor, faint: NSColor = .secondaryText) -> NSAttributedString {
         let style = NSMutableParagraphStyle()
         style.paragraphSpacing = fontSize * 0.45
         style.lineHeightMultiple = 1.1

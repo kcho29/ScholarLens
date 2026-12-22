@@ -20,11 +20,11 @@ struct ReaderControls: View {
         HStack(spacing: Space.m) {
             HStack(spacing: Space.xs) {
                 Button("Previous page", systemImage: "chevron.left") { reader.previousPage() }
-                    .help("Previous page (←)")
+                    .help("Previous page (← or ⌥⌘←)")
                     .disabled(!reader.canGoBack)
                 PageField(reader: reader)
                 Button("Next page", systemImage: "chevron.right") { reader.nextPage() }
-                    .help("Next page (→)")
+                    .help("Next page (→ or ⌥⌘→)")
                     .disabled(!reader.canGoForward)
             }
             if showsSpacers { Spacer(minLength: 0) }
@@ -49,7 +49,7 @@ struct ReaderControls: View {
                 @Bindable var annotations = annotations
                 Toggle("Add note", systemImage: "note.text.badge.plus", isOn: $annotations.isPlacingNote)
                     .toggleStyle(.button)
-                    .help("Add note: click where it should go")
+                    .help("Add note: click where it should go (⌃⌘M adds one in the middle)")
                 AnnotationExportButton(session: reader.session)
             }
             Button("Find", systemImage: "magnifyingglass") { reader.find.isPresented ? reader.find.close() : reader.showFind() }
@@ -87,7 +87,7 @@ struct ReaderControls: View {
             Label("Page layout", systemImage: reader.layout.symbol)
         }
         .fixedSize()
-        .help("Page layout: \(reader.layout.title) (⌃⌘1, 2 or 3)")
+        .help("Page layout: \(reader.layout.title) (⌘1, ⌘2 or ⌘3)")
     }
 }
 
@@ -125,6 +125,7 @@ private struct PageField: View {
                 .textFieldStyle(.roundedBorder)
                 .multilineTextAlignment(.center)
                 .monospacedDigit()
+                .accessibilityLabel("Page")
                 .frame(width: 76)
                 .focused($isFocused)
                 .onSubmit {
