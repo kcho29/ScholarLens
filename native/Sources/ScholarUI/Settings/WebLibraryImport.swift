@@ -37,12 +37,14 @@ final class WebLibraryImport {
         state = .importing
         await app.flush()
         let before = app.settings.provider
-        let services = app.services
         let result: Result<WebImportReport, Error>
-        do { result = .success(try await WebLibraryImporter(store: services.store, secrets: services.secrets).importLibrary(from: folder)) }
-        catch { result = .failure(error) }
-        // A failed import may have saved some items already, so reload either way.
-        await app.reload()
+        do { result = .success(try await WebLibraryImporter(secrets: app.services.secrets, merge: { try await app.merge($0) }).importLibrary(from: folder)) }
+        catch {
+            result = .failure(error)
+            // The record that failed may be in memory only.
+            await app.load()
+        }
+        await app.flush()
         app.settingsEditor.settingsWereReplaced()
         switch result {
         case .success(let report):

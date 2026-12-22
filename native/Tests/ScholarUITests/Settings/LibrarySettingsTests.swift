@@ -67,7 +67,7 @@ import Testing
         let document = Document(name: "a.txt", kind: .text)
         await app.addDocument(document, data: Data())
         for round in 1...20 {
-            let reload = Task { await app.reload() }
+            let reload = Task { await app.load() }
             for _ in 0..<round { await Task.yield() }
             app.addAnnotation(Annotation(kind: .comment, page: round), to: document.id)
             await reload.value

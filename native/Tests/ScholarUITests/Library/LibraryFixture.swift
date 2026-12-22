@@ -29,6 +29,7 @@ actor FailingStore: LibraryStore {
     func save(_ session: TutorSession?, for documentID: String) async throws { await inner.save(session, for: documentID) }
     func save(readingPositions: [String: Int]) async throws { await inner.save(readingPositions: readingPositions) }
     func save(_ settings: AppSettings) async throws { await inner.save(settings) }
+    func merge(_ record: ImportedRecord) async throws -> MergeResult { try await inner.merge(record) }
 }
 
 /// A library on temporary storage, and a folder of files to bring into it.

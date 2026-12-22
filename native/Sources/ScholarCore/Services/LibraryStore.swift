@@ -28,9 +28,23 @@ public protocol LibraryStore: Sendable {
     func save(_ session: TutorSession?, for documentID: String) async throws
     func save(readingPositions: [String: Int]) async throws
     func save(_ settings: AppSettings) async throws
+    /// Reads, combines and writes one record with nothing else in between. It has no default because it cannot be
+    /// built safely from the other requirements.
+    func merge(_ record: ImportedRecord) async throws -> MergeResult
 }
 
 public protocol SecretStore: Sendable {
     func geminiKey() -> String?
     func setGeminiKey(_ key: String?) throws
+    /// Saves an imported key unless there is one already.
+    func mergeGeminiKey(_ key: String) throws -> MergeResult
+}
+
+extension SecretStore {
+    /// Two steps, so only for stores that nothing else writes to at the same time.
+    public func mergeGeminiKey(_ key: String) throws -> MergeResult {
+        if let existing = geminiKey() { return existing == key ? .unchanged : .conflict }
+        try setGeminiKey(key)
+        return .added(1)
+    }
 }

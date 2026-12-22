@@ -51,10 +51,14 @@ public actor FileLibraryStore: LibraryStore {
         snapshot.annotations = try owned(in: .annotations, owner: "", template: RecordTemplate.annotations, name: Self.filename)
         snapshot.chats = try owned(in: .chats, owner: .document(""), template: RecordTemplate.messages, name: Self.filename)
         snapshot.tutorSessions = try owned(in: .tutor, owner: "", template: RecordTemplate.tutorSession, name: Self.filename)
-        snapshot.readingPositions = try single(positionsURL) { try JSONDecoder().decode([String: Int].self, from: $0) } ?? [:]
+        snapshot.readingPositions = try loadPositions()
         snapshot.settings = try loadSettings()
         snapshot.damagedRecords = setAsideRecords
         return snapshot
+    }
+
+    private func loadPositions() throws -> [String: Int] {
+        try single(positionsURL) { try JSONDecoder().decode([String: Int].self, from: $0) } ?? [:]
     }
 
     private func loadSettings() throws -> AppSettings {
@@ -133,6 +137,68 @@ public actor FileLibraryStore: LibraryStore {
     public func save(readingPositions: [String: Int]) throws { try write(readingPositions, to: positionsURL) }
 
     public func save(_ settings: AppSettings) throws { try write(settings, to: settingsURL) }
+
+    // MARK: Merging
+
+    /// Runs without suspending, so no other write can land between reading a record and replacing it.
+    public func merge(_ record: ImportedRecord) throws -> MergeResult {
+        try checkSchema()
+        var library = try stored(for: record)
+        let result = library.merge(record)
+        guard case .added = result else { return result }
+        switch record {
+        case .project(let project): try save(project)
+        case .document(_, let file):
+            guard let data = try? Data(contentsOf: file, options: .mappedIfSafe) else { return .unreadableFile }
+            for document in library.documents { try save(document, data: data) }
+        case .annotations(_, let id): try save(library.annotations[id] ?? [], for: id)
+        case .chat(_, let key): try save(library.chats[key] ?? [], for: key)
+        case .tutorSession(_, let id): try save(library.tutorSessions[id], for: id)
+        case .readingPositions: try save(readingPositions: library.readingPositions)
+        case .settings: try save(library.settings)
+        }
+        return result
+    }
+
+    /// Only the part of the library that merging this record looks at.
+    private func stored(for record: ImportedRecord) throws -> LibrarySnapshot {
+        var library = LibrarySnapshot()
+        func addProject(_ id: String) throws {
+            if let project = try self.record(in: .projects, Self.filename(for: id), template: RecordTemplate.project) { library.projects.append(project) }
+        }
+        func addDocument(_ id: String) throws {
+            if let document = try self.record(in: .documents, Self.filename(for: id), template: RecordTemplate.document) { library.documents.append(document) }
+        }
+        switch record {
+        case .project(let project):
+            try addProject(project.id)
+        case .document(let document, _):
+            try addDocument(document.id)
+            if let id = document.projectID { try addProject(id) }
+        case .annotations(_, let id):
+            try addDocument(id)
+            library.annotations[id] = try self.record(in: .annotations, Self.filename(for: id), template: Owned(owner: id, value: RecordTemplate.annotations))?.value
+        case .chat(_, let key):
+            switch key {
+            case .project(let id): try addProject(id)
+            case .document(let id): try addDocument(id)
+            }
+            library.chats[key] = try self.record(in: .chats, Self.filename(for: key), template: Owned(owner: key, value: RecordTemplate.messages))?.value
+        case .tutorSession(_, let id):
+            try addDocument(id)
+            library.tutorSessions[id] = try self.record(in: .tutor, Self.filename(for: id), template: Owned(owner: id, value: RecordTemplate.tutorSession))?.value
+        case .readingPositions(let positions):
+            for id in positions.keys { try addDocument(id) }
+            library.readingPositions = try loadPositions()
+        case .settings:
+            library.settings = try loadSettings()
+        }
+        return library
+    }
+
+    private func record<T: Codable>(in folder: Folder, _ name: String, template: T) throws -> T? {
+        try single(url(folder, name)) { try RecordCoding.decode($0, template: template) }
+    }
 
     // MARK: Names
 
