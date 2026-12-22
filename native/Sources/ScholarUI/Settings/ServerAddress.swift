@@ -57,7 +57,7 @@ func fetchServerModels(_ endpoint: String) async -> [String] {
         struct Entry: Decodable { var id: String }
         var data: [Entry]
     }
-    guard let url = URL(string: endpoint + "/models") else { return [] }
+    guard let url = URL(string: endpoint + "/models"), !url.exposesPassword else { return [] }
     let request = URLRequest(url: url, timeoutInterval: 10)
     guard let (data, response) = try? await URLSession.shared.data(for: request),
           (response as? HTTPURLResponse)?.statusCode == 200,

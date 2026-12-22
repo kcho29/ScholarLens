@@ -47,7 +47,7 @@ struct PromptParityTests {
 
     @Test func chatRequestsMatchTheWebApp() throws {
         let endpoint = try ChatTarget.endpoint("http://x/v1", model: "m")
-        let gemini = try ChatTarget.gemini(baseURL: URL(string: "http://x")!, model: "gemini-2.5-flash", key: "k")
+        let gemini = try ChatTarget.gemini(baseURL: URL(string: "https://x")!, model: "gemini-2.5-flash", key: "k")
         let expected = try #require(bodies["chats"] as? [NSDictionary])
         #expect(capture.chats.count > 20)
         for (chat, web) in zip(capture.chats, expected) {
@@ -98,7 +98,7 @@ struct PromptParityTests {
 
     /// The web app repeats the image on every user message for Gemini; one copy on the last is enough.
     @Test func geminiGetsTheImageOnlyOnTheLastUserMessage() throws {
-        let gemini = try ChatTarget.gemini(baseURL: URL(string: "http://x")!, model: "g", key: "k")
+        let gemini = try ChatTarget.gemini(baseURL: URL(string: "https://x")!, model: "g", key: "k")
         let jpeg = Data([0xFF, 0xD8, 0xFF, 0xE0])
         let request = ChatRequest(messages: [.init(role: .user, content: "a"), .init(role: .assistant, content: "b"), .init(role: .user, content: "c")], image: jpeg)
         let contents = try #require(try body(gemini, request)["contents"] as? [[String: Any]])

@@ -9,6 +9,7 @@ public enum ImportError: LocalizedError, Equatable {
     case offline
     case hostNotFound(String)
     case insecure(String)
+    case passwordOverHTTP(String)
     case connectionFailed(String)
     case damagedPDF
     case unreadablePage
@@ -26,7 +27,8 @@ public enum ImportError: LocalizedError, Equatable {
         case .timedOut: "The site took too long to answer. Try again later."
         case .offline: "You appear to be offline. Check your connection and try again."
         case .hostNotFound(let host): "No site was found at \(host). Check the link and try again."
-        case .insecure(let host): "A secure connection to \(host) could not be made."
+        case .insecure(let host): "A secure connection to \(host) could not be made. Its certificate may have expired. If you trust the site, open the page in your browser, save it as a PDF and add that file."
+        case .passwordOverHTTP(let host): "\(host) is not encrypted, so the user name and password in the link were not sent."
         case .connectionFailed(let host): "\(host) could not be reached. Try again later."
         case .damagedPDF: "The PDF at that link is damaged and could not be opened."
         case .unreadablePage: "No readable article was found on that page. If it needs a sign-in or loads its text with scripts, save it as a PDF from your browser and add that file."
@@ -40,7 +42,7 @@ public enum ImportError: LocalizedError, Equatable {
         case .timedOut: self = .timedOut
         case .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed, .internationalRoamingOff: self = .offline
         case .cannotFindHost, .dnsLookupFailed: self = .hostNotFound(host)
-        case .appTransportSecurityRequiresSecureConnection, .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasBadDate,
+        case .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasBadDate,
              .serverCertificateHasUnknownRoot, .serverCertificateNotYetValid, .clientCertificateRejected, .clientCertificateRequired: self = .insecure(host)
         case .unsupportedURL, .badURL: self = .unsupportedLink
         default: self = .connectionFailed(host)

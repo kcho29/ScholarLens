@@ -207,8 +207,6 @@ public struct LiveChatService: ChatService {
             return ChatError.timedOut
         case .notConnectedToInternet where target.provider != .builtIn:
             return ChatError.offline
-        case .appTransportSecurityRequiresSecureConnection:
-            return ChatError.insecureEndpoint(target.name)
         default:
             break
         }

@@ -6,10 +6,13 @@ public struct TextSelection: Sendable, Hashable {
     public var text: String
     public var page: Int
     public var rects: [PercentRect]
-    public init(text: String, page: Int, rects: [PercentRect] = []) {
+    /// About 100 characters of page text just before the selection. Copy it to `Annotation.before`.
+    public var before: String?
+    public init(text: String, page: Int, rects: [PercentRect] = [], before: String? = nil) {
         self.text = text
         self.page = page
         self.rects = rects
+        self.before = before
     }
 }
 
