@@ -36,6 +36,7 @@ public final class StreamingReply {
     @ObservationIgnored private var received = ""
     @ObservationIgnored private var markdown = MarkdownStream(pageCount: 0)
     @ObservationIgnored private var pageCount = 0
+    @ObservationIgnored private var documents = LinkedDocuments.none
     @ObservationIgnored private var source: Source?
     @ObservationIgnored private var onEnd: ((ChatMessage) -> Void)?
 
@@ -57,6 +58,15 @@ public final class StreamingReply {
         self.onEnd = onEnd
         run()
         return true
+    }
+
+    /// For a chat about several documents: where page references lead. Can change while the answer arrives.
+    public func link(to documents: LinkedDocuments) {
+        guard documents != self.documents else { return }
+        self.documents = documents
+        guard isActive else { return }
+        markdown = MarkdownStream(pageCount: pageCount, documents: documents)
+        document = markdown.update(text, isComplete: false)
     }
 
     /// Asks again after a failure, or for an answer that was discarded.
@@ -85,7 +95,7 @@ public final class StreamingReply {
         text = ""
         isCutOff = false
         document = MarkdownDocument()
-        markdown = MarkdownStream(pageCount: pageCount)
+        markdown = MarkdownStream(pageCount: pageCount, documents: documents)
         messageID = UUID().uuidString
     }
 
@@ -142,7 +152,7 @@ public final class StreamingReply {
         if case .failed = outcome { return }
         guard !received.allSatisfy(\.isWhitespace) else { return }
         // The transcript shows the saved message next. This spares it building the same thing again.
-        document.remember(as: text, pageCount: pageCount)
+        document.remember(as: text, pageCount: pageCount, documents: documents)
         onEnd?(ChatMessage(id: messageID, role: .assistant, content: text))
     }
 }

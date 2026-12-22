@@ -5,6 +5,8 @@ import SwiftUI
 struct ChatActions {
     var openPage: ((Int) -> Void)?
     var quote: ((String) -> Void)?
+    /// For links that name their document.
+    var openDocumentPage: ((String, Int) -> Void)?
 }
 
 extension EnvironmentValues {
@@ -240,7 +242,7 @@ final class ChatTextView: NSTextView, NSTextViewDelegate {
     func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
         guard let url = link as? URL else { return true }
         if let page = LinkFinder.page(url) {
-            actions.openPage?(page)
+            if let document = LinkFinder.document(url) { actions.openDocumentPage?(document, page) } else { actions.openPage?(page) }
         } else if let url = LinkFinder.webURL(url.absoluteString) {
             openAddress(url)
         }
