@@ -35,8 +35,8 @@ struct LibrarySettings: View {
                     }
                     Spacer(minLength: Space.m)
                     Button("Choose folder…") { isPicking = true }
-                        .keyboardShortcut("i")
-                        .help("Choose folder (⌘I)")
+                        .keyboardShortcut("o", modifiers: [.command, .control])
+                        .help("Choose folder (⌃⌘O)")
                         .disabled(webImport.state == .importing || !app.isLoaded)
                 }
                 importResult

@@ -38,6 +38,7 @@ public final class AppModel {
 
     /// Drafts and answers in progress. They outlive the views that show them.
     @ObservationIgnored public let conversations = Conversations()
+    @ObservationIgnored let paneActions = PaneActions()
     @ObservationIgnored public let services: AppServices
     @ObservationIgnored private var lastWrite: Task<Void, Never>?
     @ObservationIgnored private var writeCount = 0

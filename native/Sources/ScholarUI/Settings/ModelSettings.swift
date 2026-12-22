@@ -146,8 +146,8 @@ private struct ConnectionRow: View {
                 Button("Cancel") { editor.clearConnection() }
             } else {
                 Button("Test connection") { editor.testConnection() }
-                    .keyboardShortcut("t")
-                    .help("Test connection (⌘T)")
+                    .keyboardShortcut("t", modifiers: [.command, .control])
+                    .help("Test connection (⌃⌘T)")
             }
         }
         .accessibilityElement(children: .contain)

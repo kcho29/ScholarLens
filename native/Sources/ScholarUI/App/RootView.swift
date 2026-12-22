@@ -26,11 +26,11 @@ public struct RootView: View {
                     .toolbar {
                         ToolbarItem(placement: .navigation) {
                             Button("Library", systemImage: "chevron.backward") { model.closeReader() }
-                                .help("Back to the library")
+                                .help("Back to the library (⌘[)")
                         }
                         ToolbarItem(placement: .primaryAction) {
                             Button("Side panel", systemImage: "sidebar.trailing") { library.showsRail.toggle() }
-                                .help(library.showsRail ? "Hide notes and chat" : "Show notes and chat")
+                                .help(library.showsRail ? "Hide notes and chat (⌃⌘I)" : "Show notes and chat (⌃⌘I)")
                         }
                     }
             } else {
@@ -40,6 +40,7 @@ public struct RootView: View {
         .frame(minWidth: 900, minHeight: 560)
         .modifier(LibraryDialogs())
         .quickOpen()
+        .background(WindowObserver(onActivate: { library.isWindowActive = true }, onLeave: { library.isWindowActive = false }, onClose: {}))
         .onChange(of: model.reader?.activeAnnotationID) { _, id in
             // Its thread or note is in the side panel.
             if id != nil { library.showsRail = true }
