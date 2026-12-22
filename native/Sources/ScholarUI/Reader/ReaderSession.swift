@@ -6,10 +6,14 @@ public struct TextSelection: Sendable, Hashable {
     public var text: String
     public var page: Int
     public var rects: [PercentRect]
-    public init(text: String, page: Int, rects: [PercentRect] = []) {
+    /// UTF-16 offset of the selection in the page's text, once leading whitespace is dropped and every
+    /// run of whitespace is one space. Tells repeated words apart. nil when unknown.
+    public var offset: Int?
+    public init(text: String, page: Int, rects: [PercentRect] = [], offset: Int? = nil) {
         self.text = text
         self.page = page
         self.rects = rects
+        self.offset = offset
     }
 }
 
@@ -36,6 +40,8 @@ public final class ReaderSession {
 
     public var railTab: RailTab = .marginalia
     public var activeAnnotationID: String?
+    /// Set by viewers with a full-screen mode, so the window can hide what surrounds the page.
+    public var isFullScreen = false
     /// Quoted into the composer of whichever chat is showing.
     public var pendingQuote: String?
 

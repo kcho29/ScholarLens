@@ -4,8 +4,126 @@ import SwiftUI
 struct PDFReaderView: View {
     @Environment(AppModel.self) private var model
     let session: ReaderSession
+    @State private var reader: PDFReaderController?
 
     var body: some View {
-        ContentUnavailableView("PDF", systemImage: "hammer")
+        Group {
+            if let reader { PDFReaderContent(reader: reader, session: session) } else { Color.clear }
+        }
+        .onAppear { if reader == nil { reader = PDFReaderController(session: session, model: model) } }
+        .onDisappear {
+            reader?.close()
+            reader = nil
+        }
+    }
+}
+
+struct PDFReaderContent: View {
+    @Environment(AppModel.self) private var model
+    let reader: PDFReaderController
+    let session: ReaderSession
+    @State private var showsCrop = false
+    @State private var isOverControls = false
+
+    var body: some View {
+        content
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .task { await reader.open() }
+            .onChange(of: session.navigation?.token, initial: true) {
+                if let page = session.navigation?.page { reader.go(to: page) }
+            }
+            .windowToolbarFullScreenVisibility(.onHover)
+    }
+
+    @ViewBuilder private var content: some View {
+        switch reader.phase {
+        case .loading:
+            ProgressView("Opening…").controlSize(.small)
+        case let .locked(wrongPassword):
+            PasswordView(name: session.document.name, wrongPassword: wrongPassword, unlock: reader.unlock)
+        case let .failed(error):
+            ContentUnavailableView {
+                Label(error.title, systemImage: "exclamationmark.triangle")
+            } description: {
+                Text(error.advice)
+            } actions: {
+                Button("Try again") { Task { await reader.open() } }
+                Button("Back to library") { model.closeReader() }
+            }
+        case .ready:
+            VStack(spacing: 0) {
+                if !reader.isFullScreen {
+                    ReaderControls(reader: reader, showsCrop: $showsCrop)
+                        .padding(.horizontal, Space.m)
+                        .frame(height: 36)
+                        .background(.bar)
+                    Divider()
+                }
+                if reader.find.isPresented {
+                    FindBar(find: reader.find, focusRequest: reader.findFieldFocus)
+                    Divider()
+                }
+                HStack(spacing: 0) {
+                    if reader.navigator != nil {
+                        NavigatorView(reader: reader, session: session).frame(width: 200)
+                        Divider()
+                    }
+                    PDFCanvas(view: reader.pdfView)
+                        .overlay(alignment: .bottom) { if reader.isFullScreen { floatingControls } }
+                }
+            }
+            .onContinuousHover { _ in reader.idle.pointerMoved() }
+        }
+    }
+
+    private var floatingControls: some View {
+        ReaderControls(reader: reader, showsCrop: $showsCrop)
+            .padding(.horizontal, Space.m)
+            .padding(.vertical, Space.s)
+            .frame(maxWidth: 620)
+            .background(.regularMaterial, in: .rect(cornerRadius: 10))
+            .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(.separator) }
+            .padding(Space.l)
+            .onHover { isOverControls = $0 }
+            .onChange(of: isOverControls || showsCrop) { _, isHeld in reader.idle.isHeld = isHeld }
+            .onDisappear { reader.idle.isHeld = false }
+            .opacity(reader.idle.isVisible ? 1 : 0)
+            .allowsHitTesting(reader.idle.isVisible)
+            .animation(.easeInOut(duration: 0.3), value: reader.idle.isVisible)
+    }
+}
+
+private struct PasswordView: View {
+    let name: String
+    let wrongPassword: Bool
+    let unlock: (String) -> Void
+    @State private var password = ""
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        VStack(spacing: Space.m) {
+            Image(systemName: "lock").font(.largeTitle).foregroundStyle(.secondary).accessibilityHidden(true)
+            Text("“\(name)” is protected").font(.headline)
+            Text("Enter its password to read it. The password is not saved.").foregroundStyle(.secondary)
+            HStack {
+                SecureField("Password", text: $password)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 220)
+                    .focused($isFocused)
+                    .onSubmit(submit)
+                Button("Unlock", action: submit).keyboardShortcut(.defaultAction).disabled(password.isEmpty)
+            }
+            if wrongPassword { Text("That password didn’t work. Try again.").foregroundStyle(.red) }
+        }
+        .multilineTextAlignment(.center)
+        .padding(Space.l)
+        .onAppear { isFocused = true }
+    }
+
+    private func submit() {
+        guard !password.isEmpty else { return }
+        let entered = password
+        password = ""
+        unlock(entered)
     }
 }

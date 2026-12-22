@@ -1,0 +1,162 @@
+import SwiftUI
+
+/// The reader's controls, shown as a bar above the page and floating in full screen.
+struct ReaderControls: View {
+    @Bindable var reader: PDFReaderController
+    @Binding var showsCrop: Bool
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            controls(showsZoomSteps: true, showsSpacers: true)
+            controls(showsZoomSteps: false, showsSpacers: true)
+            ScrollView(.horizontal) { controls(showsZoomSteps: false, showsSpacers: false) }.scrollIndicators(.never)
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(.borderless)
+        .menuStyle(.borderlessButton)
+    }
+
+    private func controls(showsZoomSteps: Bool, showsSpacers: Bool) -> some View {
+        HStack(spacing: Space.m) {
+            Toggle("Contents and pages", systemImage: "sidebar.squares.leading", isOn: Binding(
+                get: { reader.navigator != nil }, set: { reader.navigator = $0 ? .contents : nil }))
+                .toggleStyle(.button)
+                .help("Show contents (⌥⌘3) or pages (⌥⌘2)")
+            if showsSpacers { Spacer(minLength: 0) }
+            HStack(spacing: Space.xs) {
+                Button("Previous page", systemImage: "chevron.left") { reader.previousPage() }
+                    .help("Previous page (←)")
+                    .disabled(!reader.canGoBack)
+                PageField(reader: reader)
+                Button("Next page", systemImage: "chevron.right") { reader.nextPage() }
+                    .help("Next page (→)")
+                    .disabled(!reader.canGoForward)
+            }
+            if showsSpacers { Spacer(minLength: 0) }
+            HStack(spacing: Space.xs) {
+                if showsZoomSteps {
+                    Button("Zoom out", systemImage: "minus.magnifyingglass") { reader.zoomOut() }
+                        .help("Zoom out (⌘−)")
+                        .disabled(reader.scale <= PageZoom.smallestStep)
+                }
+                zoomMenu
+                if showsZoomSteps {
+                    Button("Zoom in", systemImage: "plus.magnifyingglass") { reader.zoomIn() }
+                        .help("Zoom in (⌘+)")
+                        .disabled(reader.scale >= PageZoom.range.upperBound)
+                }
+            }
+            layoutMenu
+            Button("Crop margins", systemImage: "crop") { showsCrop.toggle() }
+                .help("Crop margins")
+                .popover(isPresented: $showsCrop) { CropSlider(reader: reader) }
+            Button("Find", systemImage: "magnifyingglass") { reader.find.isPresented ? reader.find.close() : reader.showFind() }
+                .help("Find in document (⌘F)")
+            Button(reader.isFullScreen ? "Exit full screen" : "Full screen", systemImage: reader.isFullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") { reader.toggleFullScreen() }
+                .help(reader.isFullScreen ? "Exit full screen (F or Esc)" : "Full screen (F)")
+        }
+    }
+
+    private var zoomMenu: some View {
+        Menu {
+            Button("Zoom in") { reader.zoomIn() }
+            Button("Zoom out") { reader.zoomOut() }
+            Divider()
+            Button("Actual size (⌘0)") { reader.setZoom(.scale(1)) }
+            Button("Fit width (⌘9)") { reader.setZoom(.fitWidth) }
+            Button("Fit page (⌥⌘9)") { reader.setZoom(.fitPage) }
+        } label: {
+            Text(reader.scale, format: .percent.precision(.fractionLength(0))).monospacedDigit()
+        }
+        .fixedSize()
+        .help("Zoom level")
+        .accessibilityLabel("Zoom")
+    }
+
+    private var layoutMenu: some View {
+        Menu {
+            Picker("Page layout", selection: Binding(get: { reader.layout }, set: { reader.setLayout($0) })) {
+                ForEach(PageLayout.allCases, id: \.self) { Label($0.title, systemImage: $0.symbol) }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+            .labelStyle(.titleAndIcon)
+        } label: {
+            Label("Page layout", systemImage: reader.layout.symbol)
+        }
+        .fixedSize()
+        .help("Page layout: \(reader.layout.title) (⌃⌘1, 2 or 3)")
+    }
+}
+
+extension PageLayout {
+    var title: String {
+        switch self {
+        case .single: "Single page"
+        case .paired: "Two pages"
+        case .book: "Two pages, cover alone"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .single: "rectangle.portrait"
+        case .paired: "rectangle.split.2x1"
+        case .book: "book"
+        }
+    }
+}
+
+private struct PageField: View {
+    let reader: PDFReaderController
+    @State private var text = ""
+    @FocusState private var isFocused: Bool
+
+    private var shown: String {
+        let spread = reader.spread
+        return spread.count > 1 ? "\(spread.lowerBound)–\(spread.upperBound)" : "\(spread.lowerBound)"
+    }
+
+    var body: some View {
+        HStack(spacing: Space.xs) {
+            TextField("Page", text: $text)
+                .textFieldStyle(.roundedBorder)
+                .multilineTextAlignment(.center)
+                .monospacedDigit()
+                .frame(width: 76)
+                .focused($isFocused)
+                .onSubmit {
+                    reader.go(toTyped: text)
+                    text = shown
+                    reader.pdfView.window?.makeFirstResponder(reader.pdfView)
+                }
+                .onExitCommand {
+                    text = shown
+                    reader.pdfView.window?.makeFirstResponder(reader.pdfView)
+                }
+                .help("Go to page (⌥⌘G)")
+            Text("of \(reader.pageCount)").foregroundStyle(.secondary).monospacedDigit().fixedSize()
+        }
+        .onChange(of: shown, initial: true) { if !isFocused { text = shown } }
+        .onChange(of: isFocused) { if !isFocused { text = shown } }
+        .onChange(of: reader.pageFieldFocus) { isFocused = true }
+    }
+}
+
+private struct CropSlider: View {
+    let reader: PDFReaderController
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s) {
+            HStack {
+                Text("Crop margins")
+                Spacer()
+                Text("\(Int(reader.crop))%").foregroundStyle(.secondary).monospacedDigit()
+            }
+            Slider(value: Binding(get: { reader.crop }, set: { reader.setCrop($0) }), in: 0...15, step: 1) { Text("Crop margins") }
+                .labelsHidden()
+        }
+        .padding(Space.m)
+        .frame(width: 260)
+    }
+}
