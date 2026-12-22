@@ -110,6 +110,14 @@ public actor FileLibraryStore: LibraryStore {
         }
     }
 
+    /// Deletes damaged records that were set aside, except settings, and files that no document owns any more.
+    /// Only for clearing the library: until then they are what a person could recover.
+    public func removeLeftovers() throws {
+        try checkSchema()
+        for url in try contents(of: .damaged) where !url.lastPathComponent.hasPrefix("settings-") { try remove(url) }
+        for url in try contents(of: .files) where !exists(self.url(.documents, url.deletingPathExtension().lastPathComponent)) { try remove(url) }
+    }
+
     public nonisolated func fileURL(for document: Document) -> URL {
         file(document.id, document.kind.storedExtension)
     }
@@ -281,6 +289,12 @@ public actor FileLibraryStore: LibraryStore {
         catch CocoaError.fileReadNoSuchFile { return nil }
     }
 
+    private func contents(of folder: Folder) throws -> [URL] {
+        let directory = root.appending(path: folder.rawValue, directoryHint: .isDirectory)
+        guard exists(directory) else { return [] }
+        return try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)
+    }
+
     private func single<T>(_ url: URL, decode: (Data) throws -> T) throws -> T? {
         guard let data = try contents(of: url) else { return nil }
         if let value = try? decode(data) { return value }
@@ -290,10 +304,7 @@ public actor FileLibraryStore: LibraryStore {
 
     /// `name` recomputes a record's filename, which catches copies left by other software.
     private func records<T: Codable>(in folder: Folder, template: T, name: (T) -> String) throws -> [T] {
-        let directory = root.appending(path: folder.rawValue, directoryHint: .isDirectory)
-        guard exists(directory) else { return [] }
-        return try FileManager.default
-            .contentsOfDirectory(at: directory, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)
+        try contents(of: folder)
             .filter { $0.pathExtension == "json" && !$0.hasDirectoryPath }
             .compactMap { url in
                 try single(url) { data in

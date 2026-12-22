@@ -1,4 +1,5 @@
 import AppKit
+import PDFKit
 import ScholarCore
 import SwiftUI
 import Testing
@@ -31,10 +32,17 @@ struct LibraryInteractionTests {
         try #require(all(window.contentView!).compactMap { $0 as? NSTableView }.first { $0.tableColumns.count >= columns })
     }
 
+    private func key(_ type: NSEvent.EventType, _ characters: String, _ code: UInt16, in window: NSWindow) throws -> NSEvent {
+        try #require(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code))
+    }
+
     private func press(_ characters: String, _ code: UInt16, in window: NSWindow) throws {
-        for type in [NSEvent.EventType.keyDown, .keyUp] {
-            window.sendEvent(try #require(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)))
-        }
+        for type in [NSEvent.EventType.keyDown, .keyUp] { window.sendEvent(try key(type, characters, code, in: window)) }
+    }
+
+    /// Return, offered to the default button first as a running app does.
+    private func pressReturn(in sheet: NSWindow) throws {
+        if !sheet.performKeyEquivalent(with: try key(.keyDown, "\r", 36, in: sheet)) { try press("\r", 36, in: sheet) }
     }
 
     private func filled() throws -> LibraryFixture {
@@ -73,6 +81,88 @@ struct LibraryInteractionTests {
         window.makeFirstResponder(try table(columns: 4, in: window))
         try await settle()
         #expect(!f.library.isSearchFocused)
+    }
+
+    /// URL-01, URL-02, URL-04: the link sheet by keyboard alone.
+    @Test func theLinkSheetWorksFromTheKeyboard() async throws {
+        let importer = FailsOnce()
+        let f = try LibraryFixture(importer: importer)
+        let window = try await show(f)
+        defer { window.close() }
+        f.library.linkDestination = .init()
+        try await settle()
+        let sheet = try #require(window.sheets.first)
+        let editor = try #require(sheet.firstResponder as? NSTextView, "the field takes the keyboard")
+        try pressReturn(in: sheet)
+        try await settle()
+        #expect(await importer.count == 0, "a blank address is not sent")
+
+        editor.insertText("example.com/a", replacementRange: NSRange(location: NSNotFound, length: 0))
+        try await settle()
+        try pressReturn(in: sheet)
+        try await settle()
+        #expect(await importer.count == 1 && f.app.documents.isEmpty)
+        let field = try #require(all(sheet.contentView!).compactMap { $0 as? NSTextField }.first { $0.isEditable })
+        #expect(field.stringValue == "example.com/a", "a failure keeps what was typed")
+        sheet.makeFirstResponder(field)
+        try pressReturn(in: sheet)
+        try await settle()
+        try await settle()
+        #expect(f.names == ["Title"] && window.sheets.isEmpty)
+
+        f.library.linkDestination = .init()
+        try await settle()
+        try press("\u{1B}", 53, in: try #require(window.sheets.first))
+        try await settle()
+        try await settle()
+        #expect(window.sheets.isEmpty, "Escape closes it")
+    }
+
+    /// NAV-07, NAV-08.
+    @Test func panelsCollapseAndStayWithinTheirLimits() async throws {
+        let f = try LibraryFixture()
+        try FileManager.default.copyItem(at: TestPDF.numbered(12), to: f.folder.appending(path: "a.pdf"))
+        await f.library.start()
+        await f.library.add([f.folder.appending(path: "a.pdf")], to: nil)
+        let window = try await show(f)
+        defer { window.close() }
+        window.setContentSize(.init(width: 1700, height: 800))
+        PDFReaderController.sharedZoom = .scale(0.7)
+        defer { PDFReaderController.sharedZoom = .fitWidth }
+        f.library.open(f.app.documents[0].id)
+        try await settle()
+        try await settle()
+        let pdf = try #require(all(window.contentView!).compactMap { $0 as? PDFView }.first)
+        let session = try #require(f.app.reader)
+        session.go(to: 7)
+        try await settle()
+        let page = session.currentPage
+        #expect(page == 7 && abs(pdf.scaleFactor - 0.7) < 0.001)
+
+        func splits() -> [NSSplitView] { all(window.contentView!).compactMap { $0 as? NSSplitView } }
+        let sidebar = try #require(splits().first { $0.arrangedSubviews[0].frame.width < 520 })
+        let rail = try #require(splits().first { $0 !== sidebar && $0.arrangedSubviews.count == 2 })
+        // The tabs above the sidebar need a little more than its smallest width.
+        for (wanted, limit) in [(CGFloat(900), CGFloat(500)...500), (190, 200...240)] {
+            sidebar.setPosition(wanted, ofDividerAt: 0)
+            try await settle()
+            #expect(limit.contains(sidebar.arrangedSubviews[0].frame.width), "sidebar \(sidebar.arrangedSubviews[0].frame.width)")
+        }
+        for (wanted, limit) in [(CGFloat(900), CGFloat(600)), (290, 300)] {
+            rail.setPosition(rail.bounds.width - wanted, ofDividerAt: 0)
+            try await settle()
+            #expect(abs(rail.arrangedSubviews[1].frame.width - limit) < 2, "side panel \(rail.arrangedSubviews[1].frame.width)")
+        }
+        for shown in [false, true] {
+            f.library.showsRail = shown
+            try await settle()
+            #expect(f.app.reader === session && session.currentPage == page && abs(pdf.scaleFactor - 0.7) < 0.001, "rail \(shown)")
+        }
+        for _ in 0..<2 {
+            (sidebar.delegate as? NSSplitViewController)?.toggleSidebar(nil)
+            try await settle()
+            #expect(f.app.reader === session && session.currentPage == page && abs(pdf.scaleFactor - 0.7) < 0.001, "sidebar")
+        }
     }
 
     @Test func droppingFilesAndDocuments() async throws {
@@ -131,6 +221,16 @@ struct LibraryInteractionTests {
         times.sort()
         print("scroll steps: median \(times[100]), 95th \(times[190]), worst \(times[199]); row views \(all(table).count { $0 is NSTableRowView })")
         #expect(times[100] < .milliseconds(16))
+    }
+}
+
+/// Offline the first time.
+private actor FailsOnce: URLImporting {
+    private(set) var count = 0
+    func fetch(_ url: URL) async throws -> ImportedResource {
+        count += 1
+        if count == 1 { throw URLError(.notConnectedToInternet) }
+        return ImportedResource(name: "Title", kind: .web, data: Data("<p>x</p>".utf8), article: .init(url: url.absoluteString))
     }
 }
 

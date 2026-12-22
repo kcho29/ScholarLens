@@ -119,6 +119,10 @@ public final class LibraryModel {
         guard phase == .ready else { return }
         defaults.set(scope.storageValue, forKey: Key.scope)
         defaults.set(app.reader?.document.id, forKey: Key.openDocument)
+        // The reader saves positions a moment late, and quitting does not wait for it.
+        if let reader = app.reader, reader.currentPage != app.readingPositions[reader.document.id] ?? 1 {
+            app.setReadingPosition(reader.currentPage, for: reader.document.id)
+        }
     }
 
     private func restoreSession() {

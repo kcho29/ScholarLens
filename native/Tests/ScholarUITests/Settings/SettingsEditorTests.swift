@@ -281,8 +281,8 @@ import Testing
         editor.connectTunnel()
         #expect(await eventually { await tunnel.log.count == 1 })
         editor.usesTunnel = false
-        #expect(await eventually { editor.tunnel == .disconnected })
-        #expect(await tunnel.log.last == "disconnect")
+        // The cancelled attempt reports "disconnected" by itself, before the service has been told to disconnect.
+        #expect(await eventually { await tunnel.log.last == "disconnect" && editor.tunnel == .disconnected })
         #expect(editor.tunnelError == nil && !app.settings.tunnel.isEnabled && app.settings.endpoint == "http://127.0.0.1:1234/v1")
     }
 

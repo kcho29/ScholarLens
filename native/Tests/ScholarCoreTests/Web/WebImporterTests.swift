@@ -214,12 +214,33 @@ import Testing
         site.fail("/slow", .timedOut)
         site.fail("/offline", .notConnectedToInternet)
         site.fail("/stopped", .cancelled)
+        site.fail("/dropped", .networkConnectionLost)
+        site.fail("/unknown", .cannotFindHost)
         await #expect(throws: ImportError.status(403, host: site.host)) { try await site.importer.fetch(site.url("/secret")) }
         await #expect(throws: ImportError.status(404, host: site.host)) { try await site.importer.fetch(site.url("/nowhere")) }
         await #expect(throws: ImportError.unsupportedContent("application/json")) { try await site.importer.fetch(site.url("/data")) }
         await #expect(throws: ImportError.timedOut) { try await site.importer.fetch(site.url("/slow")) }
         await #expect(throws: ImportError.offline) { try await site.importer.fetch(site.url("/offline")) }
         await #expect(throws: CancellationError.self) { try await site.importer.fetch(site.url("/stopped")) }
+        await #expect(throws: ImportError.hostNotFound(site.host)) { try await site.importer.fetch(site.url("/unknown")) }
+        // The site hung up. That says nothing about the reader's own connection.
+        await #expect(throws: ImportError.connectionFailed(site.host)) { try await site.importer.fetch(site.url("/dropped")) }
+    }
+
+    /// URL-05, URL-06, URL-10.
+    @Test func asksLikeABrowserAndKeepsTheFinalAddress() async throws {
+        let server = try await LoopbackServer(.init(headers: ["Content-Type": "text/html"], pieces: [Data(Site.article("<p>x</p>").utf8)]))
+        let item = try await WebImporter().fetch(server.origin.appending(path: "a"))
+        let request = try #require(server.requests.last)
+        #expect(request.method == "GET" && request.headers["user-agent"]?.hasPrefix("Mozilla/5.0") == true)
+        #expect(request.headers["accept"]?.hasPrefix("text/html,application/xhtml+xml") == true)
+        #expect(item.name == "127.0.0.1", "a page without a title is named by its host")
+        #expect(PageLoader.Limits().idleTimeout == 10)
+
+        let site = Site()
+        site.redirect("/short", to: site.url("/long/address"))
+        site.serve("/long/address", html: Site.article("<p>x</p>"))
+        #expect(try await site.importer.fetch(site.url("/short")).article?.url == site.url("/long/address").absoluteString)
     }
 
     @Test func largeFilesAreRefused() async throws {
