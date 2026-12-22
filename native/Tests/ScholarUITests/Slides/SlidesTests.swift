@@ -135,7 +135,7 @@ import Testing
             return nil
         }
         #expect(try await failure(TestDeck.raw(Data("plain text".utf8)))?.title == "This presentation can’t be opened")
-        #expect(try await failure(TestDeck.raw(Data()))?.advice.contains("damaged") == true)
+        #expect(try await failure(TestDeck.raw(Data())) == .empty)
         #expect(try await failure(TestDeck.raw(Data([0xD0, 0xCF, 0x11, 0xE0]) + Data(count: 600)))?.advice.contains("password") == true)
         #expect(try await failure(URL(filePath: "/nonexistent/deck.pptx")) == .missing)
         let whole = try Data(contentsOf: deck(4))

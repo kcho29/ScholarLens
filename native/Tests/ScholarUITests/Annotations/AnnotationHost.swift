@@ -72,7 +72,7 @@ final class AnnotationHost {
         RunLoop.main.perform { MainActor.assumeIsolated { NSApp.run() } }
     }()
 
-    private static func startApplication() async {
+    static func startApplication() async {
         _ = isRunning
         while !NSApp.isRunning { try? await Task.sleep(for: .milliseconds(5)) }
     }

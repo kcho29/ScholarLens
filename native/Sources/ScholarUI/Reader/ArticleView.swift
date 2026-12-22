@@ -37,7 +37,12 @@ struct ArticleContentView: View {
     var body: some View {
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(SlidesWindowReader { [weak article] in article?.attach(to: $0) })
             .task { await article.open() }
+            .onChange(of: article.find.isPresented) { _, isPresented in
+                // Its Done button and Escape close the bar only.
+                if !isPresented { article.closeFind() }
+            }
             .windowToolbarFullScreenVisibility(.onHover)
     }
 

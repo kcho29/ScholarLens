@@ -49,9 +49,12 @@ final class SlideNSTextView: NSTextView {
         self.highlights = highlights
         let whole = NSRange(location: 0, length: textStorage.length)
         layoutManager.removeTemporaryAttribute(.backgroundColor, forCharacterRange: whole)
+        layoutManager.removeTemporaryAttribute(.foregroundColor, forCharacterRange: whole)
         for range in highlights.ranges where NSMaxRange(range) <= whole.length {
             let color: NSColor = range == highlights.current ? .systemOrange.withAlphaComponent(0.85) : .systemYellow.withAlphaComponent(0.4)
             layoutManager.addTemporaryAttribute(.backgroundColor, value: color, forCharacterRange: range)
+            // White on orange is hard to read.
+            if range == highlights.current { layoutManager.addTemporaryAttribute(.foregroundColor, value: NSColor.black, forCharacterRange: range) }
         }
         // Once this view has its place in the scroll view.
         if hasMoved { Task { [weak self] in self?.revealCurrentMatch() } }
