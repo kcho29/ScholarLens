@@ -23,7 +23,7 @@ struct LibraryView: View {
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if library.phase == .ready { LibraryStatusBar() }
+                if library.phase == .ready, !library.rows.isEmpty || library.progress != nil || library.notice != nil { LibraryStatusBar() }
             }
             .navigationTitle(library.title)
             .searchable(text: $library.query, placement: .toolbar, prompt: "Search")
@@ -98,7 +98,7 @@ private struct LibraryTable: View {
             .width(min: 80, ideal: 100)
 
             TableColumn("Size", value: \.bytes) { row in
-                Text(row.bytes < 0 ? "" : row.bytes.formatted(.byteCount(style: .file)))
+                Text(row.sizeLabel)
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
             }
@@ -110,10 +110,12 @@ private struct LibraryTable: View {
             .width(min: 60, ideal: 80)
         } rows: {
             ForEach(library.rows) { row in
-                TableRow(row).draggable(DraggedDocument(id: row.id))
+                TableRow(row).itemProvider { DraggedDocument(id: row.id).itemProvider }
             }
         }
         .alternatingRowBackgrounds(.disabled)
+        // Rebuilt when the project column comes or goes, so the rest fill the width again.
+        .id(library.scopeProject == nil)
         .contextMenu(forSelectionType: String.self) { ids in
             if !ids.isEmpty { DocumentActions(documents: library.documents(ids)) }
         } primaryAction: { ids in
@@ -205,6 +207,7 @@ private struct LibraryStatusBar: View {
 
     private var summary: String {
         let count = library.rows.count
+        guard count > 0 else { return "" }
         let total = "\(count) \(count == 1 ? "document" : "documents")"
         return library.selection.count > 1 ? "\(library.selection.count) of \(total) selected" : total
     }

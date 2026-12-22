@@ -10,7 +10,7 @@ public struct RootView: View {
     public var body: some View {
         @Bindable var library = library
         NavigationSplitView {
-            SidebarView().navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 360)
+            SidebarView().navigationSplitViewColumnWidth(min: 200, ideal: 280, max: 500)
         } detail: {
             if let reader = model.reader {
                 ReaderView(session: reader)
@@ -40,7 +40,9 @@ public struct RootView: View {
         .onChange(of: model.reader?.document.id, initial: true) { _, id in
             if let id { library.noteOpened(id) }
         }
-        .onChange(of: model.settings.appearance, initial: true) { _, appearance in
+        .onChange(of: model.isLoaded) { library.rememberAppearance() }
+        .onChange(of: library.appearance, initial: true) { _, appearance in
+            library.rememberAppearance()
             // Set on the app, not the view: every window follows, and going back to the system look works.
             NSApplication.shared.appearance = appearance.nsAppearance
         }

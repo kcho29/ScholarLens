@@ -24,15 +24,15 @@ import Testing
         await f.library.start()
         await f.library.add([
             try f.file("good.txt", "good"), try f.file("photo.png", "x"), try f.file("noextension", "x"),
-            try f.file("empty.txt", ""), try f.file("refused.txt", "r"), f.folder.appending(path: "gone.txt"),
+            try f.file("refused.txt", "r"), f.folder.appending(path: "gone.txt"),
         ], to: nil)
 
         let report = try #require(f.report)
         #expect(f.names == ["good.txt"])
         #expect(report.unsupported == ["photo.png", "noextension"])
-        #expect(report.failures.map(\.name) == ["empty.txt", "refused.txt", "gone.txt"])
-        #expect(report.failures[1].reason == "The disk is full.")
-        #expect(report.title == "Added 1 of 6 files")
+        #expect(report.failures.map(\.name) == ["refused.txt", "gone.txt"])
+        #expect(report.failures[0].reason == "The disk is full.")
+        #expect(report.title == "Added 1 of 5 files")
         #expect(f.app.errorMessage == nil)
     }
 
@@ -182,10 +182,18 @@ import Testing
         await f.library.openFolder(linked)
         try FileManager.default.removeItem(at: linked)
         await f.library.rescan(f.app.projects[0])
-        #expect(f.app.errorMessage?.contains("could not be found") == true)
-        #expect(f.library.dialog == nil)
+        guard case .locateFolder(_, let reason) = f.library.dialog else { Issue.record("expected to be asked"); return }
+        #expect(reason.contains("could not be found"))
         #expect(f.app.documents.count == 1)
         #expect(f.library.rescanning.isEmpty)
+        f.library.dismissDialog()
+
+        try f.file("a.txt", "a", in: "moved")
+        try f.file("b.txt", "b", in: "moved")
+        await f.library.link(f.app.projects[0], to: f.folder.appending(path: "moved"))
+        #expect(f.names == ["a.txt", "b.txt"])
+        #expect(f.app.projects[0].folderPath?.hasSuffix("moved") == true)
+        #expect(f.library.dialog == nil)
     }
 
     @Test func movingToAnotherLinkedProjectIsNotSeenAsRemoved() async throws {
@@ -200,6 +208,59 @@ import Testing
         await f.library.rescan(two)
         #expect(f.library.dialog == nil)
         #expect(f.app.documents(in: two.id).count == 2)
+    }
+
+    @Test func editedAndRenamedFilesKeepTheirNotes() async throws {
+        let f = try LibraryFixture()
+        await f.library.start()
+        let edited = try f.file("edited.txt", "old")
+        let renamed = try f.file("renamed.txt", "r")
+        let touched = try f.file("touched.txt", "t")
+        await f.library.openFolder(f.folder)
+        let project = f.app.projects[0]
+        for document in f.app.documents { f.app.addAnnotation(Annotation(kind: .comment, page: 1), to: document.id) }
+        let ids = Set(f.app.documents.map(\.id))
+
+        try Data("new contents".utf8).write(to: edited)
+        try FileManager.default.moveItem(at: renamed, to: f.folder.appending(path: "better.txt"))
+        for url in [edited, touched] {
+            try FileManager.default.setAttributes([.modificationDate: Date.now.addingTimeInterval(90)], ofItemAtPath: url.path)
+        }
+        let open = try #require(f.app.documents.first { $0.name == "edited.txt" })
+        f.library.open(open.id)
+        let session = f.app.reader
+        await f.library.rescan(project)
+
+        #expect(Set(f.app.documents.map(\.id)) == ids)
+        #expect(f.names == ["better.txt", "edited.txt", "touched.txt"])
+        #expect(ids.allSatisfy { f.app.annotations(for: $0).count == 1 })
+        #expect(try String(contentsOf: f.app.services.store.fileURL(for: open), encoding: .utf8) == "new contents")
+        #expect(f.library.bytes(of: open.id) == 12)
+        #expect(f.library.notice == "Updated 1")
+        #expect(f.app.reader?.document.id == open.id && f.app.reader !== session)
+        #expect(f.library.dialog == nil)
+
+        await f.library.rescan(project)
+        #expect(f.library.notice == "No changes in the folder")
+
+        try Data().write(to: edited)
+        await f.library.rescan(project)
+        #expect(f.report?.failures.map(\.name) == ["edited.txt"])
+        #expect(try String(contentsOf: f.app.services.store.fileURL(for: open), encoding: .utf8) == "new contents")
+    }
+
+    @Test func aDroppedFolderBecomesAProjectDatedLikeItsFiles() async throws {
+        let f = try LibraryFixture()
+        await f.library.start()
+        let date = Date(timeIntervalSince1970: 1_600_000_000)
+        let url = try f.file("a.txt", "a", in: "Papers")
+        try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: url.path)
+        try f.file("deep.txt", "d", in: "Papers/sub")
+        #expect(f.library.drop([f.folder.appending(path: "Papers")], on: nil))
+        while f.app.documents.isEmpty { await Task.yield() }
+        #expect(f.app.projects.map(\.name) == ["Papers"])
+        #expect(f.app.documents.map(\.addedAt) == [date])
+        #expect(f.app.reader == nil)
     }
 
     // MARK: Links and Finder

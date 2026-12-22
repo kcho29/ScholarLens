@@ -22,8 +22,8 @@ struct LibraryDialogs: ViewModifier {
             .sheet(item: $library.linkDestination) { LinkSheet(destination: $0) }
             .fileImporter(
                 isPresented: Binding(get: { library.picker != nil }, set: { if !$0 { library.picker = nil } }),
-                allowedContentTypes: library.picker == .folder ? [.folder] : DocumentKind.importableTypes,
-                allowsMultipleSelection: library.picker != .folder
+                allowedContentTypes: library.picker?.choosesFolder == true ? [.folder] : DocumentKind.importableTypes,
+                allowsMultipleSelection: library.picker?.choosesFolder != true
             ) { result in
                 switch result {
                 case .success(let urls): library.addPicked(urls)
@@ -63,6 +63,9 @@ private struct DialogActions: View {
         case .damagedRecords:
             Button("OK", role: .cancel) {}
             Button("Show in Finder", action: confirm)
+        case .locateFolder:
+            Button("Locate folder…", action: confirm)
+            Button("Cancel", role: .cancel) {}
         }
     }
 }
@@ -80,6 +83,7 @@ extension LibraryModel.Dialog {
         case .removeMissing(let documents, _, _):
             documents.count == 1 ? "Remove a document that is no longer in the folder?" : "Remove \(documents.count) documents that are no longer in the folder?"
         case .damagedRecords: "Part of your library could not be read"
+        case .locateFolder(let project, _): "Where is the folder of “\(project.name)”?"
         }
     }
 
@@ -98,17 +102,21 @@ extension LibraryModel.Dialog {
             "The project and its chat are deleted. Its documents stay in your library, unfiled."
                 + (project.folderPath == nil ? "" : " The folder on your Mac is not touched.")
         case .deleteDocuments(let documents):
-            (documents.count == 1
-                ? "Its highlights, notes, chats and tutor session are deleted too."
-                : "Their highlights, notes, chats and tutor sessions are deleted too.")
-                + " This cannot be undone. The files you added them from are not touched."
+            documents.count == 1
+                ? "Its highlights, notes, chats and tutor session are deleted too. This cannot be undone. The file you added it from is not touched."
+                : "Their highlights, notes, chats and tutor sessions are deleted too. This cannot be undone. The files you added them from are not touched."
         case .importReport(let report): report.message
         case .removeMissing(let documents, let project, let warning):
             "Not found in the folder of “\(project.name)”: \(ImportReport.list(documents.map(\.name))).\n\n\(warning) Removing cannot be undone."
         case .damagedRecords(let files):
             "ScholarLens could not read \(DamagedRecords.summary(files)). The damaged files were set aside, not deleted, and everything else was loaded."
+        case .locateFolder(_, let reason): reason + " Your documents have not been changed."
         }
     }
+}
+
+extension LibraryModel.Picker {
+    var choosesFolder: Bool { if case .files = self { false } else { true } }
 }
 
 extension LibraryModel {
@@ -127,6 +135,7 @@ struct LinkSheet: View {
     @State private var problem: String?
     @State private var duplicate: ImportedResource?
     @State private var work: Task<Void, Never>?
+    @FocusState private var isAddressFocused: Bool
 
     init(destination: LibraryModel.LinkDestination) {
         self.destination = destination
@@ -141,6 +150,7 @@ struct LinkSheet: View {
             TextField("Address", text: $text, prompt: Text("https://"))
                 .textFieldStyle(.roundedBorder)
                 .labelsHidden()
+                .focused($isAddressFocused)
                 .disabled(work != nil)
                 .onChange(of: text) {
                     problem = nil
@@ -166,6 +176,7 @@ struct LinkSheet: View {
         }
         .padding(Space.l)
         .frame(width: 440)
+        .onAppear { isAddressFocused = true }
         .onDisappear { work?.cancel() }
     }
 

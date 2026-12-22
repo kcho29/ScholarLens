@@ -33,11 +33,11 @@ public struct AppCommands: Commands {
                 .keyboardShortcut("o", modifiers: [.command, .shift])
                 .disabled(!isReady)
             Menu("Open recent") {
-                ForEach(library.recentlyOpened) { document in
+                ForEach(library.recentDocuments) { document in
                     Button(document.name) { library.open(document.id) }
                 }
             }
-            .disabled(library.recentlyOpened.isEmpty)
+            .disabled(library.recentDocuments.isEmpty)
             Divider()
             Group {
                 Button("Open") { if let first = library.selectedDocuments.first { library.open(first.id) } }

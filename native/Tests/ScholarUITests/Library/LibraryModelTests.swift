@@ -106,11 +106,30 @@ import Testing
         let second = await relaunch()
         #expect(second.scope == .project(project.id))
         #expect(second.app.reader?.document.id == f.app.documents[2].id)
-        #expect(second.recentlyOpened.map(\.id) == [f.app.documents[2].id])
+        #expect(second.recentDocuments.first?.id == f.app.documents[2].id)
         // The second launch did not quit normally.
         let third = await relaunch()
         #expect(third.app.reader == nil)
         #expect(third.scope == .project(project.id))
+    }
+
+    @Test func theRailTabCarriesOver() async throws {
+        let f = try await filled()
+        f.library.open(f.app.documents[0].id)
+        f.app.reader?.railTab = .tutor
+        f.library.open(f.app.documents[1].id)
+        #expect(f.app.reader?.railTab == .tutor)
+        f.app.closeReader()
+        f.library.open(f.app.documents[0].id)
+        #expect(f.app.reader?.railTab == .tutor)
+    }
+
+    @Test func theLookIsKnownBeforeTheLibraryLoads() async throws {
+        let f = try await filled()
+        f.app.updateSettings { $0.appearance = .dark }
+        f.library.rememberAppearance()
+        let next = LibraryModel(app: AppModel(services: f.app.services), defaults: f.defaults)
+        #expect(next.appearance == .dark)
     }
 
     @Test func dialogsWaitForEachOther() async throws {

@@ -12,6 +12,17 @@ extension UTType {
 struct DraggedDocument: Codable, Transferable {
     var id: String
 
+    /// Plain data for this app only. The type is declared without `public.data`, or AppKit would promise it as a file.
+    var itemProvider: NSItemProvider {
+        let provider = NSItemProvider()
+        let data = try? JSONEncoder().encode(self)
+        provider.registerDataRepresentation(forTypeIdentifier: UTType.scholarDocument.identifier, visibility: .ownProcess) { completion in
+            completion(data, nil)
+            return nil
+        }
+        return provider
+    }
+
     static var transferRepresentation: some TransferRepresentation {
         CodableRepresentation(contentType: .scholarDocument)
     }

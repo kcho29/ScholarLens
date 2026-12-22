@@ -153,7 +153,6 @@ extension LibraryModel {
     private nonisolated static func read(_ url: URL) async throws -> Data {
         try await Task.detached(priority: .userInitiated) {
             let data = try Data(contentsOf: url)
-            guard !data.isEmpty else { throw FileProblem("The file is empty.") }
             return data
         }.value
     }
@@ -189,6 +188,11 @@ extension LibraryModel {
         return FileManager.default.fileExists(atPath: url.path(percentEncoded: false), isDirectory: &isDirectory) && isDirectory.boolValue
     }
 
+    private static func path(of folder: URL) -> String {
+        let path = folder.standardizedFileURL.path(percentEncoded: false)
+        return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
+    }
+
     private nonisolated static func scan(_ folder: URL) async throws -> [ScannedFile] {
         try await Task.detached(priority: .userInitiated) { try FolderScanner.scan(folder) }.value
     }
@@ -201,8 +205,7 @@ extension LibraryModel {
 
     /// Makes a project that mirrors a folder. A folder that is already open is rescanned instead.
     func openFolder(_ folder: URL) async {
-        let path = folder.standardizedFileURL.path(percentEncoded: false)
-        let folderPath = path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
+        let folderPath = Self.path(of: folder)
         if let existing = app.projects.first(where: { $0.folderPath == folderPath }) {
             app.closeReader()
             scope = .project(existing.id)
@@ -229,20 +232,96 @@ extension LibraryModel {
         defer { rescanning.remove(project.id) }
         do {
             let files = try await Self.scan(URL(filePath: path, directoryHint: .isDirectory))
-            let changes = FolderScanner.changes(from: files, existing: app.documents(in: project.id))
-            let report = await importScanned(changes.added, into: project.id)
+            await factsLoaded()
+            let found = FolderScanner.changes(from: files, existing: app.documents(in: project.id)) { bytes(of: $0.id) }
+            let changes = await followRenames(in: found)
+            var report = await importScanned(changes.added, into: project.id)
+            let updated = await update(changes.changed, failures: &report.failures)
             if report.needsAttention { present(.importReport(report)) }
             // Some may have been deleted or moved while files were being added.
             let removed = changes.removed.compactMap { document($0.id) }.filter { $0.projectID == project.id }
             if !removed.isEmpty { present(.removeMissing(removed, project, warning: workLost(with: removed))) }
-            if !report.addedIDs.isEmpty {
-                announce(added: report.addedIDs.count)
+            var news: [String] = []
+            if !report.addedIDs.isEmpty { news.append("Added \(report.addedIDs.count)") }
+            if updated > 0 { news.append("Updated \(updated)") }
+            if !news.isEmpty {
+                showNotice(news.joined(separator: ", "))
             } else if removed.isEmpty, !report.needsAttention {
                 showNotice("No changes in the folder")
+            }
+        } catch let error as FolderScanError {
+            if case .notFound = error {
+                present(.locateFolder(project, reason: error.localizedDescription))
+            } else {
+                app.errorMessage = error.localizedDescription
             }
         } catch {
             app.errorMessage = error.localizedDescription
         }
+    }
+
+    /// Points a project at a folder: a new one, or where the old one went.
+    func link(_ project: Project, to folder: URL) async {
+        guard var current = self.project(project.id) else { return }
+        current.folderPath = Self.path(of: folder)
+        app.update(current)
+        await rescan(current)
+    }
+
+    /// A file renamed on disk looks like one removed and one added. When the contents match, the document follows
+    /// its file and keeps its notes.
+    private func followRenames(in found: FolderChanges) async -> FolderChanges {
+        guard !found.added.isEmpty, !found.removed.isEmpty else { return found }
+        let store = app.services.store
+        let renames = await Task.detached(priority: .userInitiated) {
+            var files = found.added
+            return found.removed.compactMap { document -> (Document, ScannedFile)? in
+                let stored = store.fileURL(for: document).path(percentEncoded: false)
+                guard let index = files.firstIndex(where: {
+                    $0.kind == document.kind && FileManager.default.contentsEqual(atPath: $0.url.path(percentEncoded: false), andPath: stored)
+                }) else { return nil }
+                return (document, files.remove(at: index))
+            }
+        }.value
+        var changes = found
+        for (old, file) in renames {
+            guard var document = document(old.id), document.projectID == old.projectID else { continue }
+            if document.name == document.sourceName { document.name = file.name }
+            document.sourceName = file.name
+            document.addedAt = file.modifiedAt
+            app.update(document)
+            changes.added.removeAll { $0.url == file.url }
+            changes.removed.removeAll { $0.id == old.id }
+        }
+        return changes
+    }
+
+    /// Reads edited files again. Returns how many really differ: some were only touched.
+    private func update(_ changed: [ChangedFile], failures: inout [ImportReport.Failure]) async -> Int {
+        var count = 0
+        let store = app.services.store
+        for change in changed {
+            do {
+                let stored = store.fileURL(for: change.document)
+                let data = try await Self.read(change.file.url)
+                let isSame = await Task.detached { (try? Data(contentsOf: stored)) == data }.value
+                // Look it up again: it may have been renamed, moved or deleted meanwhile.
+                guard var document = document(change.document.id), document.projectID == change.document.projectID else { continue }
+                document.addedAt = change.file.modifiedAt
+                if isSame {
+                    app.update(document)
+                } else if data.isEmpty {
+                    throw FileProblem("The file is now empty, so the earlier version was kept.")
+                } else {
+                    try await app.replaceContents(of: document, with: data)
+                    setFacts(FileFacts(bytes: Int64(data.count)), for: document.id)
+                    count += 1
+                }
+            } catch {
+                failures.append(.init(name: change.file.name, reason: error.localizedDescription))
+            }
+        }
+        return count
     }
 
     /// Names the documents that carry someone's own work.

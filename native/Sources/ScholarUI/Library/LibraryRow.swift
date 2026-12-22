@@ -51,6 +51,8 @@ struct LibraryRow: Identifiable, Equatable {
     let document: Document
     let projectName: String
     let bytes: Int64
+    /// Empty until the file has been looked at.
+    let sizeLabel: String
     /// 0 when never opened, 1 when finished.
     let progress: Double
     let progressLabel: String
@@ -64,6 +66,7 @@ struct LibraryRow: Identifiable, Equatable {
         self.document = document
         self.projectName = projectName
         bytes = facts?.bytes ?? -1
+        sizeLabel = facts.map { $0.bytes?.formatted(.byteCount(style: .file)) ?? "Unknown" } ?? ""
         lastActivity = max(lastOpened ?? .distantPast, document.addedAt)
         guard let page else {
             progress = 0

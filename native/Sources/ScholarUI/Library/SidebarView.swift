@@ -24,8 +24,9 @@ private struct LibrarySidebar: View {
             Label("All documents", systemImage: "books.vertical").tag(LibraryScope.all)
             Label("Recents", systemImage: "clock").tag(LibraryScope.recent)
             Label("Unfiled", systemImage: "tray")
+                .modifier(DropRow(projectID: nil))
+                .badge(counts[nil] ?? 0)
                 .tag(LibraryScope.unfiled)
-                .dropDestination(for: LibraryDrop.self) { items, _ in library.drop(items, on: nil) }
 
             Section("Projects") {
                 ForEach(library.projects) { project in
@@ -52,19 +53,43 @@ private struct LibrarySidebar: View {
     }
 }
 
+/// Makes a whole sidebar row accept documents, files and links, not just its text.
+private struct DropRow: ViewModifier {
+    @Environment(LibraryModel.self) private var library
+    let projectID: String?
+    @State private var isTarget = false
+
+    func body(content: Content) -> some View {
+        content
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .contentShape(.rect)
+            .dropDestination(for: LibraryDrop.self) { items, _ in
+                library.drop(items, on: projectID)
+            } isTargeted: { isTarget = $0 }
+            .background {
+                if isTarget {
+                    RoundedRectangle(cornerRadius: 6).fill(Color.accentColor.opacity(0.25)).padding(-Space.xs)
+                }
+            }
+    }
+}
+
 private struct ProjectRow: View {
     @Environment(LibraryModel.self) private var library
     let project: Project
 
     var body: some View {
         Label(project.name, systemImage: project.folderPath == nil ? "folder" : "externaldrive")
-            .help(project.folderPath ?? project.name)
-            .dropDestination(for: LibraryDrop.self) { items, _ in library.drop(items, on: project.id) }
+            .help((project.folderPath.map { $0 + "\n" } ?? "") + "Created \(project.createdAt.formatted(date: .abbreviated, time: .omitted))")
+            .modifier(DropRow(projectID: project.id))
             .contextMenu {
                 Button("Add files…") { library.picker = .files(projectID: project.id) }
                 Button("Add from link…") { library.linkDestination = .init(projectID: project.id) }
+                Divider()
+                Button(project.folderPath == nil ? "Link to folder…" : "Change folder…") {
+                    library.picker = .linkedFolder(projectID: project.id)
+                }
                 if let path = project.folderPath {
-                    Divider()
                     Button("Rescan folder") { Task { await library.rescan(project) } }
                         .disabled(library.rescanning.contains(project.id))
                     Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: path)]) }
@@ -104,8 +129,16 @@ private struct ReaderSidebar: View {
         List(selection: Binding<String?>(get: { app.reader?.document.id }, set: { if let id = $0 { library.open(id) } })) {
             Section(library.project(library.destinationProjectID)?.name ?? "Unfiled") {
                 ForEach(library.readerDocuments) { document in
-                    Label(document.name, systemImage: document.kind.symbol)
-                        .truncationMode(.middle)
+                    Label {
+                        VStack(alignment: .leading) {
+                            Text(document.name).truncationMode(.middle)
+                            Text(document.addedAt, format: .dateTime.day().month(.abbreviated).year())
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    } icon: {
+                        Image(systemName: document.kind.symbol).accessibilityLabel(document.kind.label)
+                    }
                         .help(document.name)
                         .contextMenu {
                             Button("Rename…") { library.present(.renameDocument(document)) }
@@ -170,7 +203,7 @@ private struct ContentsList: View {
                     Text("Found from headings, so it may not be exact.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                        .lineLimit(3)
                 }
             }
             .listStyle(.sidebar)

@@ -4,6 +4,11 @@ import SwiftUI
 import Testing
 @testable import ScholarUI
 
+final class OffscreenWindow: NSWindow {
+    /// AppKit would otherwise move it onto a display.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+}
+
 /// Pictures of the library for a person to look at. Off unless a folder is given:
 /// `SCHOLAR_SNAPSHOTS=/some/folder swift test --filter LibrarySnapshots`
 @MainActor @Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["SCHOLAR_SNAPSHOTS"] != nil))
@@ -17,10 +22,11 @@ struct LibrarySnapshots {
             f.app.updateSettings { $0.appearance = look }
             let view = NSHostingView(rootView: RootView().environment(f.app).environment(f.library))
             view.sceneBridgingOptions = .all
-            let window = NSWindow(contentRect: .init(origin: .init(x: -9000, y: -9000), size: size), styleMask: [.titled, .closable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+            let window = OffscreenWindow(contentRect: .init(origin: .init(x: -9000, y: -9000), size: size), styleMask: [.titled, .closable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
             window.contentView = view
             window.setContentSize(size)
+            window.orderBack(nil)
             try await Task.sleep(for: .milliseconds(400))
             try await prepare(f)
             try await Task.sleep(for: .milliseconds(700))
@@ -33,22 +39,14 @@ struct LibrarySnapshots {
         }
     }
 
+    /// Asks the window server, which draws translucent panels properly. A process may always picture its own windows.
     private func picture(of window: NSWindow, name: String) throws {
-        let view = try #require(window.contentView?.superview)
-        flatten(view)
-        view.layoutSubtreeIfNeeded()
-        let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-        view.cacheDisplay(in: view.bounds, to: bitmap)
-        try #require(bitmap.representation(using: .png, properties: [:])).write(to: output.appending(path: name + ".png"))
-    }
-
-    /// Translucent panels are drawn by the window server, so a cached picture leaves them blank.
-    private func flatten(_ view: NSView) {
-        if let effect = view as? NSVisualEffectView {
-            effect.state = .inactive
-            effect.blendingMode = .withinWindow
-        }
-        view.subviews.forEach(flatten)
+        typealias Capture = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+        let symbol = try #require(dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage"))
+        let capture = unsafeBitCast(symbol, to: Capture.self)
+        // 8: only this window. 1: without its shadow.
+        let image = try #require(capture(.null, 8, UInt32(window.windowNumber), 1)).takeRetainedValue()
+        try #require(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])).write(to: output.appending(path: name + ".png"))
     }
 
     private func filled() throws -> LibraryFixture {

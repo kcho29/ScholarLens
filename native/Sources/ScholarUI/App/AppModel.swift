@@ -20,7 +20,11 @@ public final class AppModel {
     /// nil means every document.
     public var selectedProjectID: String?
     /// The open document. nil shows the library.
-    public private(set) var reader: ReaderSession?
+    public private(set) var reader: ReaderSession? {
+        didSet { if let oldValue { railTab = oldValue.railTab } }
+    }
+    /// The chosen tab carries over from one document to the next.
+    @ObservationIgnored private var railTab = RailTab.marginalia
     /// Shown as an alert by the root view.
     public var errorMessage: String?
 
@@ -89,6 +93,17 @@ public final class AppModel {
         documents.append(document)
     }
 
+    /// Swaps a document's file for a newer version. Its notes, chats and position are kept.
+    public func replaceContents(of document: Document, with data: Data) async throws {
+        try await services.store.save(document, data: data)
+        guard let index = documents.firstIndex(where: { $0.id == document.id }) else { return }
+        documents[index] = document
+        if reader?.document.id == document.id {
+            reader = nil
+            open(document)
+        }
+    }
+
     @discardableResult
     public func addDocument(_ document: Document, data: Data) async -> Bool {
         do {
@@ -119,6 +134,7 @@ public final class AppModel {
     public func open(_ document: Document) {
         guard reader?.document.id != document.id else { return }
         let session = ReaderSession(document: document, fileURL: services.store.fileURL(for: document), page: readingPositions[document.id] ?? 1)
+        session.railTab = reader?.railTab ?? railTab
         reader = session
         let extractor = services.extractor
         Task {

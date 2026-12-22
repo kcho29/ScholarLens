@@ -19,13 +19,6 @@ extension Font {
     static let meta = Font.callout
 }
 
-extension Color {
-    /// Behind something being read or written.
-    static let contentBackground = Color(nsColor: .textBackgroundColor)
-    /// Behind bars and panels around that content.
-    static let panelBackground = Color(nsColor: .windowBackgroundColor)
-}
-
 extension DocumentKind {
     var symbol: String {
         switch self {

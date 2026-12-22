@@ -18,9 +18,10 @@ public final class LibraryModel {
         case importReport(ImportReport)
         case removeMissing([Document], Project, warning: String)
         case damagedRecords([String])
+        case locateFolder(Project, reason: String)
     }
 
-    enum Picker: Equatable { case files(projectID: String?), folder }
+    enum Picker: Equatable { case files(projectID: String?), folder, linkedFolder(projectID: String) }
     enum ReaderTab { case documents, contents }
     struct Progress: Equatable {
         var done = 0
@@ -82,6 +83,7 @@ public final class LibraryModel {
     }
 
     private enum Key {
+        static let appearance = "library.appearance"
         static let scope = "library.scope", openDocument = "library.openDocument", lastOpened = "library.lastOpened"
     }
 
@@ -134,6 +136,15 @@ public final class LibraryModel {
             return
         }
         Task { await openFiles(urls) }
+    }
+
+    /// The saved look is only known once the library has loaded, so the last one is used until then.
+    var appearance: Appearance {
+        app.isLoaded ? app.settings.appearance : defaults.string(forKey: Key.appearance).flatMap(Appearance.init) ?? .system
+    }
+
+    func rememberAppearance() {
+        if app.isLoaded { defaults.set(app.settings.appearance.rawValue, forKey: Key.appearance) }
     }
 
     // MARK: Scope and rows
@@ -201,11 +212,11 @@ public final class LibraryModel {
         return app.documents.filter { $0.projectID == projectID }.sorted { $0.addedAt > $1.addedAt }
     }
 
-    var recentlyOpened: [Document] {
+    /// Last opened or added first.
+    var recentDocuments: [Document] {
         let dates = lastOpened
-        return app.documents.filter { dates[$0.id] != nil }
-            .sorted { dates[$0.id, default: .distantPast] > dates[$1.id, default: .distantPast] }
-            .prefix(10).map { $0 }
+        return app.documents.map { ($0, max($0.addedAt, dates[$0.id] ?? .distantPast)) }
+            .sorted { $0.1 > $1.1 }.prefix(10).map(\.0)
     }
 
     /// Anything the rows depend on. The library view watches this.
@@ -327,9 +338,12 @@ public final class LibraryModel {
     }
 
     func addPicked(_ urls: [URL]) {
-        // A folder picked as a project must not be mistaken for files going to one.
-        let projectID: String? = if case .files(let id) = lastPicker { id } else { nil }
-        Task { await add(urls, to: projectID) }
+        switch lastPicker {
+        case .files(let projectID): Task { await add(urls, to: projectID) }
+        case .folder: Task { await add(urls, to: nil) }
+        case .linkedFolder(let projectID):
+            if let project = project(projectID), let folder = urls.first { Task { await link(project, to: folder) } }
+        }
     }
 
     // MARK: Dialogs
@@ -377,6 +391,8 @@ public final class LibraryModel {
             current.name = name
             app.update(current)
         case .deleteProject(let project):
+            // Show the documents it leaves behind.
+            if scope == .project(project.id) { scope = app.documents(in: project.id).isEmpty ? .all : .unfiled }
             app.deleteProject(project.id)
         case .deleteDocuments(let documents), .removeMissing(let documents, _, _):
             delete(documents)
@@ -384,6 +400,8 @@ public final class LibraryModel {
             Task { await addDuplicates(report.duplicates) }
         case .damagedRecords:
             revealDamagedRecords()
+        case .locateFolder(let project, _):
+            picker = .linkedFolder(projectID: project.id)
         }
         refreshRows()
     }
