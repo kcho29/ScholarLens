@@ -477,7 +477,7 @@ Defined in mounted files but never called, so also not behaviours to port: `chat
 
 ## 22. Web app bugs the Mac app must not copy
 
-Checked is `ran` when the bug was reproduced: in the web app running in a headless browser against a stub model server, or by running the function itself. `read` means it follows from the code but was not reproduced.
+Checked is `ran` when the bug's main symptom was reproduced: in the web app running in a headless browser against a stub model server, or by running the function itself. Side effects listed with it may still be from reading. `read` means it follows from the code but was not reproduced.
 High means lost or misplaced data, a spoiler, or an answer based on the wrong text.
 
 | ID | Severity | Checked | Web source | What goes wrong in the web app | What the Mac app does | Status | Evidence |
