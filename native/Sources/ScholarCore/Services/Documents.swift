@@ -2,6 +2,14 @@ import Foundation
 
 public protocol TextExtracting: Sendable {
     func extract(_ document: Document, at url: URL) async throws -> ExtractedDocument
+    /// All of the text, for searching the library: also what `extract` leaves out for the assistant, such as references.
+    func searchableText(_ document: Document, at url: URL) async throws -> DocumentText
+}
+
+extension TextExtracting {
+    public func searchableText(_ document: Document, at url: URL) async throws -> DocumentText {
+        try await extract(document, at: url).text
+    }
 }
 
 /// What a URL import produced, ready to be saved as a document.
