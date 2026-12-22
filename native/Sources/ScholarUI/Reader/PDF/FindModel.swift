@@ -1,6 +1,13 @@
 import Foundation
 import Observation
 
+/// Text that can be searched a few pages at a time.
+protocol PageSearching: Sendable {
+    func matches(of pattern: NSRegularExpression, in pages: ClosedRange<Int>) async -> [TextMatch]
+}
+
+extension PDFWorker: PageSearching {}
+
 @MainActor @Observable
 final class FindModel {
     var isPresented = false
@@ -14,7 +21,10 @@ final class FindModel {
     /// Called when the matches on these pages may have changed.
     @ObservationIgnored var onChange: (() -> Void)?
 
-    @ObservationIgnored private var worker: PDFWorker?
+    /// Called when the reader closes the bar, before its field is gone.
+    @ObservationIgnored var onClose: (() -> Void)?
+
+    @ObservationIgnored private var worker: (any PageSearching)?
     @ObservationIgnored private var pageCount = 0
     @ObservationIgnored private var task: Task<Void, Never>?
 
@@ -26,7 +36,7 @@ final class FindModel {
         return isSearching ? "Searching…" : "No matches"
     }
 
-    func attach(worker: PDFWorker, pageCount: Int) {
+    func attach(worker: any PageSearching, pageCount: Int) {
         self.worker = worker
         self.pageCount = pageCount
         search()
@@ -36,8 +46,10 @@ final class FindModel {
     func previous() { step(by: -1) }
 
     func close() {
+        let wasPresented = isPresented
         isPresented = false
         query = ""
+        if wasPresented { onClose?() }
     }
 
     /// Matches are in page order, so this can stop early.

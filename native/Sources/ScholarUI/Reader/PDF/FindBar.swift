@@ -11,6 +11,7 @@ struct FindBar: View {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
             TextField("Find in document", text: $find.query)
                 .textFieldStyle(.plain)
+                .accessibilityLabel("Find in document")
                 .focused($isFocused)
                 .onKeyPress(keys: [.return], phases: [.down, .repeat]) { press in
                     press.modifiers.contains(.shift) ? find.previous() : find.next()
@@ -34,6 +35,10 @@ struct FindBar: View {
         .padding(.horizontal, Space.m)
         .padding(.vertical, 6)
         .background(.bar)
-        .onChange(of: focusRequest, initial: true) { isFocused = true }
+        .task(id: focusRequest) {
+            // Asked for before the field is in the window, focus can go to the page number instead.
+            await Task.yield()
+            isFocused = true
+        }
     }
 }

@@ -48,6 +48,10 @@ public final class ReaderSession {
     public var isFullScreen = false
     /// Quoted into the composer of whichever chat is showing.
     public var pendingQuote: String?
+    /// Shows the dialog that saves the annotations as a file.
+    var isExporting = false
+    /// The viewer, for the menu bar.
+    weak var commands: (any ReaderCommands)?
     /// The tutor's form, kept here so that it survives a change of tab and goes with the document.
     let tutorSetup = TutorSetup()
 

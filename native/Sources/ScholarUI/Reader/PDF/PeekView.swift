@@ -8,11 +8,10 @@ struct PeekView: View {
         VStack(alignment: .leading, spacing: Space.s) {
             Text(content.title).font(.headline)
             if let image = content.image {
-                Image(decorative: image, scale: 1)
+                Image(image, scale: 1, label: Text("Preview of page \(content.page)"))
                     .resizable()
                     .aspectRatio(contentMode: .fit)
                     .border(.separator)
-                    .accessibilityLabel("Preview of page \(content.page)")
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: Space.s) {
@@ -29,10 +28,11 @@ struct PeekView: View {
                 .frame(maxHeight: 260)
                 .fixedSize(horizontal: false, vertical: true)
             }
-            Button("Go to page \(content.page)", action: goToPage).buttonStyle(.link)
+            Button("Go to page \(content.page)", action: goToPage).linkStyle()
         }
         .padding(Space.m)
         .frame(width: content.image == nil ? 380 : 520, alignment: .leading)
+        .readableText()
     }
 }
 

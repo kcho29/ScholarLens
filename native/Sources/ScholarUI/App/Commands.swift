@@ -5,78 +5,139 @@ import SwiftUI
 public struct AppCommands: Commands {
     private let app: AppModel
     private let library: LibraryModel
+    private let center: CommandCenter
 
     public init(app: AppModel, library: LibraryModel) {
         self.app = app
         self.library = library
+        center = CommandCenter(app: app, library: library)
     }
 
-    private var isReady: Bool { library.phase == .ready }
-    /// The library table is showing, with something selected and no text being typed.
-    private var actsOnSelection: Bool {
-        app.reader == nil && !library.selection.isEmpty && !library.isSearchFocused && library.dialog == nil && library.linkDestination == nil
-    }
+    private func item(_ command: AppCommand) -> CommandItem { CommandItem(command: command, center: center) }
 
     public var body: some Commands {
         CommandGroup(replacing: .newItem) {
-            Button("New project…") { library.present(.newProject(moving: [])) }
-                .keyboardShortcut("n", modifiers: [.command, .shift])
-                .disabled(!isReady)
+            item(.newProject)
             Divider()
-            Button("Add files…") { library.picker = .files(projectID: library.destinationProjectID) }
-                .keyboardShortcut("o")
-                .disabled(!isReady)
-            Button("Add from link…") { library.linkDestination = .init(projectID: library.destinationProjectID) }
-                .keyboardShortcut("l", modifiers: [.command, .shift])
-                .disabled(!isReady)
-            Button("Open folder as project…") { library.picker = .folder }
-                .keyboardShortcut("o", modifiers: [.command, .shift])
-                .disabled(!isReady)
+            item(.addFiles)
+            item(.addLink)
+            item(.openFolder)
             Menu("Open recent") {
                 ForEach(library.recentDocuments) { document in
                     Button(document.name) { library.open(document.id) }
                 }
             }
             .disabled(library.recentDocuments.isEmpty)
-            QuickOpenMenuItem(app: app)
+            item(.quickOpen)
             Divider()
-            Group {
-                Button("Open") { if let first = library.selectedDocuments.first { library.open(first.id) } }
-                    .keyboardShortcut(.downArrow)
-                Button("Quick Look") { library.quickLook(library.selectedDocuments) }
-                    .keyboardShortcut("y")
-                Button("Rename…") { if let first = library.selectedDocuments.first { library.present(.renameDocument(first)) } }
-                    .disabled(library.selection.count != 1)
-                MoveMenu(documents: actsOnSelection ? library.selectedDocuments : []).environment(library)
-                Button("Delete…") { library.confirmDeletingSelection() }
-                    .keyboardShortcut(.delete)
-            }
-            .disabled(!actsOnSelection)
-            Button("Rescan folder") {
-                if let project = library.scopeProject { Task { await library.rescan(project) } }
-            }
-            .keyboardShortcut("r")
-            .disabled(app.reader != nil || library.scopeProject?.folderPath == nil)
+            item(.openSelection)
+            item(.quickLook)
+            item(.rename)
+            MoveMenu(documents: center.actsOnSelection ? library.selectedDocuments : []).environment(library)
+                .disabled(!center.actsOnSelection)
+            item(.delete)
+            item(.rescan)
+            Divider()
+            item(.exportAnnotations)
         }
 
         CommandGroup(after: .textEditing) {
-            Button("Search library") { library.isSearchFocused = true }
-                .keyboardShortcut("f")
-                .disabled(app.reader != nil || !isReady)
+            item(.find)
+            item(.findNext)
+            item(.findPrevious)
         }
 
         SidebarCommands()
         CommandGroup(after: .sidebar) {
-            Button(library.showsRail ? "Hide side panel" : "Show side panel") { library.showsRail.toggle() }
-                .keyboardShortcut("i", modifiers: [.command, .control])
-                .disabled(app.reader == nil)
-            Button("Back to library") { app.closeReader() }
-                .keyboardShortcut("[")
-                .disabled(app.reader == nil)
+            Menu("Sidebar") {
+                item(.sidebarDocuments)
+                item(.sidebarContents)
+                item(.sidebarPages)
+            }
+            .disabled(app.reader == nil)
+            item(.sidePanel)
+            item(.notes)
+            item(.documentChat)
+            item(.projectChat)
+            item(.tutor)
+            Divider()
+            item(.zoomIn)
+            item(.zoomOut)
+            item(.actualSize)
+            item(.fitWidth)
+            item(.fitPage)
+            Divider()
+            item(.singlePage)
+            item(.twoPages)
+            item(.bookPages)
+            Divider()
             Picker("Appearance", selection: Binding(get: { app.settings.appearance }, set: { value in app.updateSettings { $0.appearance = value } })) {
                 ForEach(Appearance.allCases, id: \.self) { Text($0.label).tag($0) }
             }
+            .disabled(!app.isLoaded)
             Divider()
         }
+
+        CommandMenu("Go") {
+            item(.library)
+            Divider()
+            item(.previousPage)
+            item(.nextPage)
+            item(.goToPage)
+            Divider()
+            item(.showPassage)
+            item(.notesList)
+        }
+
+        CommandMenu("Annotate") {
+            Menu("Highlight") {
+                item(.highlightYellow)
+                item(.highlightGreen)
+                item(.highlightBlue)
+                item(.highlightPink)
+            }
+            item(.comment)
+            Divider()
+            item(.define)
+            item(.explain)
+            item(.crossReference)
+            Divider()
+            item(.addNote)
+            item(.deleteAnnotation)
+        }
+
+        CommandMenu("Chat") {
+            item(.stopAnswering)
+            item(.quoteInReply)
+            Divider()
+            item(.chooseSections)
+            item(.clearChat)
+            Divider()
+            item(.endTutorSession)
+        }
+
+        CommandGroup(replacing: .help) {
+            Link("ScholarLens Help", destination: Self.help)
+        }
+    }
+
+    static let help = URL(string: "https://github.com/kcho29/ScholarLens/blob/main/native/README.md")!
+}
+
+/// One command, reading its own state, so that turning a page does not rebuild the whole menu bar.
+private struct CommandItem: View {
+    let command: AppCommand
+    let center: CommandCenter
+
+    var body: some View {
+        Group {
+            if let isChosen = center.isChosen(command) {
+                Toggle(center.title(command), isOn: Binding(get: { isChosen }, set: { _ in center.run(command) }))
+            } else {
+                Button(center.title(command)) { center.run(command) }
+            }
+        }
+        .keyboardShortcut(command.shortcut)
+        .disabled(!center.isEnabled(command))
     }
 }

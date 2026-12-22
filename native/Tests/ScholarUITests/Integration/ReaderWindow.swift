@@ -98,7 +98,8 @@ final class ReaderWindow {
             if value(object, "accessibilityLabel") as? String == label || value(object, "accessibilityTitle") as? String == label, value(object, "accessibilityRole") as? String != "AXStaticText" { return object }
             // Asking a pop-up button for its children opens its menu and waits for a choice.
             if object is NSCell || String(describing: Swift.type(of: object)).hasPrefix("PDF") { return nil }
-            for child in value(object, "accessibilityChildren") as? [Any] ?? [] { if let found = find(child, depth + 1) { return found } }
+            // Rows describe themselves only to other processes.
+            for child in (object as? NSTableView)?.subviews ?? value(object, "accessibilityChildren") as? [Any] ?? [] { if let found = find(child, depth + 1) { return found } }
             return nil
         }
         return find(host, 0)
@@ -114,7 +115,7 @@ final class ReaderWindow {
             guard depth < 60, let object = element as? NSObject else { return [] }
             let own = [value(object, "accessibilityLabel") as? String, value(object, "accessibilityValue") as? String].compactMap(\.self).filter { !$0.isEmpty }
             if object is NSCell || String(describing: Swift.type(of: object)).hasPrefix("PDF") { return own }
-            return own + (value(object, "accessibilityChildren") as? [Any] ?? []).flatMap { collect($0, depth + 1) }
+            return own + ((object as? NSTableView)?.subviews ?? value(object, "accessibilityChildren") as? [Any] ?? []).flatMap { collect($0, depth + 1) }
         }
         return collect(host, 0)
     }
@@ -170,6 +171,12 @@ final class ReaderWindow {
         if modifiers.contains(.command) || code == 53, !KeyMonitors.tookLastKey, !window.performKeyEquivalent(with: event), code == 53 {
             window.firstResponder?.doCommand(by: #selector(NSResponder.cancelOperation))
         }
+        // Nor does it pass Return on to a field.
+        if code == 36, modifiers.isDisjoint(with: .command), !KeyMonitors.tookLastKey, let editor = window.firstResponder as? NSTextView {
+            NSApp.postEvent(event, atStart: true)
+            _ = NSApp.nextEvent(matching: .keyDown, until: .distantPast, inMode: .default, dequeue: true)
+            editor.keyDown(with: event)
+        }
         await wait()
     }
     func escape() async { await key("\u{1b}", code: 53) }
@@ -188,7 +195,7 @@ final class ReaderWindow {
     }
 }
 
-final class RootWindow: KeyWindow {
+final class RootWindow: FrontWindow {
     private(set) var isInFullScreen = false
 
     /// Says what a real change to full screen says, and leaves the screen of the person using this Mac alone.

@@ -68,6 +68,7 @@ final class PDFReaderController {
         zoom = Self.sharedZoom
         crop = preferences.crop
         configureView()
+        session.commands = self
     }
 
     private func configureView() {
@@ -85,6 +86,11 @@ final class PDFReaderController {
         pdfView.delegate = linkOpener
         find.onSelect = { [weak self] in self?.show($0) }
         find.onChange = { [weak self] in self?.refreshHighlights() }
+        // So that the page can be scrolled from the keyboard again.
+        find.onClose = { [weak self] in
+            guard let self else { return }
+            pdfView.window?.makeFirstResponder(pdfView)
+        }
     }
 
     @ObservationIgnored private let linkOpener = LinkOpener()
@@ -179,6 +185,7 @@ final class PDFReaderController {
         session.renderCurrentPage = nil
         session.saveOpenWork = nil
         session.thumbnail = nil
+        if session.commands === self { session.commands = nil }
         session.selection = nil
         session.isFullScreen = false
         annotations?.invalidate()
@@ -583,6 +590,26 @@ final class PDFReaderController {
         }
         return true
     }
+}
+
+extension PDFReaderController: ReaderCommands {
+    func can(_ shortcut: ReaderShortcut) -> Bool {
+        guard phase == .ready else { return false }
+        return switch shortcut {
+        case .previousPage: canGoBack
+        case .nextPage: canGoForward
+        case .zoomIn: scale < PageZoom.range.upperBound
+        case .zoomOut: scale > PageZoom.smallestStep
+        case .findNext, .findPrevious: !find.matches.isEmpty
+        default: true
+        }
+    }
+
+    var shownLayout: PageLayout? { layout }
+    var canAddNote: Bool { phase == .ready && annotations != nil }
+    func addNote() { annotations?.addNoteInView() }
+    func perform(_ action: SelectionAction) { annotations?.perform(action) }
+    func showActions(input: SelectionInput?) { annotations?.showActions(input: input) }
 }
 
 /// Follows links out of the document. A PDF can name any scheme, so only web and mail links open.

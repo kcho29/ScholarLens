@@ -85,7 +85,7 @@ struct ModelSetupView: View {
             app.settingsEditor.tab = .models
             openSettings()
         }
-        .buttonStyle(.link)
+        .linkStyle()
     }
 
     private func options(_ choices: [ModelManager.SetupChoice]) -> some View {

@@ -40,7 +40,7 @@ public enum ImportError: LocalizedError, Equatable {
         let host = error.failingURL?.host() ?? host
         switch error.code {
         case .timedOut: self = .timedOut
-        case .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed, .internationalRoamingOff: self = .offline
+        case .notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff: self = .offline
         case .cannotFindHost, .dnsLookupFailed: self = .hostNotFound(host)
         case .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasBadDate,
              .serverCertificateHasUnknownRoot, .serverCertificateNotYetValid, .clientCertificateRejected, .clientCertificateRequired: self = .insecure(host)

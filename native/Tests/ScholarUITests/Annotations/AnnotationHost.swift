@@ -30,7 +30,7 @@ final class AnnotationHost {
         model.setAnnotations(saved, for: record.id)
         session = ReaderSession(document: record, fileURL: URL(filePath: "/dev/null"), page: 1)
 
-        window = KeyWindow(contentRect: CGRect(origin: CGPoint(x: -6000, y: -6000), size: size), styleMask: [.titled], backing: .buffered, defer: false)
+        window = FrontWindow(contentRect: CGRect(origin: CGPoint(x: -6000, y: -6000), size: size), styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.animationBehavior = .none
         pdfView.frame = window.contentView!.bounds
@@ -170,7 +170,7 @@ final class AnnotationHost {
 }
 
 /// Behaves as the key window without taking focus from the person using this Mac.
-class KeyWindow: NSWindow {
+class FrontWindow: NSWindow {
     override var isKeyWindow: Bool { true }
     override var isMainWindow: Bool { true }
     override var canBecomeKey: Bool { true }
