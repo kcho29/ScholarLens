@@ -34,15 +34,18 @@ actor FailingStore: LibraryStore {
 /// A library on temporary storage, and a folder of files to bring into it.
 @MainActor final class LibraryFixture {
     let folder: URL
+    private let preferences: URL
     let defaults: UserDefaults
     let app: AppModel
     let library: LibraryModel
-    private let suite = "ScholarLensTests-" + UUID().uuidString
 
     init(store: (any LibraryStore)? = nil, importer: (any URLImporting)? = nil) throws {
         folder = FileManager.default.temporaryDirectory.appending(path: "ScholarLensTests-" + UUID().uuidString, directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defaults = UserDefaults(suiteName: suite)!
+        // A path keeps the preferences file out of ~/Library/Preferences, where clearing a suite leaves it behind.
+        preferences = FileManager.default.temporaryDirectory.appending(path: "ScholarLensTests-" + UUID().uuidString, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: preferences, withIntermediateDirectories: true)
+        defaults = UserDefaults(suiteName: preferences.appending(path: "preferences").path)!
         var services = AppServices.stub()
         if let store { services.store = store }
         if let importer { services.importer = importer }
@@ -52,7 +55,7 @@ actor FailingStore: LibraryStore {
 
     deinit {
         try? FileManager.default.removeItem(at: folder)
-        UserDefaults.standard.removePersistentDomain(forName: suite)
+        try? FileManager.default.removeItem(at: preferences)
     }
 
     @discardableResult
