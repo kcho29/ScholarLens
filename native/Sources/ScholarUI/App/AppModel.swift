@@ -104,12 +104,14 @@ public final class AppModel {
     /// Like `addDocument`, for callers that report failures themselves.
     public func importDocument(_ document: Document, data: Data) async throws {
         try await services.store.save(document, data: data)
+        writeCount += 1
         documents.append(document)
     }
 
     /// Swaps a document's file for a newer version. Its notes, chats and position are kept.
     public func replaceContents(of document: Document, with data: Data) async throws {
         try await services.store.save(document, data: data)
+        writeCount += 1
         guard let index = documents.firstIndex(where: { $0.id == document.id }) else { return }
         documents[index] = document
         if reader?.document.id == document.id {
