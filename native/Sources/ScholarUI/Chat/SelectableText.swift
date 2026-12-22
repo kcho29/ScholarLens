@@ -99,7 +99,7 @@ final class ChatTextView: NSTextView, NSTextViewDelegate {
         view.isHorizontallyResizable = false
         view.delegate = view
         view.displaysLinkToolTips = false
-        view.linkTextAttributes = [.foregroundColor: NSColor.linkColor, .cursor: NSCursor.pointingHand]
+        view.linkTextAttributes = [.foregroundColor: NSColor.brand, .cursor: NSCursor.pointingHand]
         view.setContentHuggingPriority(.required, for: .vertical)
         return view
     }

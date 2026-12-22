@@ -77,7 +77,7 @@ final class PDFReaderController {
         pdfView.autoScales = false
         pdfView.displaysPageBreaks = true
         pdfView.pageShadowsEnabled = true
-        pdfView.backgroundColor = .underPageBackgroundColor
+        pdfView.backgroundColor = .desk
         pdfView.minScaleFactor = PageZoom.range.lowerBound
         pdfView.maxScaleFactor = PageZoom.range.upperBound
         pdfView.setAccessibilityLabel("Page")

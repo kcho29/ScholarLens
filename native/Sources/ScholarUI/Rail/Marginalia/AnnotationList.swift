@@ -17,12 +17,13 @@ struct AnnotationList: View {
             HStack {
                 Text("^[\(annotations.count) annotation](inflect: true)").font(.paneTitle)
                 Spacer()
-                Button("Clean up…") { isConfirming = true }
+                Button { isConfirming = true } label: { Text("Clean up…").padding(.horizontal, Space.s) }
+                    .buttonStyle(ToolButtonStyle())
                     .help("Delete all annotations in this document")
             }
             .padding(.horizontal, Space.m)
             .padding(.vertical, Space.s)
-            Divider()
+            Hairline()
             ScrollViewReader { scroll in
                 ScrollView {
                     LazyVStack(spacing: 0) {
@@ -32,7 +33,7 @@ struct AnnotationList: View {
                                 open: { open(annotation) }, delete: { delete(annotation.id) }
                             )
                             .id(annotation.id)
-                            Divider().padding(.leading, Space.m)
+                            Hairline().padding(.leading, Space.m)
                         }
                     }
                 }
@@ -69,7 +70,7 @@ private struct AnnotationRow: View {
                 .font(.meta)
                 .foregroundStyle(.secondary)
                 if !annotation.passage.isEmpty {
-                    Text(annotation.passage).lineLimit(2).padding(.leading, Space.s).overlay(alignment: .leading) {
+                    Text(annotation.passage).font(.passage).lineLimit(3).lineSpacing(1).padding(.leading, 10).overlay(alignment: .leading) {
                         if let color = annotation.markColor { RoundedRectangle(cornerRadius: 1).fill(color).frame(width: 3) }
                     }
                 }
@@ -79,8 +80,8 @@ private struct AnnotationRow: View {
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, Space.m)
-            .padding(.vertical, 10)
-            .background(isHovering ? AnyShapeStyle(.quaternary.opacity(0.5)) : AnyShapeStyle(.clear))
+            .padding(.vertical, Space.m)
+            .background(isHovering ? AnyShapeStyle(.primary.opacity(0.045)) : AnyShapeStyle(.clear))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)

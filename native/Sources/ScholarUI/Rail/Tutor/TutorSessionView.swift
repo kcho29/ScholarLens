@@ -16,22 +16,22 @@ struct TutorSessionView: View {
     var body: some View {
         VStack(spacing: 0) {
             TutorHeader(tutor: tutor, onEnd: driver.end)
-            Divider()
+            Hairline()
             if showsMastered {
                 Label("Section mastered. Moving to the next.", systemImage: "checkmark.circle.fill")
                     .font(.meta)
-                    .symbolRenderingMode(.multicolor)
+                    .foregroundStyle(Color.brand)
                     .padding(.horizontal, Space.m)
                     .padding(.vertical, Space.s)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .transition(.opacity)
-                Divider()
+                Hairline()
             }
             TranscriptView(messages: tutor.messages, reply: reply, pageCount: reader.pageCount, onPage: reader.go(to:)) {
                 Text("No messages yet").foregroundStyle(.secondary)
             }
             if tutor.isCompleted {
-                Divider()
+                Hairline()
                 TutorResult(tutor: tutor) {
                     reader.tutorSetup.reset()
                     driver.end()
@@ -59,6 +59,7 @@ struct TutorSessionView: View {
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             Button("Continue") { driver.ask(documentText: reader.text) }
+                .buttonStyle(PrimaryButtonStyle())
                 // Until there is a model, setting one up has this shortcut.
                 .keyboardShortcut(app.modelManager.readiness == .ready ? .init(.return) : nil)
                 .help("Ask the tutor to go on (⌘Return)")
@@ -75,6 +76,7 @@ struct TutorSessionView: View {
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             Button(isLast ? "Finish session" : "Next section", action: driver.skipSection)
+                .buttonStyle(SecondaryButtonStyle())
                 .keyboardShortcut(.return, modifiers: [.command, .option])
                 .help((isLast ? "Finish without mastering this section" : "Leave this section without mastering it") + " (⌥⌘Return)")
         }
@@ -123,8 +125,14 @@ private struct TutorHeader: View {
             HStack(spacing: Space.s) {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: Space.xs) {
-                        Text(tutor.scope.isEmpty ? "Whole document" : tutor.scope).help(tutor.scope)
-                        Text("· \(tutor.depth.rawValue)").foregroundStyle(.secondary).layoutPriority(1)
+                        Text(tutor.scope.isEmpty ? "Whole document" : tutor.scope).font(.paneTitle).help(tutor.scope)
+                        Text(tutor.depth.rawValue)
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(Color.brand)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(Color.brand.opacity(0.12), in: .capsule)
+                            .layoutPriority(1)
                     }
                     if let status {
                         Text(status).font(.meta).monospacedDigit().foregroundStyle(.secondary)
@@ -134,15 +142,19 @@ private struct TutorHeader: View {
                 Spacer(minLength: 0)
                 if tutor.isUnderWay {
                     Button("End session", action: onEnd)
-                        .controlSize(.small)
+                        .buttonStyle(SecondaryButtonStyle())
                         .keyboardShortcut(".", modifiers: [.command, .option])
                         .help("End this session and return to the form (⌥⌘.)")
                         .menuAction(.endTutorSession, run: onEnd)
                 }
             }
             if hasProgress {
-                ProgressView(value: Double(min(tutor.currentChunk, tutor.chunks.count)), total: Double(tutor.chunks.count))
-                    .controlSize(.small)
+                Capsule().fill(.primary.opacity(0.1))
+                    .overlay(alignment: .leading) {
+                        GeometryReader { Capsule().fill(Color.brand).frame(width: $0.size.width * CGFloat(min(tutor.currentChunk, tutor.chunks.count)) / CGFloat(tutor.chunks.count)) }
+                    }
+                    .frame(height: 4)
+                    .accessibilityElement()
                     .accessibilityLabel("Sections mastered")
                     .accessibilityValue("\(tutor.currentChunk) of \(tutor.chunks.count)")
             }
@@ -170,12 +182,13 @@ private struct TutorResult: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s) {
             Label(tutor.skippedSections > 0 ? "Session finished" : "Mastery achieved", systemImage: "checkmark.circle.fill")
-                .font(.paneTitle)
-                .symbolRenderingMode(.multicolor)
+                .font(.screenTitle)
+                .foregroundStyle(Color.brand)
             Text(summary)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             Button("New session", action: onNew)
+                .buttonStyle(PrimaryButtonStyle())
                 .keyboardShortcut(.return, modifiers: .command)
                 .help("Set up another session (⌘Return)")
         }

@@ -48,26 +48,19 @@ struct ArticleContentView: View {
 
     @ViewBuilder private var content: some View {
         if case .failed(let error) = article.phase {
-            ContentUnavailableView {
-                Label(error.title, systemImage: error == .empty ? "doc" : "exclamationmark.triangle")
-            } description: {
-                Text(error.advice)
-            } actions: {
-                Button("Try again") { Task { await article.open() } }
-                Button("Back to library") { model.closeReader() }
+            EmptyPane(error.title, symbol: error == .empty ? "doc" : "exclamationmark.triangle", detail: error.advice) {
+                HStack {
+                    Button("Try again") { Task { await article.open() } }.buttonStyle(PrimaryButtonStyle())
+                    Button("Back to library") { model.closeReader() }.buttonStyle(SecondaryButtonStyle())
+                }
             }
         } else {
             let isReady = article.phase == .ready
             VStack(spacing: 0) {
-                ArticleControls(article: article)
-                    .padding(.horizontal, Space.m)
-                    .frame(height: 36)
-                    .background(.bar)
-                    .disabled(!isReady)
-                Divider()
+                ReaderBar { ArticleControls(article: article) }.disabled(!isReady)
                 if article.find.isPresented {
                     FindBar(find: article.find, focusRequest: article.findFieldFocus)
-                    Divider()
+                    Hairline()
                 }
                 ArticleCanvasView(view: article.canvas)
                     // The page is white until it has something to show.

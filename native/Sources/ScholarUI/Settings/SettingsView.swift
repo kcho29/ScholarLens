@@ -3,6 +3,8 @@ import ScholarCore
 import SwiftUI
 
 struct SettingsView: View {
+    /// Tests ask for more, to see a whole form at once.
+    var height: CGFloat = 600
     @Environment(AppModel.self) private var app
 
     var body: some View {
@@ -12,7 +14,11 @@ struct SettingsView: View {
             Tab("Models", systemImage: "cpu", value: SettingsEditor.Tab.models) { ModelSettings() }
             Tab("Library", systemImage: "books.vertical", value: SettingsEditor.Tab.library) { LibrarySettings() }
         }
-        .frame(width: 580, height: 580)
+        .scrollContentBackground(.hidden)
+        .background(Color.panel)
+        .tint(.brand)
+        .buttonStyle(SecondaryButtonStyle())
+        .frame(width: 600, height: height)
         .background(WindowObserver(onActivate: refresh, onLeave: editor.commit, onClose: editor.windowClosed))
         // Changing defaults before the saved settings arrive would lose one or the other.
         .disabled(!app.isLoaded)

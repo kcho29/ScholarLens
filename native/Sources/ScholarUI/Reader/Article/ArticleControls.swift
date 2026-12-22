@@ -8,16 +8,16 @@ struct ArticleControls: View {
         HStack(spacing: Space.m) {
             if let url = article.originalURL {
                 HStack(spacing: Space.xs) {
-                    Text(article.siteName ?? "").foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+                    Text(article.siteName ?? "").padding(.leading, Space.xs).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
                     Button("Open original article", systemImage: "arrow.up.right.square") { article.openLink(url) }
                         .help("Open original article")
                 }
                 .frame(maxWidth: 300, alignment: .leading)
             }
             Spacer(minLength: 0)
-            HStack(spacing: Space.m) {
+            HStack(spacing: 2) {
                 if article.headings.count > 1 { contents }
-                HStack(spacing: Space.xs) {
+                HStack(spacing: 0) {
                     Button("Smaller text", systemImage: "textformat.size.smaller") { article.reduceText() }
                         .help("Smaller text (⌘−)")
                         .disabled(article.textSize <= ArticleTextSize.range.lowerBound)
@@ -31,6 +31,7 @@ struct ArticleControls: View {
                         .help("Larger text (⌘+)")
                         .disabled(article.textSize >= ArticleTextSize.range.upperBound)
                 }
+                BarDivider()
                 AnnotationExportButton(session: article.session)
                 Button("Find", systemImage: "magnifyingglass") { article.find.isPresented ? article.closeFind() : article.showFind() }
                     .help("Find in document (⌘F)")
@@ -40,8 +41,9 @@ struct ArticleControls: View {
             .fixedSize()
         }
         .labelStyle(.iconOnly)
-        .buttonStyle(.borderless)
-        .menuStyle(.borderlessButton)
+        .buttonStyle(ToolButtonStyle())
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
     }
 
     private var contents: some View {

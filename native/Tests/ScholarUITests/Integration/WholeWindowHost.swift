@@ -28,7 +28,7 @@ final class WholeWindowHost {
         _ = KeyMonitors.areWatched
         // SwiftUI describes its controls only once assistive software asks for them.
         _ = NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true as NSNumber, with: "AXEnhancedUserInterface" as NSString)
-        ReaderPreferences.standard = .none
+        ReaderPreferences.standard = ReaderPreferences(defaults: nil, usualLayout: .paired)
         PDFReaderController.sharedZoom = .fitWidth
         let services = AppServices(store: store, secrets: store, extractor: extractor, importer: StubImporter(), chat: service ?? chat, engine: StubEngine(), tunnel: StubTunnel())
         library = try LibraryFixture(services: services)

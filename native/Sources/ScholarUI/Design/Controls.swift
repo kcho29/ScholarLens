@@ -18,7 +18,7 @@ struct BottomBar<Content: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Divider()
+            Hairline()
             HStack(spacing: Space.s) { content }
                 .padding(.horizontal, Space.m)
                 .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)

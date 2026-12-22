@@ -12,13 +12,14 @@ struct ReaderControls: View {
             ScrollView(.horizontal) { controls(showsZoomSteps: false, showsSpacers: false) }.scrollIndicators(.never)
         }
         .labelStyle(.iconOnly)
-        .buttonStyle(.borderless)
-        .menuStyle(.borderlessButton)
+        .buttonStyle(ToolButtonStyle())
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
     }
 
     private func controls(showsZoomSteps: Bool, showsSpacers: Bool) -> some View {
-        HStack(spacing: Space.m) {
-            HStack(spacing: Space.xs) {
+        HStack(spacing: 2) {
+            HStack(spacing: 2) {
                 Button("Previous page", systemImage: "chevron.left") { reader.previousPage() }
                     .help("Previous page (← or ⌥⌘←)")
                     .disabled(!reader.canGoBack)
@@ -28,7 +29,7 @@ struct ReaderControls: View {
                     .disabled(!reader.canGoForward)
             }
             if showsSpacers { Spacer(minLength: 0) }
-            HStack(spacing: Space.xs) {
+            HStack(spacing: 0) {
                 if showsZoomSteps {
                     Button("Zoom out", systemImage: "minus.magnifyingglass") { reader.zoomOut() }
                         .help("Zoom out (⌘−)")
@@ -41,18 +42,21 @@ struct ReaderControls: View {
                         .disabled(reader.scale >= PageZoom.range.upperBound)
                 }
             }
+            BarDivider()
             layoutMenu
             Button("Crop margins", systemImage: "crop") { showsCrop.toggle() }
                 .help("Crop margins")
                 .popover(isPresented: $showsCrop) { CropSlider(reader: reader) }
+            BarDivider()
             if let annotations = reader.annotations {
                 @Bindable var annotations = annotations
                 Toggle("Add note", systemImage: "note.text.badge.plus", isOn: $annotations.isPlacingNote)
-                    .toggleStyle(.button)
+                    .toggleStyle(ToolToggleStyle())
                     .help("Add note: click where it should go (⌃⌘M adds one in the middle)")
                 AnnotationExportButton(session: reader.session)
             }
             Button("Find", systemImage: "magnifyingglass") { reader.find.isPresented ? reader.find.close() : reader.showFind() }
+                .buttonStyle(ToolButtonStyle(isOn: reader.find.isPresented))
                 .help("Find in document (⌘F)")
             Button(reader.isFullScreen ? "Exit full screen" : "Full screen", systemImage: reader.isFullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") { reader.toggleFullScreen() }
                 .help(reader.isFullScreen ? "Exit full screen (F or Esc)" : "Full screen (F)")
@@ -68,7 +72,7 @@ struct ReaderControls: View {
             Button("Fit width (⌘9)") { reader.setZoom(.fitWidth) }
             Button("Fit page (⌥⌘9)") { reader.setZoom(.fitPage) }
         } label: {
-            Text(reader.scale, format: .percent.precision(.fractionLength(0))).monospacedDigit()
+            Text(reader.scale, format: .percent.precision(.fractionLength(0))).monospacedDigit().frame(minWidth: 40)
         }
         .fixedSize()
         .help("Zoom level")
@@ -161,5 +165,14 @@ private struct CropSlider: View {
         }
         .padding(Space.m)
         .frame(width: 260)
+    }
+}
+
+/// `ToolButtonStyle` for something that stays on.
+struct ToolToggleStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Button { configuration.isOn.toggle() } label: { configuration.label }
+            .buttonStyle(ToolButtonStyle(isOn: configuration.isOn))
+            .accessibilityAddTraits(configuration.isOn ? .isSelected : [])
     }
 }

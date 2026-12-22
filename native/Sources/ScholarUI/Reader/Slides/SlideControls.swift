@@ -5,8 +5,8 @@ struct SlideControls: View {
     let slides: SlidesController
 
     var body: some View {
-        HStack(spacing: Space.m) {
-            HStack(spacing: Space.xs) {
+        HStack(spacing: 2) {
+            HStack(spacing: 2) {
                 Button("Previous slide", systemImage: "chevron.left") { slides.previousSlide() }
                     .help("Previous slide (← or ⌥⌘←)")
                     .disabled(!slides.canGoBack)
@@ -25,7 +25,7 @@ struct SlideControls: View {
                 .help(slides.isFullScreen ? "Exit full screen (F or Esc)" : "Full screen (F)")
         }
         .labelStyle(.iconOnly)
-        .buttonStyle(.borderless)
+        .buttonStyle(ToolButtonStyle())
     }
 }
 
@@ -76,7 +76,7 @@ private struct SlideThumbnail: View {
                 if let image { Image(decorative: image, scale: 2).resizable() }
             }
             .frame(width: 80, height: 45)
-            .border(isCurrent ? Color.accentColor : Color(nsColor: .separatorColor), width: isCurrent ? 2 : 1)
+            .border(isCurrent ? Color.brand : Color(nsColor: .separatorColor), width: isCurrent ? 2 : 1)
             Text("\(number)").font(.caption).foregroundStyle(isCurrent ? .primary : .secondary).monospacedDigit()
         }
         .contentShape(Rectangle())

@@ -22,16 +22,16 @@ struct QuickOpenView: View {
             }
             .font(.title2)
             .padding(.horizontal, Space.l)
-            .frame(height: 52)
+            .frame(height: 58)
 
-            Divider()
+            Hairline()
             if model.hasNoMatches {
                 Text("No results").foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, Space.l)
             }
             if !model.sections.isEmpty { list }
 
             if let footnote = model.footnote {
-                Divider()
+                Hairline()
                 Text(footnote)
                     .font(.callout).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -42,7 +42,7 @@ struct QuickOpenView: View {
         .fixedSize(horizontal: false, vertical: true)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeight($0) }
         .frame(maxHeight: .infinity, alignment: .top)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(Color.panel)
         .readableText()
     }
 
@@ -89,8 +89,13 @@ private struct QuickOpenRow: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-                Image(systemName: symbol).foregroundStyle(secondary).frame(width: 20).accessibilityHidden(true)
+            HStack(alignment: itemAlignment, spacing: 10) {
+                Image(systemName: symbol)
+                    .font(.system(size: 11))
+                    .foregroundStyle(tile == nil ? AnyShapeStyle(secondary) : AnyShapeStyle(.white))
+                    .frame(width: 22, height: 22)
+                    .background(tile ?? .primary.opacity(0.07), in: .rect(cornerRadius: 5, style: .continuous))
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .firstTextBaseline, spacing: Space.s) {
                         // The project gives way to a long title.
@@ -116,17 +121,17 @@ private struct QuickOpenRow: View {
                 }
             }
             .foregroundStyle(primary)
-            .padding(.horizontal, Space.s).padding(.vertical, 5)
+            .padding(.horizontal, 10).padding(.vertical, 7)
             .contentShape(Rectangle())
-            .background(isSelected ? Color(nsColor: .selectedContentBackgroundColor) : .clear, in: RoundedRectangle(cornerRadius: 6))
+            .background(isSelected ? Color.brandFill : .clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
-    private var primary: Color { isSelected ? Color(nsColor: .alternateSelectedControlTextColor) : .primary }
-    private var secondary: Color { isSelected ? Color(nsColor: .alternateSelectedControlTextColor).opacity(0.9) : .secondaryText }
+    private var primary: Color { isSelected ? Color.white : .primary }
+    private var secondary: Color { isSelected ? Color.white.opacity(0.9) : .secondaryText }
 
     private var title: Text {
         item.matches.isEmpty ? Text(item.title) : Text(stressed(item.title, item.matches, plain: primary))
@@ -156,6 +161,22 @@ private struct QuickOpenRow: View {
         case .project(let project): project.folderPath == nil ? "folder" : "externaldrive"
         case .command(let command): command.symbol
         case .showAllUnsearchable: "ellipsis"
+        }
+    }
+
+    /// One line sits beside the middle of its icon; longer ones start level with it.
+    private var itemAlignment: VerticalAlignment {
+        switch item.target {
+        case .passage, .unsearchable: .top
+        default: .center
+        }
+    }
+
+    /// The colour of the document's cover.
+    private var tile: Color? {
+        switch item.target {
+        case .document(let document), .passage(let document, _, _), .unsearchable(let document, _): document.kind.coverColor
+        default: nil
         }
     }
 

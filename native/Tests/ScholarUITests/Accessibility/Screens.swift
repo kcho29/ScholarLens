@@ -179,7 +179,7 @@ import SwiftUI
         }
         app.settingsEditor.tab = name == "settings-general" ? .general : name == "settings-library" ? .library : .models
         if name == "settings-server" || name == "settings-gemini" { app.settingsEditor.testConnection() }
-        return Screen(name: name, view: AnyView(SettingsView().environment(app)), width: 580, height: name == "settings-server" ? 900 : 580)
+        return Screen(name: name, view: AnyView(SettingsView(height: name == "settings-server" ? 1000 : 600).environment(app)), width: 600, height: name == "settings-server" ? 1000 : 600)
     }
 
     private static func quickOpen() async throws -> Screen {

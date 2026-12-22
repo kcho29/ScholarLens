@@ -84,6 +84,9 @@ struct LibraryRow: Identifiable, Equatable {
         }
     }
 
+    /// Where an article came from, or what kind of file this is.
+    var origin: String { [document.article?.byline, document.article?.siteName].compactMap(\.self).first { !$0.isEmpty } ?? document.kind.label }
+
     /// Every word must appear in the name, the project, or an article's author or site.
     func matches(_ words: [Substring]) -> Bool {
         words.allSatisfy { word in

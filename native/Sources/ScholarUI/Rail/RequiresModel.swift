@@ -21,7 +21,7 @@ struct RequiresModel<Content: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         case .needsSetup:
             VStack(spacing: 0) {
-                Divider()
+                Hairline()
                 // As tall as its content: it is a scroll view, and would otherwise take half of the pane.
                 ModelSetupView().fixedSize(horizontal: false, vertical: true)
             }

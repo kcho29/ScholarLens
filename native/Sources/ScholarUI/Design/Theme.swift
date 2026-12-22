@@ -52,7 +52,7 @@ extension View {
 
 extension View {
     /// Looks like a link. `readableText()` would otherwise take away its colour.
-    func linkStyle() -> some View { buttonStyle(.link).foregroundStyle(Color(nsColor: .linkColor)) }
+    func linkStyle() -> some View { buttonStyle(.link).foregroundStyle(Color.brand) }
 }
 
 extension Color {

@@ -14,10 +14,10 @@ struct MarginaliaPane: View {
             if let active = annotations.first(where: { $0.id == session.activeAnnotationID }) {
                 VStack(spacing: 0) {
                     header(active)
-                    Divider()
+                    Hairline()
                     if !active.passage.isEmpty {
                         passage(active)
-                        Divider()
+                        Hairline()
                     }
                     if active.kind.isAssistant {
                         ThreadDetail(annotation: active, session: session)
@@ -27,9 +27,9 @@ struct MarginaliaPane: View {
                 }
                 .id(active.id)
             } else if annotations.isEmpty, session.document.kind == .pptx {
-                ContentUnavailableView("No notes on presentations", systemImage: "highlighter", description: Text("Highlights and notes work in PDFs and articles. Ask about these slides under Document."))
+                EmptyPane("No notes on presentations", symbol: "highlighter", detail: "Highlights and notes work in PDFs and articles. Ask about these slides under Document.")
             } else if annotations.isEmpty {
-                ContentUnavailableView("No annotations yet", systemImage: "highlighter", description: Text("Select text in the document to highlight it, add a note or ask about it."))
+                EmptyPane("No annotations yet", symbol: "highlighter", detail: "Select text in the document to highlight it, add a note or ask about it.")
             } else {
                 AnnotationList(
                     annotations: annotations, lastOpened: lastOpened,
@@ -58,15 +58,15 @@ struct MarginaliaPane: View {
                 Text("Page \(annotation.page)").font(.meta).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
-            Button("Show on page") { session.showAnnotation(annotation) }
+            Button { session.showAnnotation(annotation) } label: { Text("Show on page").padding(.horizontal, Space.s) }
                 .keyboardShortcut("j", modifiers: .command)
                 .help("Go to this passage in the document (⌘J)")
             Button { editor.delete(annotation.id) } label: { Label("Delete", systemImage: "trash").labelStyle(.iconOnly).frame(width: 20, height: 20) }
                 .keyboardShortcut(.delete, modifiers: [.command, .option])
                 .help("Delete this annotation (⌥⌘⌫)")
         }
-        .buttonStyle(.borderless)
-        .padding(.horizontal, Space.m)
+        .buttonStyle(ToolButtonStyle())
+        .padding(.horizontal, Space.s)
         .padding(.vertical, Space.s)
     }
 
@@ -106,6 +106,8 @@ struct PassageText: View {
     var body: some View {
         ScrollView {
             Text(text)
+                .font(.passage)
+                .lineSpacing(2)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .onGeometryChange(for: CGFloat.self, of: \.size.height) { height = $0 }

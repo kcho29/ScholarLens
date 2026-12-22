@@ -4,6 +4,9 @@ import Foundation
 @MainActor
 struct ReaderPreferences {
     var defaults: UserDefaults?
+    /// The layout until the reader chooses one. The web app starts with two pages, but beside the side panel their
+    /// text is too small to read.
+    var usualLayout = PageLayout.single
 
     /// Tests set this to `none` before showing the whole reader.
     static var standard = ReaderPreferences(defaults: .standard)
@@ -11,9 +14,8 @@ struct ReaderPreferences {
 
     private static let layoutKey = "reader.layout", cropKey = "reader.crop"
 
-    /// Two pages side by side unless changed, as in the web app.
     var layout: PageLayout {
-        get { defaults?.string(forKey: Self.layoutKey).flatMap(PageLayout.init) ?? .paired }
+        get { defaults?.string(forKey: Self.layoutKey).flatMap(PageLayout.init) ?? usualLayout }
         nonmutating set { defaults?.set(newValue.rawValue, forKey: Self.layoutKey) }
     }
 

@@ -78,9 +78,9 @@ public struct TranscriptView<Empty: View>: View {
             // A lazy stack guesses the height of rows it has not shown. After one long answer the guess for a new
             // question was so far off that the end of the chat was empty space, so only older messages are lazy.
             let rows = rows, split = rows.firstIndex { $0.id == firstRecent } ?? 0
-            VStack(alignment: .leading, spacing: Space.m) {
+            VStack(alignment: .leading, spacing: Space.l) {
                 if split > 0 {
-                    LazyVStack(alignment: .leading, spacing: Space.m) { ForEach(rows[..<split]) { view(of: $0) } }
+                    LazyVStack(alignment: .leading, spacing: Space.l) { ForEach(rows[..<split]) { view(of: $0) } }
                 }
                 ForEach(rows[split...]) { view(of: $0) }
             }
@@ -232,7 +232,7 @@ private struct UserRow: View {
         .environment(\.messageWidth, available)
         .padding(.horizontal, Space.m)
         .padding(.vertical, Space.s)
-        .background(.quaternary.opacity(0.6), in: .rect(cornerRadius: 10))
+        .background(Color.brand.opacity(0.11), in: .rect(cornerRadius: 14, style: .continuous))
         .contextMenu { CopyMessageButton(text: message.content) }
         .frame(maxWidth: .infinity, alignment: .trailing)
         .accessibilityElement(children: .contain)
@@ -320,7 +320,7 @@ private struct AnswerRow: View {
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
-                Button("Try Again") { reply.retry() }
+                Button("Try Again") { reply.retry() }.buttonStyle(SecondaryButtonStyle())
             }
         case .idle, .finished, .stopped:
             EmptyView()

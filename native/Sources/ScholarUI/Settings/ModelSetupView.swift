@@ -14,7 +14,15 @@ struct ModelSetupView: View {
         let manager = app.modelManager
         ScrollView {
             VStack(alignment: .leading, spacing: Space.m) {
-                Text("Set up the assistant").font(.headline)
+                HStack(spacing: Space.m) {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 17, weight: .light))
+                        .foregroundStyle(Color.brand)
+                        .frame(width: 38, height: 38)
+                        .background(Color.brand.opacity(0.1), in: .circle)
+                        .accessibilityHidden(true)
+                    Text("Set up the assistant").font(.screenTitle)
+                }
                 content(manager)
             }
             .frame(maxWidth: 360, alignment: .leading)
@@ -52,7 +60,7 @@ struct ModelSetupView: View {
             Text(title)
             ProgressView(value: progress.map { min(max($0, 0), 1) }).progressViewStyle(.linear).accessibilityLabel(title)
             if let detail { Caption(detail).monospacedDigit() }
-            Button("Cancel") { manager.cancelSetup() }
+            Button("Cancel") { manager.cancelSetup() }.buttonStyle(SecondaryButtonStyle())
         }
     }
 
@@ -75,7 +83,7 @@ struct ModelSetupView: View {
             }
             Caption(details(current, manager: manager))
             Button(actionTitle(current, manager: manager)) { manager.setUp(with: current) }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(PrimaryButtonStyle())
                 .keyboardShortcut(.return, modifiers: .command)
                 .help("Set up the assistant (⌘Return)")
         } else {
