@@ -21,10 +21,9 @@ public struct AppServices: Sendable {
     }
 
     public static func live() -> AppServices {
-        let memory = InMemoryStore()
-        return AppServices(
-            store: memory,
-            secrets: memory,
+        AppServices(
+            store: FileLibraryStore(),
+            secrets: KeychainSecretStore(),
             extractor: StubExtractor(),
             importer: StubImporter(),
             chat: StubChat(),
