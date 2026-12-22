@@ -132,6 +132,8 @@ struct TutorParserTests {
     }
 
     @Test func statuses() {
+        // Small models copy the description of the status, which names both.
+        #expect(parse(#"<response>Q?</response><status>[Output "CONTINUE" if I still need the answer, or "DIAGNOSTIC_COMPLETE" once I have assessed it.]</status>"#).status == .continue)
         #expect(TutorReplyParser.normalizedStatus("  chunk_mastered\n") == .chunkMastered)
         #expect(TutorReplyParser.normalizedStatus("\"Chunk Mastered\".") == .chunkMastered)
         #expect(TutorReplyParser.normalizedStatus("[DIAGNOSTIC-COMPLETE]") == .diagnosticComplete)

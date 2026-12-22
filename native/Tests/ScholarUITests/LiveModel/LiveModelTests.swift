@@ -218,6 +218,24 @@ import Testing
         await lab.close()
     }
 
+    /// What opening the document saves the first question, by asking it from cold and with the engine already started.
+    @Test func openingADocumentWarmsTheEngine() async throws {
+        for isWarm in [false, true] {
+            let lab = try await LiveLab()
+            let clock = ContinuousClock(), opened = clock.now
+            let session = try await lab.open()
+            try await lab.until { if case .running = lab.app.modelManager.engine { true } else { false } }
+            Live.log("\nReady \(clock.now - opened) after opening")
+            // Opening is what starts it, so cold means stopping it again.
+            if !isWarm { await lab.engine.stop() }
+            let chat = DocumentChat.of(lab.documents[0].id, in: lab.app)
+            chat.ask("In one sentence, what is tidal attention?", in: session)
+            try await lab.finish(chat.conversation.reply, isWarm ? "Warm" : "Cold")
+            #expect(chat.conversation.reply.state == .finished)
+            await lab.close()
+        }
+    }
+
     @Test func unloadsWhenIdleAndComesBack() async throws {
         let lab = try await LiveLab { $0.idleTimeout = .seconds(3); $0.idleCheckInterval = .seconds(1) }
         let session = try await lab.open()
