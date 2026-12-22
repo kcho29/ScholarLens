@@ -16,15 +16,19 @@ public final class LibraryModel {
         case deleteProject(Project)
         case deleteDocuments([Document])
         case importReport(ImportReport)
-        case removeMissing([Document], Project)
+        case removeMissing([Document], Project, warning: String)
+        case damagedRecords([String])
     }
 
     enum Picker: Equatable { case files(projectID: String?), folder }
     enum ReaderTab { case documents, contents }
-    struct Progress: Equatable { var done = 0; var total = 0 }
+    struct Progress: Equatable {
+        var done = 0
+        var total = 0
+        var label: String { "Adding \(min(done + 1, total)) of \(total)" }
+    }
 
     @ObservationIgnored let app: AppModel
-    @ObservationIgnored let readFolder: FolderReader
     @ObservationIgnored private let defaults: UserDefaults
 
     // MARK: State
@@ -41,7 +45,11 @@ public final class LibraryModel {
     @ObservationIgnored private var waitingDialogs: [Dialog] = []
     /// The text field of whichever dialog has one.
     var draftName = ""
-    var picker: Picker?
+    var picker: Picker? {
+        didSet { if let picker { lastPicker = picker } }
+    }
+    /// SwiftUI clears `picker` before it hands over the chosen files.
+    @ObservationIgnored private var lastPicker = Picker.folder
     /// The link sheet, and the project it adds to.
     var linkDestination: LinkDestination?
 
@@ -77,10 +85,9 @@ public final class LibraryModel {
         static let scope = "library.scope", openDocument = "library.openDocument", lastOpened = "library.lastOpened"
     }
 
-    public init(app: AppModel, defaults: UserDefaults = .standard, readFolder: @escaping FolderReader = FolderReading.topLevel) {
+    public init(app: AppModel, defaults: UserDefaults = .standard) {
         self.app = app
         self.defaults = defaults
-        self.readFolder = readFolder
         lastOpened = defaults.dictionary(forKey: Key.lastOpened) as? [String: Date] ?? [:]
     }
 
@@ -97,6 +104,7 @@ public final class LibraryModel {
             return
         }
         phase = .ready
+        if !app.damagedRecords.isEmpty { present(.damagedRecords(app.damagedRecords)) }
         restoreSession()
         refreshRows()
         let files = filesWaitingForLoad
@@ -303,6 +311,8 @@ public final class LibraryModel {
         for id in ids {
             guard var document = document(id), document.projectID != projectID else { continue }
             document.projectID = projectID
+            // It no longer mirrors a file, so a rescan of its new project must not offer to remove it.
+            document.sourceName = nil
             app.update(document)
         }
         refreshRows()
@@ -314,6 +324,12 @@ public final class LibraryModel {
             facts[document.id] = nil
         }
         refreshRows()
+    }
+
+    func addPicked(_ urls: [URL]) {
+        // A folder picked as a project must not be mistaken for files going to one.
+        let projectID: String? = if case .files(let id) = lastPicker { id } else { nil }
+        Task { await add(urls, to: projectID) }
     }
 
     // MARK: Dialogs
@@ -362,10 +378,12 @@ public final class LibraryModel {
             app.update(current)
         case .deleteProject(let project):
             app.deleteProject(project.id)
-        case .deleteDocuments(let documents), .removeMissing(let documents, _):
+        case .deleteDocuments(let documents), .removeMissing(let documents, _, _):
             delete(documents)
         case .importReport(let report):
             Task { await addDuplicates(report.duplicates) }
+        case .damagedRecords:
+            revealDamagedRecords()
         }
         refreshRows()
     }

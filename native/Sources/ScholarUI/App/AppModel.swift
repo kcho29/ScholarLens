@@ -14,6 +14,8 @@ public final class AppModel {
     public private(set) var readingPositions: [String: Int] = [:]
     public private(set) var settings = AppSettings()
     public private(set) var isLoaded = false
+    /// Files the last load could not read and set aside.
+    public private(set) var damagedRecords: [String] = []
 
     /// nil means every document.
     public var selectedProjectID: String?
@@ -37,6 +39,7 @@ public final class AppModel {
             tutorSessions = saved.tutorSessions
             readingPositions = saved.readingPositions
             settings = saved.settings
+            damagedRecords = saved.damagedRecords
             isLoaded = true
         } catch {
             // Leave isLoaded false: writing now could replace a library we failed to read.

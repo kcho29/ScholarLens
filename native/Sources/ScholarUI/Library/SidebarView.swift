@@ -1,10 +1,179 @@
 import ScholarCore
 import SwiftUI
 
+/// Places in the library, or the open document's neighbours and contents while reading.
 struct SidebarView: View {
-    @Environment(AppModel.self) private var model
+    @Environment(AppModel.self) private var app
 
     var body: some View {
-        ContentUnavailableView("Projects", systemImage: "hammer")
+        if let reader = app.reader {
+            ReaderSidebar(session: reader)
+        } else {
+            LibrarySidebar()
+        }
+    }
+}
+
+private struct LibrarySidebar: View {
+    @Environment(AppModel.self) private var app
+    @Environment(LibraryModel.self) private var library
+
+    var body: some View {
+        let counts = Dictionary(grouping: app.documents, by: \.projectID).mapValues(\.count)
+        List(selection: Binding<LibraryScope?>(get: { library.scope }, set: { if let scope = $0 { library.scope = scope } })) {
+            Label("All documents", systemImage: "books.vertical").tag(LibraryScope.all)
+            Label("Recents", systemImage: "clock").tag(LibraryScope.recent)
+            Label("Unfiled", systemImage: "tray")
+                .tag(LibraryScope.unfiled)
+                .dropDestination(for: LibraryDrop.self) { items, _ in library.drop(items, on: nil) }
+
+            Section("Projects") {
+                ForEach(library.projects) { project in
+                    ProjectRow(project: project)
+                        .badge(counts[project.id] ?? 0)
+                        .tag(LibraryScope.project(project.id))
+                }
+            }
+        }
+        .listStyle(.sidebar)
+        .onDeleteCommand {
+            if let project = library.scopeProject { library.present(.deleteProject(project)) }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            HStack {
+                Button("New project", systemImage: "plus.circle") { library.present(.newProject(moving: [])) }
+                    .buttonStyle(.borderless)
+                    .help("Make an empty project")
+                Spacer()
+            }
+            .padding(Space.m)
+            .disabled(library.phase != .ready)
+        }
+    }
+}
+
+private struct ProjectRow: View {
+    @Environment(LibraryModel.self) private var library
+    let project: Project
+
+    var body: some View {
+        Label(project.name, systemImage: project.folderPath == nil ? "folder" : "externaldrive")
+            .help(project.folderPath ?? project.name)
+            .dropDestination(for: LibraryDrop.self) { items, _ in library.drop(items, on: project.id) }
+            .contextMenu {
+                Button("Add files…") { library.picker = .files(projectID: project.id) }
+                Button("Add from link…") { library.linkDestination = .init(projectID: project.id) }
+                if let path = project.folderPath {
+                    Divider()
+                    Button("Rescan folder") { Task { await library.rescan(project) } }
+                        .disabled(library.rescanning.contains(project.id))
+                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: path)]) }
+                }
+                Divider()
+                Button("Rename…") { library.present(.renameProject(project)) }
+                Button("Delete…", role: .destructive) { library.present(.deleteProject(project)) }
+            }
+    }
+}
+
+private struct ReaderSidebar: View {
+    @Environment(AppModel.self) private var app
+    @Environment(LibraryModel.self) private var library
+    let session: ReaderSession
+
+    var body: some View {
+        @Bindable var library = library
+        VStack(spacing: 0) {
+            Picker("Sidebar", selection: $library.readerTab) {
+                Text("Documents").tag(LibraryModel.ReaderTab.documents)
+                Text("Contents").tag(LibraryModel.ReaderTab.contents)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .padding(.horizontal, Space.m)
+            .padding(.vertical, Space.s)
+
+            switch library.readerTab {
+            case .documents: documents
+            case .contents: ContentsList(session: session)
+            }
+        }
+    }
+
+    private var documents: some View {
+        List(selection: Binding<String?>(get: { app.reader?.document.id }, set: { if let id = $0 { library.open(id) } })) {
+            Section(library.project(library.destinationProjectID)?.name ?? "Unfiled") {
+                ForEach(library.readerDocuments) { document in
+                    Label(document.name, systemImage: document.kind.symbol)
+                        .truncationMode(.middle)
+                        .help(document.name)
+                        .contextMenu {
+                            Button("Rename…") { library.present(.renameDocument(document)) }
+                            MoveMenu(documents: [document])
+                            Divider()
+                            Button("Delete…", role: .destructive) { library.present(.deleteDocuments([document])) }
+                        }
+                        .tag(document.id)
+                }
+            }
+        }
+        .listStyle(.sidebar)
+        .dropDestination(for: URL.self) { urls, _ in library.drop(urls, on: library.destinationProjectID) }
+        .onDeleteCommand {
+            if let document = library.document(session.document.id) { library.present(.deleteDocuments([document])) }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            HStack {
+                AddMenu().menuStyle(.borderlessButton).fixedSize()
+                Spacer()
+                if let progress = library.progress {
+                    Text(progress.label).font(.meta).foregroundStyle(.secondary).monospacedDigit()
+                }
+            }
+            .padding(Space.m)
+        }
+    }
+}
+
+/// The outline of the open document.
+private struct ContentsList: View {
+    let session: ReaderSession
+
+    var body: some View {
+        switch session.loading {
+        case .loading:
+            ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+        case .failed:
+            ContentUnavailableView("No contents", systemImage: "list.bullet", description: Text("The text of this document could not be read."))
+        case .ready where session.sections.isEmpty:
+            ContentUnavailableView("No contents", systemImage: "list.bullet", description: Text("No outline or headings were found in this document."))
+        case .ready:
+            let current = session.sections.lastIndex { $0.startPage <= session.currentPage }
+            List {
+                ForEach(Array(session.sections.enumerated()), id: \.offset) { index, section in
+                    Button { session.go(to: section.startPage) } label: {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(section.title)
+                                .fontWeight(index == current ? .semibold : .regular)
+                                .lineLimit(2)
+                            Spacer(minLength: Space.s)
+                            Text("\(section.startPage)").font(.meta).foregroundStyle(.secondary).monospacedDigit()
+                        }
+                        .padding(.leading, CGFloat(min(max(section.level, 0), 5)) * Space.m)
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .help(section.title)
+                    .accessibilityLabel("\(section.title), page \(section.startPage)")
+                }
+                if session.sections.contains(where: \.isHeuristic) {
+                    Text("Found from headings, so it may not be exact.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .listStyle(.sidebar)
+        }
     }
 }

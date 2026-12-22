@@ -3,7 +3,12 @@ import ScholarCore
 
 extension LibraryModel {
     /// One file on its way in.
-    private struct Job { var url: URL; var projectID: String? }
+    private struct Job {
+        var url: URL
+        var projectID: String?
+        /// Set when the file belongs to the folder the project mirrors.
+        var scanned: ScannedFile?
+    }
 
     private struct FileProblem: LocalizedError {
         var errorDescription: String?
@@ -15,13 +20,13 @@ extension LibraryModel {
     /// Files or folders dropped or picked. A folder becomes a project, unless it is dropped on one:
     /// then its files are added there.
     func add(_ urls: [URL], to projectID: String?) async {
-        let folders = urls.filter { FolderReading.isFolder($0) }
+        let folders = urls.filter { Self.isFolder($0) }
         var files = urls.filter { !folders.contains($0) }
         for folder in folders {
             if projectID == nil {
                 await openFolder(folder)
             } else {
-                do { files += try await readFolder(folder) } catch { reportUnreadable(folder, error) }
+                do { files += try await Self.scan(folder).map(\.url) } catch { app.errorMessage = error.localizedDescription }
             }
         }
         guard !files.isEmpty else { return }
@@ -46,7 +51,7 @@ extension LibraryModel {
 
     /// Opens files in the reader, adding the ones that are new.
     func openFiles(_ urls: [URL]) async {
-        let folders = urls.filter { FolderReading.isFolder($0) }
+        let folders = urls.filter { Self.isFolder($0) }
         for folder in folders { await openFolder(folder) }
         let files = urls.filter { !folders.contains($0) }
         guard !files.isEmpty else { return }
@@ -89,14 +94,14 @@ extension LibraryModel {
 
     /// Imports run one after another. A second one started meanwhile waits and shares the progress.
     private func importFiles(
-        _ jobs: [Job], skipsDuplicates: Bool = true, usesFileDates: Bool = false, onDuplicate: ((String) -> Void)? = nil
+        _ jobs: [Job], skipsDuplicates: Bool = true, onDuplicate: ((String) -> Void)? = nil
     ) async -> ImportReport {
         progress = Progress(done: progress?.done ?? 0, total: (progress?.total ?? 0) + jobs.count)
         var report = ImportReport()
         let previous = lastImport
         let task = Task {
             await previous?.value
-            report = await self.run(jobs, skipsDuplicates: skipsDuplicates, usesFileDates: usesFileDates, onDuplicate: onDuplicate)
+            report = await self.run(jobs, skipsDuplicates: skipsDuplicates, onDuplicate: onDuplicate)
         }
         lastImport = task
         await task.value
@@ -108,7 +113,7 @@ extension LibraryModel {
         return report
     }
 
-    private func run(_ jobs: [Job], skipsDuplicates: Bool, usesFileDates: Bool, onDuplicate: ((String) -> Void)?) async -> ImportReport {
+    private func run(_ jobs: [Job], skipsDuplicates: Bool, onDuplicate: ((String) -> Void)?) async -> ImportReport {
         var report = ImportReport()
         if skipsDuplicates { await factsLoaded() }
         var idsBySize: [Int64: [String]] = [:]
@@ -125,17 +130,16 @@ extension LibraryModel {
                 continue
             }
             do {
-                let (data, modified) = try await Self.read(job.url)
+                let data = try await Self.read(job.url)
                 let projectID = project(job.projectID)?.id
                 if skipsDuplicates, let match = await duplicate(of: data, kind: kind, in: projectID, among: idsBySize[Int64(data.count)] ?? []) {
                     report.duplicates.append(.init(url: job.url, projectID: projectID))
                     onDuplicate?(match)
                     continue
                 }
-                let document = Document(
-                    name: uniqueName(name, in: projectID), kind: kind, projectID: projectID,
-                    addedAt: usesFileDates ? modified ?? .now : .now
-                )
+                var document = Document(name: name, kind: kind, projectID: projectID)
+                if let scanned = job.scanned, let projectID { document = scanned.document(projectID: projectID) }
+                document.name = uniqueName(name, in: projectID)
                 try await save(document, data: data)
                 idsBySize[Int64(data.count), default: []].append(document.id)
                 report.addedIDs.append(document.id)
@@ -146,11 +150,11 @@ extension LibraryModel {
         return report
     }
 
-    private nonisolated static func read(_ url: URL) async throws -> (Data, Date?) {
+    private nonisolated static func read(_ url: URL) async throws -> Data {
         try await Task.detached(priority: .userInitiated) {
             let data = try Data(contentsOf: url)
             guard !data.isEmpty else { throw FileProblem("The file is empty.") }
-            return (data, try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)
+            return data
         }.value
     }
 
@@ -179,24 +183,43 @@ extension LibraryModel {
 
     // MARK: Folders
 
+    /// Follows symbolic links.
+    private static func isFolder(_ url: URL) -> Bool {
+        var isDirectory: ObjCBool = false
+        return FileManager.default.fileExists(atPath: url.path(percentEncoded: false), isDirectory: &isDirectory) && isDirectory.boolValue
+    }
+
+    private nonisolated static func scan(_ folder: URL) async throws -> [ScannedFile] {
+        try await Task.detached(priority: .userInitiated) { try FolderScanner.scan(folder) }.value
+    }
+
+    private func importScanned(_ files: [ScannedFile], into projectID: String) async -> ImportReport {
+        guard !files.isEmpty else { return ImportReport() }
+        // Two identical files in a folder are both wanted: skipping one would report it on every rescan.
+        return await importFiles(files.map { Job(url: $0.url, projectID: projectID, scanned: $0) }, skipsDuplicates: false)
+    }
+
     /// Makes a project that mirrors a folder. A folder that is already open is rescanned instead.
     func openFolder(_ folder: URL) async {
-        let path = folder.standardizedFileURL.path
-        if let existing = app.projects.first(where: { $0.folderPath == path }) {
+        let path = folder.standardizedFileURL.path(percentEncoded: false)
+        let folderPath = path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
+        if let existing = app.projects.first(where: { $0.folderPath == folderPath }) {
             app.closeReader()
             scope = .project(existing.id)
             await rescan(existing)
             return
         }
         do {
-            let files = try await readFolder(folder)
-            let project = app.addProject(name: folder.lastPathComponent, folderPath: path)
+            let files = try await Self.scan(folder)
+            // Two drops of one folder can overlap while it is read.
+            guard !app.projects.contains(where: { $0.folderPath == folderPath }) else { return }
+            let project = app.addProject(name: folder.lastPathComponent, folderPath: folderPath)
             app.closeReader()
             scope = .project(project.id)
-            let report = await importFiles(files.map { Job(url: $0, projectID: project.id) }, skipsDuplicates: false, usesFileDates: true)
-            if report.needsAttention { present(report) } else { announce(added: report.addedIDs.count) }
+            let report = await importScanned(files, into: project.id)
+            if report.needsAttention { present(.importReport(report)) } else { announce(added: report.addedIDs.count) }
         } catch {
-            reportUnreadable(folder, error)
+            app.errorMessage = error.localizedDescription
         }
     }
 
@@ -204,37 +227,31 @@ extension LibraryModel {
     func rescan(_ project: Project) async {
         guard let path = project.folderPath, rescanning.insert(project.id).inserted else { return }
         defer { rescanning.remove(project.id) }
-        let folder = URL(filePath: path, directoryHint: .isDirectory)
         do {
-            let files = try await readFolder(folder)
-            let store = app.services.store
-            let found = FolderChanges(files: files, documents: app.documents(in: project.id))
-            let changes = await Task.detached(priority: .userInitiated) {
-                found.matchingRenames { store.fileURL(for: $0) }
-            }.value
-            var report = ImportReport()
-            if !changes.added.isEmpty {
-                report = await importFiles(changes.added.map { Job(url: $0, projectID: project.id) }, skipsDuplicates: false, usesFileDates: true)
-            }
-            if report.needsAttention { present(report) }
-            // Someone may have deleted, moved or renamed documents while the folder was read.
-            let missing = changes.missing.filter { document($0.id)?.projectID == project.id }
-            if !missing.isEmpty { present(.removeMissing(missing, project)) }
+            let files = try await Self.scan(URL(filePath: path, directoryHint: .isDirectory))
+            let changes = FolderScanner.changes(from: files, existing: app.documents(in: project.id))
+            let report = await importScanned(changes.added, into: project.id)
+            if report.needsAttention { present(.importReport(report)) }
+            // Some may have been deleted or moved while files were being added.
+            let removed = changes.removed.compactMap { document($0.id) }.filter { $0.projectID == project.id }
+            if !removed.isEmpty { present(.removeMissing(removed, project, warning: workLost(with: removed))) }
             if !report.addedIDs.isEmpty {
                 announce(added: report.addedIDs.count)
-            } else if missing.isEmpty, !report.needsAttention {
+            } else if removed.isEmpty, !report.needsAttention {
                 showNotice("No changes in the folder")
             }
         } catch {
-            reportUnreadable(folder, error)
+            app.errorMessage = error.localizedDescription
         }
     }
 
-    private func reportUnreadable(_ folder: URL, _ error: Error) {
-        let advice = FolderReading.isFolder(folder)
-            ? "Check that ScholarLens may read it in System Settings > Privacy & Security > Files and Folders."
-            : "It may have been moved, renamed or deleted, or its disk is not connected. Your documents have not been changed."
-        app.errorMessage = "The folder “\(folder.lastPathComponent)” could not be read. \(advice)"
+    /// Names the documents that carry someone's own work.
+    private func workLost(with documents: [Document]) -> String {
+        let names = documents.filter {
+            !app.annotations(for: $0.id).isEmpty || app.chats[.document($0.id)]?.isEmpty == false || app.tutorSessions[$0.id] != nil
+        }.map(\.name)
+        guard !names.isEmpty else { return "None of them have notes or chats." }
+        return "These have notes or chats, which would be deleted too: \(ImportReport.list(names, limit: 10))."
     }
 
     // MARK: Links

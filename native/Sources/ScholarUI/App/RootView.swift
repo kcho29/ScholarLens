@@ -3,28 +3,31 @@ import SwiftUI
 
 public struct RootView: View {
     @Environment(AppModel.self) private var model
-    @State private var showsRail = true
+    @Environment(LibraryModel.self) private var library
 
     public init() {}
 
     public var body: some View {
-        @Bindable var model = model
+        @Bindable var library = library
         NavigationSplitView {
             SidebarView().navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 360)
         } detail: {
             if let reader = model.reader {
                 ReaderView(session: reader)
                     .id(reader.document.id)
-                    .navigationTitle(reader.document.name)
-                    .inspector(isPresented: $showsRail) {
+                    // The session keeps the document as it was when opened, so look up the current name.
+                    .navigationTitle(library.document(reader.document.id)?.name ?? reader.document.name)
+                    .inspector(isPresented: $library.showsRail) {
                         RailView(session: reader).inspectorColumnWidth(min: 300, ideal: 380, max: 600)
                     }
                     .toolbar {
                         ToolbarItem(placement: .navigation) {
                             Button("Library", systemImage: "chevron.backward") { model.closeReader() }
+                                .help("Back to the library")
                         }
                         ToolbarItem(placement: .primaryAction) {
-                            Button("Assistant", systemImage: "sidebar.trailing") { showsRail.toggle() }
+                            Button("Side panel", systemImage: "sidebar.trailing") { library.showsRail.toggle() }
+                                .help(library.showsRail ? "Hide notes and chat" : "Show notes and chat")
                         }
                     }
             } else {
@@ -32,8 +35,15 @@ public struct RootView: View {
             }
         }
         .frame(minWidth: 900, minHeight: 560)
-        .preferredColorScheme(model.settings.appearance.colorScheme)
-        .task { if !model.isLoaded { await model.load() } }
+        .modifier(LibraryDialogs())
+        .task { await library.start() }
+        .onChange(of: model.reader?.document.id, initial: true) { _, id in
+            if let id { library.noteOpened(id) }
+        }
+        .onChange(of: model.settings.appearance, initial: true) { _, appearance in
+            // Set on the app, not the view: every window follows, and going back to the system look works.
+            NSApplication.shared.appearance = appearance.nsAppearance
+        }
         .alert("Something went wrong", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
             Button("OK") {}
         } message: {
@@ -48,11 +58,19 @@ public struct SettingsRoot: View {
 }
 
 extension Appearance {
-    var colorScheme: ColorScheme? {
+    var nsAppearance: NSAppearance? {
         switch self {
         case .system: nil
-        case .light: .light
-        case .dark: .dark
+        case .light: NSAppearance(named: .aqua)
+        case .dark: NSAppearance(named: .darkAqua)
+        }
+    }
+
+    var label: String {
+        switch self {
+        case .system: "Match system"
+        case .light: "Light"
+        case .dark: "Dark"
         }
     }
 }
