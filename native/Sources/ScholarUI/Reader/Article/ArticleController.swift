@@ -498,10 +498,7 @@ final class ArticleController {
         activate(next ?? first)
     }
 
-    private func activate(_ id: String) {
-        session.activeAnnotationID = id
-        session.railTab = .marginalia
-    }
+    private func activate(_ id: String) { session.activate(id) }
 
     /// Adds items for what was clicked to the menu, which keeps only WebKit's own Copy, Look Up and the like.
     func prepare(_ menu: NSMenu) {

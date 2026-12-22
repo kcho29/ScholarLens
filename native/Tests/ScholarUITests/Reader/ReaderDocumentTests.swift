@@ -61,10 +61,8 @@ struct ReaderDocumentTests {
         await h.close()
     }
 
-    /// ERR-03. AppKit ends the process: `ChatNotice` in the side panel never settles on a height in this window.
-    /// It passes without `fixedSize` in `ChatNotice`.
-    @Test(.disabled("Crashes until ChatNotice is fixed"))
-    func nothingIsAskedAboutAFileThatCannotBeRead() async throws {
+    /// ERR-03
+    @Test func nothingIsAskedAboutAFileThatCannotBeRead() async throws {
         let h = try await ReaderHost()
         let document = await h.add("damaged.pptx", .pptx, Data("no deck".utf8))
         h.library.open(document.id)
@@ -73,6 +71,49 @@ struct ReaderDocumentTests {
         #expect(h.app.reader?.text == nil)
         await h.until { h.views(ComposerTextView.self).first?.isEditable == false }
         #expect(h.chat.calls.isEmpty)
+        await h.close()
+    }
+
+    /// A height that never settles ends the process, so getting to the end is what is tested.
+    @Test(arguments: [true, false]) func everyPanelSettlesForEveryKindOfFile(hasModel: Bool) async throws {
+        let h = try await ReaderHost()
+        if !hasModel { h.app.updateSettings { $0.provider = .builtIn } }
+        let scan = PDFDocument()
+        scan.insert(PDFPage(image: NSImage(size: NSSize(width: 300, height: 400), flipped: false) { NSColor.gray.setFill(); $0.fill(); return true })!, at: 0)
+        let documents = [
+            await h.add("damaged.pptx", .pptx, Data("no deck".utf8)),
+            await h.add("damaged.pdf", .pdf, Data("no paper".utf8)),
+            await h.add("empty.html", .html, Data()),
+            await h.add("A scan with a rather long name that needs more than one line.pdf", .pdf, try #require(scan.dataRepresentation())),
+            await h.add("words.txt", .text, Data(String(repeating: "Some readable words. ", count: 400).utf8)),
+        ]
+        for document in documents {
+            h.library.open(document.id)
+            await h.until { h.app.reader?.document.id == document.id && h.app.reader?.loading != .loading }
+            for tab in RailTab.allCases {
+                h.app.reader?.railTab = tab
+                await h.wait(0.12)
+                for width in [900.0, 1360] {
+                    h.window.setContentSize(CGSize(width: width, height: width == 900 ? 560 : 820))
+                    await h.wait(0.06)
+                }
+            }
+        }
+        #expect(h.railWidth > 0)
+        guard hasModel else { return await h.close() }
+
+        // Project chat names what it could not read, above its composer.
+        h.app.reader?.railTab = .project
+        let chat = ProjectChat.of(nil, in: h.app)
+        chat.ask("What is in these?")
+        await h.until { !chat.unreadable.isEmpty }
+        await h.wait()
+        // The tutor offers to go on after a stop.
+        h.app.reader?.railTab = .tutor
+        h.app.setTutorSession(TutorSession(scope: "Page 1", scopeOutline: "", depth: .recall, learningGoal: "", chunks: ["words"], messages: [ChatMessage(role: .user, content: "Start", isHidden: true)]), for: documents[4].id)
+        await h.wait()
+        h.window.setContentSize(CGSize(width: 900, height: 560))
+        await h.wait()
         await h.close()
     }
 

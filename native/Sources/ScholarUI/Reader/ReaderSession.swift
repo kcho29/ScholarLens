@@ -74,9 +74,18 @@ public final class ReaderSession {
         navigation = (max(1, page), (navigation?.token ?? 0) + 1)
     }
 
-    public func showAnnotation(_ annotation: Annotation) {
-        activeAnnotationID = annotation.id
+    /// Bumped whenever the side panel has something to show, also when it is the same as before.
+    private(set) var railRequests = 0
+
+    /// Opens an annotation's note or thread in the side panel.
+    func activate(_ id: String) {
+        activeAnnotationID = id
         railTab = .marginalia
+        railRequests += 1
+    }
+
+    public func showAnnotation(_ annotation: Annotation) {
+        activate(annotation.id)
         go(to: annotation.page)
     }
 
