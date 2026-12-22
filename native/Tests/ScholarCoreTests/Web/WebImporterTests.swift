@@ -215,12 +215,14 @@ import Testing
         site.fail("/offline", .notConnectedToInternet)
         site.fail("/stopped", .cancelled)
         site.fail("/dropped", .networkConnectionLost)
+        site.fail("/unknown", .cannotFindHost)
         await #expect(throws: ImportError.status(403, host: site.host)) { try await site.importer.fetch(site.url("/secret")) }
         await #expect(throws: ImportError.status(404, host: site.host)) { try await site.importer.fetch(site.url("/nowhere")) }
         await #expect(throws: ImportError.unsupportedContent("application/json")) { try await site.importer.fetch(site.url("/data")) }
         await #expect(throws: ImportError.timedOut) { try await site.importer.fetch(site.url("/slow")) }
         await #expect(throws: ImportError.offline) { try await site.importer.fetch(site.url("/offline")) }
         await #expect(throws: CancellationError.self) { try await site.importer.fetch(site.url("/stopped")) }
+        await #expect(throws: ImportError.hostNotFound(site.host)) { try await site.importer.fetch(site.url("/unknown")) }
         // The site hung up. That says nothing about the reader's own connection.
         await #expect(throws: ImportError.connectionFailed(site.host)) { try await site.importer.fetch(site.url("/dropped")) }
     }

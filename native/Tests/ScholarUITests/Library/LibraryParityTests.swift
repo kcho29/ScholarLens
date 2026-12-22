@@ -45,14 +45,28 @@ import Testing
         #expect(f.library.scope == .recent)
     }
 
-    /// BUG-60.
+    /// URL-13.
+    @Test func aLinkGoesIntoTheProjectShown() async throws {
+        let f = try LibraryFixture(importer: FixedImporter(resource: .init(name: "Title", kind: .web, data: Data("<p>x</p>".utf8), article: .init(url: "https://example.com/a"))))
+        await f.library.start()
+        let project = f.app.addProject(name: "P")
+        f.library.scope = .project(project.id)
+        _ = try await f.library.importLink("https://example.com/a", to: f.library.destinationProjectID)
+        #expect(f.library.rows.map(\.name) == ["Title"] && f.app.documents[0].projectID == project.id)
+        #expect(f.library.selection == [f.app.documents[0].id])
+    }
+
+    /// LIB-16, LIB-21, BUG-60.
     @Test func deletingAnotherDocumentKeepsTheOpenOne() async throws {
         let f = try LibraryFixture()
         await f.library.start()
         await f.library.add(try ["a.txt", "b.txt", "c.txt"].map { try f.file($0, $0) }, to: nil)
         f.library.open(f.app.documents[0].id)
         f.library.open(f.app.documents[1].id)
-        f.library.delete([f.app.documents[2]])
+        f.library.present(.deleteDocuments([f.app.documents[2]]))
+        #expect(f.app.documents.count == 3, "asking deletes nothing")
+        f.library.confirm(try #require(f.library.dialog))
+        #expect(f.names == ["a.txt", "b.txt"])
         #expect(f.app.reader?.document.name == "b.txt")
         f.library.delete([f.app.documents[0]])
         #expect(f.app.reader?.document.name == "b.txt")
@@ -80,6 +94,9 @@ import Testing
         #expect(next.readingPositions == [ids[0]: 3, ids[1]: 7])
         #expect(next.annotations == f.app.annotations && next.tutorSessions == f.app.tutorSessions && next.chats == f.app.chats)
         #expect(next.projects.map(\.id) == [project.id])
+        // NAV-13: the side panel starts on its first tab.
+        next.open(next.documents[0])
+        #expect(next.reader?.railTab == .marginalia)
     }
 
     /// LIB-07.
