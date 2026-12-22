@@ -5,7 +5,10 @@ import Testing
 @testable import ScholarUI
 
 /// Where the viewers, the sidebar and the side panel meet: all of it in the real window.
-@MainActor @Suite(.serialized) struct ReaderWindowTests {
+/// They need the application's key window for themselves, so they run on their own, one suite at a time:
+/// `SCHOLAR_INTERACTION=1 swift test --filter ReaderWindowTests`
+@MainActor @Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["SCHOLAR_INTERACTION"] != nil))
+struct ReaderWindowTests {
     private static let html = Data(("<h1>Start</h1><p>Alpha beta gamma delta.</p>" + (1...80).map { "<p>Paragraph \($0) of many.</p>" }.joined()).utf8)
 
     private func three(_ h: ReaderHost) async throws -> (pdf: Document, deck: Document, article: Document) {
@@ -225,6 +228,7 @@ import Testing
                     await h.until { await h.painted("current") == expected }
                     let place = await h.js("(() => { const r = [...CSS.highlights.get('current')][0].getBoundingClientRect(); return scrollY > 0 && r.top >= 0 && r.bottom <= innerHeight; })()")
                     #expect(place == "true", "scrolled to it")
+                    await h.wait(0.5)
                     try h.picture("passage-article")
                     await h.until { await h.painted("current").isEmpty }
                 }

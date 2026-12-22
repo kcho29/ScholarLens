@@ -18,6 +18,8 @@ struct SlideDeck: Sendable {
             let manager = FileManager.default, path = url.path(percentEncoded: false)
             guard manager.fileExists(atPath: path) else { throw SlidesFailure.missing }
             guard manager.isReadableFile(atPath: path) else { throw SlidesFailure.unreadable }
+            let size = try? manager.attributesOfItem(atPath: path)[.size] as? NSNumber
+            guard size != 0 else { throw SlidesFailure.empty }
             let deck = SlideDeck(try PPTXParser().parse(url))
             try Task.checkCancellation()
             return deck
@@ -45,6 +47,8 @@ struct SlidesFailure: Error, Equatable {
 
     static let missing = SlidesFailure(title: "This file is missing", advice: "It was moved or deleted. Remove the document from your library, then add it again.")
     static let unreadable = SlidesFailure(title: "This file can’t be read", advice: "Check that you have permission to read it, then try again.")
+
+    static let empty = SlidesFailure(title: "This presentation is empty", advice: "The file has nothing in it. Download or export it again, then add the new copy.")
 
     init(title: String, advice: String) {
         self.title = title

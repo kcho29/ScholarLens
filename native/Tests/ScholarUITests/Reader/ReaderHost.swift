@@ -36,8 +36,6 @@ final class ReaderHost {
         window.contentView = view
         window.setContentSize(size)
         window.orderBack(nil)
-        // Keys go to the application's key window. The application itself stays in the background.
-        window.makeKey()
         await wait(0.3)
     }
 
@@ -90,11 +88,17 @@ final class ReaderHost {
     }
 
     /// Through the application, so that the viewers' key monitors see it as they do in the real app.
+    /// Keys go to the application's key window, which other suites need as well, so it is borrowed for the moment.
+    /// The application itself stays in the background.
     func key(_ characters: String, _ code: UInt16, _ modifiers: NSEvent.ModifierFlags = []) async {
+        let previous = NSApp.keyWindow
+        window.makeKey()
+        defer { if let previous, previous !== window { previous.makeKey() } else { window.resignKey() } }
         for type in [NSEvent.EventType.keyDown, .keyUp] {
             let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)!
-            NSApp.postEvent(event, atStart: false)
+            NSApp.sendEvent(event)
         }
+        // WebKit looks at a key in its own process and then sends it again.
         await wait(0.12)
     }
     func right() async { await key(String(UnicodeScalar(NSRightArrowFunctionKey)!), 124, [.function, .numericPad]) }
