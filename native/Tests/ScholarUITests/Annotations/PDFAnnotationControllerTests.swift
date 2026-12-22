@@ -1,0 +1,392 @@
+import AppKit
+import PDFKit
+import ScholarCore
+import Testing
+@testable import ScholarUI
+
+@MainActor @Suite(.serialized) struct PDFAnnotationControllerTests {
+    let line = PercentRect(x: 10, y: 10, width: 50, height: 2)
+
+    private func highlight(_ rect: PercentRect, page: Int = 1, color: HighlightColor = .yellow) -> Annotation {
+        Annotation(kind: .highlight, page: page, text: "text", rects: [rect], color: color)
+    }
+
+    private func note(_ text: String, x: Double, y: Double, page: Int = 1) -> Annotation {
+        Annotation(kind: .textBox, page: page, frame: PercentRect(x: x, y: y, width: 0, height: 0), note: text)
+    }
+
+    // MARK: Selection
+
+    @Test func draggingOverTextOffersActionsAndHighlights() async throws {
+        let host = await AnnotationHost()
+        defer { host.close() }
+        await host.drag(from: host.point(13, 10.3), to: host.point(45, 14.5))
+
+        let selection = try #require(host.session.selection)
+        #expect(selection.page == 1 && selection.rects.count == 3)
+        let bar = try #require(host.controller.actionsPresenter)
+        #expect(bar.isVisible)
+
+        host.controller.perform(.highlight(.green))
+        await host.wait()
+        let saved = try #require(host.annotations.first)
+        #expect(saved.kind == .highlight && saved.color == .green && saved.page == 1)
+        #expect(saved.text == selection.text && saved.rects == selection.rects && saved.continuation == nil)
+        #expect(host.session.activeAnnotationID == saved.id && host.session.railTab == .marginalia)
+        #expect(!bar.isVisible && host.session.selection == nil)
+        #expect(host.pdfView.currentSelection?.string?.isEmpty ?? true)
+    }
+
+    @Test func theBarStaysOffTheSelectionAndInTheView() async throws {
+        let host = await AnnotationHost()
+        defer { host.close() }
+        for text in ["Page 1 line 0 the", "Page 1 line 39 the quick", "Page 1 line 20"] {
+            await host.select(text)
+            let bar = try #require(host.controller.actionsPresenter?.barView)
+            #expect(!bar.isHidden && bar.frame.width > 200)
+            #expect(host.pdfView.bounds.contains(bar.frame))
+            let selection = try #require(host.pdfView.currentSelection)
+            let shown = host.pdfView.convert(selection.bounds(for: host.page(1)), from: host.page(1))
+            #expect(!bar.frame.intersects(shown.intersection(host.pdfView.bounds)))
+        }
+    }
+
+    @Test func theBarFollowsScrollingAndZoom() async throws {
+        let host = await AnnotationHost()
+        defer { host.close() }
+        await host.select("Page 1 line 12 the")
+        let bar = try #require(host.controller.actionsPresenter?.barView)
+        let before = bar.frame
+        let clip = try #require(host.pdfView.documentView?.enclosingScrollView?.contentView)
+        clip.scroll(to: CGPoint(x: clip.bounds.minX, y: clip.bounds.minY + 60))
+        #expect(abs(bar.frame.minY - before.minY - 60) < 2)
+        host.pdfView.scaleFactor = 1.4
+        await host.wait()
+        let shown = host.pdfView.convert(try #require(host.pdfView.currentSelection).bounds(for: host.page(1)), from: host.page(1))
+        #expect(!bar.frame.intersects(shown))
+    }
+
+    @Test func aSelectionAcrossPagesIsOneRecordMarkedOnBoth() async throws {
+        let host = await AnnotationHost()
+        defer { host.close() }
+        host.pdfView.setCurrentSelection(host.document.selection(from: host.page(1), atCharacterIndex: 1800, to: host.page(2), atCharacterIndex: 100), animate: false)
+        await host.wait()
+        host.controller.perform(.comment("spans pages"))
+        await host.wait()
+
+        let saved = try #require(host.annotations.first)
+        #expect(host.annotations.count == 1 && saved.kind == .comment && saved.note == "spans pages")
+        #expect(saved.page == 1 && saved.continuation?.map(\.page) == [2])
+        #expect(host.controller.overlays[0]?.content.marks.first?.showsNoteBadge == true)
+        let second = try #require(host.controller.overlays[1]?.content.marks.first)
+        #expect(second.id == saved.id && !second.showsNoteBadge)
+    }
+
+    @Test(arguments: [0, 90, 180, 270]) func positionsAreMeasuredOnThePageAsShown(rotation: Int) async throws {
+        let crop = CGRect(x: 36, y: 50, width: 500, height: 700)
+        let host = await AnnotationHost { document in
+            document.page(at: 0)!.setBounds(crop, for: .cropBox)
+            document.page(at: 0)!.rotation = rotation
+        }
+        defer { host.close() }
+        await host.select("Page 1 line 5 the quick")
+        host.controller.perform(.highlight(.blue))
+        await host.wait()
+
+        let rect = try #require(host.annotations.first?.rects.first)
+        // Line 5 has its baseline near y 640 and starts at x 72, before cropping and turning.
+        let expected: CGPoint = switch rotation {
+        case 90: CGPoint(x: (645 - 50) / 700.0, y: (72 - 36) / 500.0)
+        case 180: CGPoint(x: 1 - (72 - 36) / 500.0, y: (645 - 50) / 700.0)
+        case 270: CGPoint(x: 1 - (645 - 50) / 700.0, y: 1 - (72 - 36) / 500.0)
+        default: CGPoint(x: (72 - 36) / 500.0, y: 1 - (645 - 50) / 700.0)
+        }
+        let near = PercentRect(x: rect.x - 2, y: rect.y - 2, width: rect.width + 4, height: rect.height + 4)
+        #expect(near.contains(CGPoint(x: expected.x * 100, y: expected.y * 100)))
+
+        // And a click there finds it.
+        host.session.activeAnnotationID = nil
+        await host.click(host.point(rect.x + rect.width / 2, rect.y + rect.height / 2))
+        #expect(host.session.activeAnnotationID == host.annotations.first?.id)
+    }
+
+    @Test func searchStyleSelectionDoesNotOpenTheBar() async {
+        let host = await AnnotationHost()
+        defer { host.close() }
+        let field = NSTextField(frame: CGRect(x: 0, y: 0, width: 100, height: 24))
+        host.window.contentView!.addSubview(field)
+        host.window.makeFirstResponder(field)
+        await host.select("quick brown")
+        #expect(host.controller.actionsPresenter?.isVisible == false)
+        #expect(host.session.selection?.text == "quick brown")
+    }
+
+    // MARK: Keyboard and menus
+
+    @Test func everyActionHasAShortcutWhileTheBarIsOpen() async throws {
+        let host = await AnnotationHost()
+        defer { host.close() }
+        let cases: [(String, UInt16, Annotation.Kind, HighlightColor)] = [
+            ("1", 18, .highlight, .yellow), ("4", 21, .highlight, .pink),
+            ("l", 37, .assistant(.define), .yellow), ("r", 15, .assistant(.crossReference), .yellow),
+        ]
+        for (index, (key, code, kind, color)) in cases.enumerated() {
+            await host.select("Page 1 line \(index + 3) the")
+            await host.key(key, code: code, modifiers: [.control, .command])
+            #expect(host.annotations.count == index + 1)
+            #expect(host.annotations.last?.kind == kind && host.annotations.last?.color == color)
+        }
+    }
+
+    @Test func aCommentCanBeTypedFromTheKeyboard() async throws {
+        let host = await AnnotationHost()
+        defer { host.close() }
+        await host.select("Page 1 line 3 the")
+        await host.key("n", code: 45, modifiers: [.control, .command])
+        let editor = try #require(host.window.firstResponder as? NSTextView)
+        // An empty comment is not saved.
+        await host.key("\r", code: 36)
+        #expect(host.annotations.isEmpty)
+        editor.insertText("first", replacementRange: NSRange(location: NSNotFound, length: 0))
+        await host.key("\r", code: 36, modifiers: .shift)
+        (host.window.firstResponder as? NSTextView)?.insertText("second", replacementRange: NSRange(location: NSNotFound, length: 0))
+        await host.key("\r", code: 36)
+        #expect(host.annotations.first?.kind == .comment && host.annotations.first?.note == "first\nsecond")
+        #expect(host.window.firstResponder is NSView && host.controller.actionsPresenter?.isVisible == false)
+    }
+
+    @Test func explainTakesAnOptionalQuestion() async throws {
+        let host = await AnnotationHost()
+        defer { host.close() }
+        await host.select("Page 1 line 3 the")
+        await host.key("e", code: 14, modifiers: [.control, .command])
+        await host.key("\r", code: 36)
+        #expect(host.annotations.last?.kind == .assistant(.explain) && host.annotations.last?.prompt == nil)
+
+        await host.select("Page 1 line 4 the")
+        await host.key("e", code: 14, modifiers: [.control, .command])
+        try #require(host.window.firstResponder as? NSTextView).insertText("simply", replacementRange: NSRange(location: NSNotFound, length: 0))
+        await host.key("\r", code: 36)
+        #expect(host.annotations.last?.prompt == "simply")
+    }
+
+    @Test func escapeStepsBackThenCloses() async throws {
+        let host = await AnnotationHost()
+        defer { host.close() }
+        await host.select("Page 1 line 3 the")
+        await host.key("n", code: 45, modifiers: [.control, .command])
+        await host.key("\u{1b}", code: 53)
+        #expect(host.controller.actionsPresenter?.isVisible == true)
+        await host.key("\u{1b}", code: 53)
+        #expect(host.controller.actionsPresenter?.isVisible == false && host.annotations.isEmpty)
+    }
+
+    @Test func rightClickOffersTheSameActions() async throws {
+        let host = await AnnotationHost(saved: [highlight(line)])
+        defer { host.close() }
+        await host.select("Page 1 line 3 the")
+        let point = host.point(20, 11)
+        let event = try #require(NSEvent.mouseEvent(with: .rightMouseDown, location: point, modifierFlags: [], timestamp: 0, windowNumber: host.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        // Dequeued so it becomes the current event, but not sent: that would open a real menu.
+        NSApp.postEvent(event, atStart: true)
+        _ = NSApp.nextEvent(matching: .rightMouseDown, until: .distantPast, inMode: .default, dequeue: true)
+        let hit = try #require(host.window.contentView?.superview?.hitTest(point) as? PageOverlayView)
+        let menu = try #require(hit.menu(for: event))
+        let titles = menu.items.map(\.title)
+        for title in ["Highlight", "Add Comment…", "Define", "Explain", "Cross-Reference", "Show in Notes", "Highlight Color", "Delete Annotation", "Add Note Here", "Copy"] {
+            #expect(titles.contains(title), "\(title)")
+        }
+        menu.performActionForItem(at: try #require(titles.firstIndex(of: "Delete Annotation")))
+        #expect(host.annotations.isEmpty)
+    }
+
+    // MARK: Highlights
+
+    @Test func clickingOverlappingHighlightsStepsThroughThem() async {
+        let wide = highlight(PercentRect(x: 10, y: 10, width: 60, height: 10)), narrow = highlight(PercentRect(x: 20, y: 12, width: 20, height: 2))
+        let host = await AnnotationHost(saved: [narrow, wide])
+        defer { host.close() }
+        let both = host.point(25, 13)
+        await host.click(both)
+        #expect(host.session.activeAnnotationID == narrow.id)
+        await host.click(both)
+        #expect(host.session.activeAnnotationID == wide.id)
+        await host.click(both)
+        #expect(host.session.activeAnnotationID == narrow.id)
+        await host.click(host.point(60, 18))
+        #expect(host.session.activeAnnotationID == wide.id)
+    }
+
+    @Test func textUnderAHighlightCanStillBeSelected() async {
+        let host = await AnnotationHost(saved: [highlight(PercentRect(x: 5, y: 5, width: 90, height: 40))])
+        defer { host.close() }
+        await host.drag(from: host.point(13, 10.3), to: host.point(40, 10.3))
+        #expect(host.session.selection?.text.contains("line 1") == true)
+        #expect(host.session.activeAnnotationID == nil)
+    }
+
+    @Test func aDocumentThatIsAlreadyOpenGetsItsAnnotations() async {
+        let host = await AnnotationHost(saved: [highlight(line)], controllerFirst: false)
+        defer { host.close() }
+        #expect(host.controller.overlays[0]?.content.marks.count == 1)
+    }
+
+    @Test func thePDFIsNeverChanged() async throws {
+        let host = await AnnotationHost(saved: [highlight(line), note("hello", x: 20, y: 20)])
+        defer { host.close() }
+        await host.select("Page 1 line 3 the")
+        host.controller.perform(.highlight(.pink))
+        await host.wait()
+        #expect((0..<host.document.pageCount).allSatisfy { host.document.page(at: $0)!.annotations.isEmpty })
+    }
+
+    // MARK: Notes
+
+    @Test func aNoteIsPlacedTypedAndSaved() async throws {
+        let host = await AnnotationHost()
+        defer { host.close() }
+        host.controller.isPlacingNote = true
+        await host.click(host.point(30, 40))
+        #expect(!host.controller.isPlacingNote && host.annotations.isEmpty)
+        try #require(host.window.firstResponder as? NSTextView).insertText("Check this", replacementRange: NSRange(location: NSNotFound, length: 0))
+        await host.key("\r", code: 36, modifiers: .command)
+
+        let saved = try #require(host.annotations.first)
+        #expect(saved.kind == .textBox && saved.note == "Check this" && saved.page == 1 && saved.color == .yellow)
+        #expect(abs(saved.frame!.x - 30) < 0.5 && abs(saved.frame!.y - 40) < 0.5)
+        #expect(host.session.activeAnnotationID == saved.id)
+        #expect(host.note(saved.id)?.isDraft == false && host.controller.overlays[0]?.notes.count == 1)
+    }
+
+    @Test func clickingAwaySavesANoteAndDropsAnEmptyOne() async throws {
+        let host = await AnnotationHost()
+        defer { host.close() }
+        host.controller.isPlacingNote = true
+        await host.click(host.point(30, 40))
+        await host.click(host.point(80, 80))
+        #expect(host.annotations.isEmpty && host.controller.overlays[0]?.notes.isEmpty == true && !host.undo.canUndo)
+
+        host.controller.addNoteInView()
+        try #require(host.window.firstResponder as? NSTextView).insertText("kept", replacementRange: NSRange(location: NSNotFound, length: 0))
+        await host.click(host.point(80, 95))
+        #expect(host.annotations.map(\.note) == ["kept"])
+    }
+
+    @Test func escapeLeavesPlacingModeAndRevertsAnEdit() async throws {
+        let saved = note("before", x: 20, y: 20)
+        let host = await AnnotationHost(saved: [saved])
+        defer { host.close() }
+        host.controller.isPlacingNote = true
+        await host.key("\u{1b}", code: 53)
+        #expect(!host.controller.isPlacingNote)
+
+        await host.click(host.point(24, 24.2))
+        try #require(host.window.firstResponder as? NSTextView).insertText(" after", replacementRange: NSRange(location: NSNotFound, length: 0))
+        await host.key("\u{1b}", code: 53)
+        #expect(host.annotations.first?.note == "before" && host.note(saved.id)?.isEditing == false)
+    }
+
+    @Test func emptyingANoteDeletesIt() async throws {
+        let saved = note("text", x: 20, y: 20)
+        let host = await AnnotationHost(saved: [saved])
+        defer { host.close() }
+        await host.click(host.point(24, 24.2))
+        let editor = try #require(host.window.firstResponder as? NSTextView)
+        editor.selectAll(nil)
+        editor.insertText("  ", replacementRange: editor.selectedRange())
+        await host.key("\r", code: 36, modifiers: .command)
+        #expect(host.annotations.isEmpty && host.note(saved.id) == nil)
+        host.undo.undo()
+        await host.wait()
+        #expect(host.annotations == [saved] && host.note(saved.id)?.text == "text")
+    }
+
+    @Test(arguments: [0, 90]) func draggingPastTheEdgeStopsAtTheEdge(rotation: Int) async throws {
+        let saved = note("drag me", x: 20, y: 20)
+        let host = await AnnotationHost(saved: [saved]) { $0.page(at: 0)!.rotation = rotation }
+        defer { host.close() }
+        let grip = host.point(22, 20.6)
+        await host.drag(from: grip, to: CGPoint(x: grip.x + 2000, y: grip.y - 90))
+        let view = try #require(host.note(saved.id)), container = try #require(view.superview)
+        #expect(abs(view.frame.maxX - container.bounds.maxX) < 0.5)
+        let moved = try #require(host.annotations.first?.frame)
+        #expect(moved.x > 60 && moved.x < 90 && moved.y > 20)
+
+        host.undo.undo()
+        await host.wait()
+        #expect(host.annotations.first?.frame == saved.frame)
+        host.undo.redo()
+        #expect(host.annotations.first?.frame == moved)
+    }
+
+    @Test func notesKeepTheirSizeAndStayOnThePageAtAnyZoom() async throws {
+        let saved = note("near the edge", x: 95, y: 97)
+        let host = await AnnotationHost(saved: [saved])
+        defer { host.close() }
+        for zoom in [0.25, 0.6, 1, 2.0] {
+            host.pdfView.scaleFactor = zoom
+            await host.wait()
+            guard let view = host.note(saved.id), let container = view.superview else { continue }
+            #expect(container.bounds.insetBy(dx: -0.5, dy: -0.5).contains(view.frame), "zoom \(zoom)")
+            if zoom > 0.4 { #expect(abs(view.frame.width * zoom - NoteView.width) < 1, "zoom \(zoom)") }
+        }
+        #expect(host.annotations == [saved])
+    }
+
+    @Test func deleteKeyRemovesAFocusedNote() async throws {
+        let saved = note("bye", x: 20, y: 20)
+        let host = await AnnotationHost(saved: [saved])
+        defer { host.close() }
+        await host.click(host.point(22, 20.6))
+        await host.key("\u{7f}", code: 51)
+        #expect(host.annotations.isEmpty)
+    }
+
+    @Test func aNoteDeletedElsewhereWhileOpenStaysDeleted() async throws {
+        let saved = note("text", x: 20, y: 20)
+        let host = await AnnotationHost(saved: [saved])
+        defer { host.close() }
+        await host.click(host.point(24, 24.2))
+        try #require(host.window.firstResponder as? NSTextView).insertText("more", replacementRange: NSRange(location: NSNotFound, length: 0))
+        host.model.deleteAnnotation(saved.id, from: host.documentID)
+        await host.wait()
+        #expect(host.annotations.isEmpty && host.note(saved.id) == nil)
+    }
+
+    @Test func closingTheReaderSavesAnOpenNoteAndForgetsUndo() async throws {
+        let host = await AnnotationHost()
+        host.controller.addNoteInView()
+        try #require(host.window.firstResponder as? NSTextView).insertText("unsaved", replacementRange: NSRange(location: NSNotFound, length: 0))
+        let undo = host.undo
+        host.close()
+        #expect(host.annotations.map(\.note) == ["unsaved"])
+        #expect(!undo.canUndo)
+    }
+
+    @Test func scrollingAwaySavesAnOpenNote() async throws {
+        let host = await AnnotationHost(pages: 40)
+        defer { host.close() }
+        host.controller.addNoteInView()
+        try #require(host.window.firstResponder as? NSTextView).insertText("kept", replacementRange: NSRange(location: NSNotFound, length: 0))
+        host.pdfView.go(to: host.page(38))
+        await host.wait(0.5)
+        #expect(host.annotations.map(\.note) == ["kept"])
+    }
+
+    // MARK: Drawing cost
+
+    @Test func scrollingFiveHundredAnnotationsDoesNotRebuildThem() async throws {
+        let saved = (0..<500).map { index in
+            Annotation(kind: .highlight, page: index % 50 + 1, text: "t", rects: [PercentRect(x: 10, y: Double(index / 50) * 8 + 5, width: 60, height: 2)], color: HighlightColor.allCases[index % 4])
+        }
+        let host = await AnnotationHost(pages: 50, saved: saved)
+        defer { host.close() }
+        #expect(host.controller.overlays[0]?.content.marks.count == 10)
+        // Only pages near the window have a view at all.
+        #expect(host.controller.overlays.count < 15)
+        host.pdfView.go(to: host.page(45))
+        await host.wait(0.5)
+        #expect(host.controller.overlays[44]?.content.marks.count == 10)
+        #expect(host.controller.overlays.count < 15)
+    }
+}
