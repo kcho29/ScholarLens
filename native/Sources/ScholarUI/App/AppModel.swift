@@ -1,0 +1,188 @@
+import Foundation
+import Observation
+import ScholarCore
+
+/// The library and everything saved with it. Views change state only through these methods,
+/// which update memory first and then persist in order.
+@MainActor @Observable
+public final class AppModel {
+    public private(set) var projects: [Project] = []
+    public private(set) var documents: [Document] = []
+    public private(set) var annotations: [String: [Annotation]] = [:]
+    public private(set) var chats: [ChatKey: [ChatMessage]] = [:]
+    public private(set) var tutorSessions: [String: TutorSession] = [:]
+    public private(set) var readingPositions: [String: Int] = [:]
+    public private(set) var settings = AppSettings()
+    public private(set) var isLoaded = false
+
+    /// nil means every document.
+    public var selectedProjectID: String?
+    /// The open document. nil shows the library.
+    public private(set) var reader: ReaderSession?
+    /// Shown as an alert by the root view.
+    public var errorMessage: String?
+
+    @ObservationIgnored public let services: AppServices
+    @ObservationIgnored private var lastWrite: Task<Void, Never>?
+
+    public init(services: AppServices) { self.services = services }
+
+    public func load() async {
+        do {
+            let saved = try await services.store.load()
+            projects = saved.projects
+            documents = saved.documents
+            annotations = saved.annotations
+            chats = saved.chats
+            tutorSessions = saved.tutorSessions
+            readingPositions = saved.readingPositions
+            settings = saved.settings
+            isLoaded = true
+        } catch {
+            // Leave isLoaded false: writing now could replace a library we failed to read.
+            errorMessage = "Your library could not be opened. \(error.localizedDescription)"
+        }
+    }
+
+    // MARK: Projects
+
+    @discardableResult
+    public func addProject(name: String, folderPath: String? = nil) -> Project {
+        let project = Project(name: name, folderPath: folderPath)
+        projects.append(project)
+        persist { try await $0.save(project) }
+        return project
+    }
+
+    public func update(_ project: Project) {
+        guard let index = projects.firstIndex(where: { $0.id == project.id }) else { return }
+        projects[index] = project
+        persist { try await $0.save(project) }
+    }
+
+    /// Documents in the project are kept and become unfiled.
+    public func deleteProject(_ id: String) {
+        projects.removeAll { $0.id == id }
+        chats[.project(id)] = nil
+        if selectedProjectID == id { selectedProjectID = nil }
+        for document in documents where document.projectID == id {
+            var unfiled = document
+            unfiled.projectID = nil
+            update(unfiled)
+        }
+        persist { try await $0.deleteProject(id) }
+    }
+
+    // MARK: Documents
+
+    public func documents(in projectID: String?) -> [Document] {
+        guard let projectID else { return documents }
+        return documents.filter { $0.projectID == projectID }
+    }
+
+    @discardableResult
+    public func addDocument(_ document: Document, data: Data) async -> Bool {
+        do {
+            try await services.store.save(document, data: data)
+            documents.append(document)
+            return true
+        } catch {
+            errorMessage = "“\(document.name)” could not be added. \(error.localizedDescription)"
+            return false
+        }
+    }
+
+    public func update(_ document: Document) {
+        guard let index = documents.firstIndex(where: { $0.id == document.id }) else { return }
+        documents[index] = document
+        persist { try await $0.save(document, data: nil) }
+    }
+
+    public func deleteDocument(_ id: String) {
+        if reader?.document.id == id { reader = nil }
+        documents.removeAll { $0.id == id }
+        annotations[id] = nil
+        chats[.document(id)] = nil
+        tutorSessions[id] = nil
+        readingPositions[id] = nil
+        persist { try await $0.deleteDocument(id) }
+    }
+
+    public func open(_ document: Document) {
+        guard reader?.document.id != document.id else { return }
+        let session = ReaderSession(document: document, fileURL: services.store.fileURL(for: document), page: readingPositions[document.id] ?? 1)
+        reader = session
+        let extractor = services.extractor
+        Task {
+            do { session.finishLoading(try await extractor.extract(document, at: session.fileURL)) }
+            catch { session.failLoading(error) }
+        }
+    }
+
+    public func closeReader() { reader = nil }
+
+    // MARK: Annotations
+
+    public func annotations(for documentID: String) -> [Annotation] { annotations[documentID] ?? [] }
+
+    public func setAnnotations(_ list: [Annotation], for documentID: String) {
+        annotations[documentID] = list
+        persist { try await $0.save(list, for: documentID) }
+    }
+
+    public func addAnnotation(_ annotation: Annotation, to documentID: String) {
+        setAnnotations(annotations(for: documentID) + [annotation], for: documentID)
+    }
+
+    public func updateAnnotation(_ id: String, in documentID: String, _ change: (inout Annotation) -> Void) {
+        var list = annotations(for: documentID)
+        guard let index = list.firstIndex(where: { $0.id == id }) else { return }
+        change(&list[index])
+        setAnnotations(list, for: documentID)
+    }
+
+    public func deleteAnnotation(_ id: String, from documentID: String) {
+        setAnnotations(annotations(for: documentID).filter { $0.id != id }, for: documentID)
+    }
+
+    // MARK: Chats, tutor, position, settings
+
+    public func setChat(_ messages: [ChatMessage], for key: ChatKey) {
+        chats[key] = messages
+        persist { try await $0.save(messages, for: key) }
+    }
+
+    public func setTutorSession(_ session: TutorSession?, for documentID: String) {
+        tutorSessions[documentID] = session
+        persist { try await $0.save(session, for: documentID) }
+    }
+
+    public func setReadingPosition(_ page: Int, for documentID: String) {
+        guard readingPositions[documentID] != page else { return }
+        readingPositions[documentID] = page
+        let positions = readingPositions
+        persist { try await $0.save(readingPositions: positions) }
+    }
+
+    public func updateSettings(_ change: (inout AppSettings) -> Void) {
+        var updated = settings
+        change(&updated)
+        guard updated != settings else { return }
+        settings = updated
+        persist { [updated] in try await $0.save(updated) }
+    }
+
+    /// Waits for queued writes. Call before quitting.
+    public func flush() async { await lastWrite?.value }
+
+    private func persist(_ write: @escaping @Sendable (any LibraryStore) async throws -> Void) {
+        guard isLoaded else { return }
+        let store = services.store
+        let previous = lastWrite
+        lastWrite = Task { [weak self] in
+            await previous?.value
+            do { try await write(store) }
+            catch { self?.errorMessage = "A change could not be saved. \(error.localizedDescription)" }
+        }
+    }
+}
