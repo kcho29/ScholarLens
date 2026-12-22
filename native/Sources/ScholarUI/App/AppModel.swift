@@ -24,6 +24,8 @@ public final class AppModel {
 
     @ObservationIgnored public let services: AppServices
     @ObservationIgnored private var lastWrite: Task<Void, Never>?
+    @ObservationIgnored private(set) lazy var settingsEditor = SettingsEditor(app: self)
+    @ObservationIgnored private(set) lazy var modelManager = ModelManager(app: self)
 
     public init(services: AppServices) { self.services = services }
 
@@ -173,7 +175,10 @@ public final class AppModel {
     }
 
     /// Waits for queued writes. Call before quitting.
-    public func flush() async { await lastWrite?.value }
+    public func flush() async {
+        await settingsEditor.finishSaving()
+        await lastWrite?.value
+    }
 
     private func persist(_ write: @escaping @Sendable (any LibraryStore) async throws -> Void) {
         guard isLoaded else { return }
