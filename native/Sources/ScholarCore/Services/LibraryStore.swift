@@ -8,6 +8,8 @@ public struct LibrarySnapshot: Sendable {
     public var tutorSessions: [String: TutorSession] = [:]
     public var readingPositions: [String: Int] = [:]
     public var settings = AppSettings()
+    /// Files that could not be read and were moved to the library's `damaged` folder during this load.
+    public var damagedRecords: [String] = []
     public init() {}
 }
 
