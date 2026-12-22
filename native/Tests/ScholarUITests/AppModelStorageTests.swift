@@ -29,3 +29,22 @@ import Testing
     #expect(relaunched.settings.appearance == .dark)
     #expect(relaunched.errorMessage == nil)
 }
+
+/// BUG-53: a change made while quitting already waits for earlier ones.
+@MainActor @Test func flushingWaitsForChangesMadeMeanwhile() async throws {
+    var missed = 0
+    for _ in 0..<100 {
+        let store = InMemoryStore()
+        var services = AppServices.stub()
+        services.store = store
+        let model = AppModel(services: services)
+        await model.load()
+        model.addProject(name: "first")
+        let quitting = Task { await model.flush() }
+        await Task.yield()
+        for name in ["second", "third", "fourth"] { model.addProject(name: name) }
+        await quitting.value
+        if await store.load().projects.count != 4 { missed += 1 }
+    }
+    #expect(missed == 0)
+}
