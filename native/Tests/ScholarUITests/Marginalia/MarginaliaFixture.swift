@@ -5,7 +5,7 @@ import Synchronization
 @testable import ScholarUI
 
 /// A chat service whose answers the test writes. Records every request.
-final class ScriptedChat: ChatService {
+final class MarginaliaChat: ChatService {
     struct Call: Sendable {
         var request: ChatRequest
         var feed: AsyncThrowingStream<ChatEvent, Error>.Continuation
@@ -28,7 +28,7 @@ final class ScriptedChat: ChatService {
     func testConnection(_ settings: AppSettings) async throws {}
 }
 
-struct ScriptedExtractor: TextExtracting {
+struct MarginaliaExtractor: TextExtracting {
     var pages: [String: [String]]
     var gate = Gate()
     func extract(_ document: Document, at url: URL) async throws -> ExtractedDocument {
@@ -39,7 +39,7 @@ struct ScriptedExtractor: TextExtracting {
 }
 
 @MainActor final class Marginalia {
-    let chat = ScriptedChat()
+    let chat = MarginaliaChat()
     let store: InMemoryStore
     let app: AppModel
     let undo = UndoManager()
@@ -60,7 +60,7 @@ struct ScriptedExtractor: TextExtracting {
         }
         if let settings { library.settings = settings }
         store = InMemoryStore(library)
-        app = AppModel(services: AppServices(store: store, secrets: FakeSecrets(), extractor: ScriptedExtractor(pages: Self.pages, gate: gate), importer: StubImporter(), chat: chat, engine: engine, tunnel: FakeTunnel()))
+        app = AppModel(services: AppServices(store: store, secrets: FakeSecrets(), extractor: MarginaliaExtractor(pages: Self.pages, gate: gate), importer: StubImporter(), chat: chat, engine: engine, tunnel: FakeTunnel()))
         undo.groupsByEvent = false
         await app.load()
         open("a")

@@ -40,6 +40,10 @@ public struct RootView: View {
         .frame(minWidth: 900, minHeight: 560)
         .modifier(LibraryDialogs())
         .quickOpen()
+        .onChange(of: model.reader?.activeAnnotationID) { _, id in
+            // Its thread or note is in the side panel.
+            if id != nil { library.showsRail = true }
+        }
         .onChange(of: model.reader?.isFullScreen ?? false) { _, isFullScreen in
             if isFullScreen {
                 columnsBeforeFullScreen = columns

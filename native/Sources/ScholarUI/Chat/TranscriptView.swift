@@ -95,6 +95,8 @@ public struct TranscriptView<Empty: View>: View {
             if messages.last?.role == .user { goToEnd() }
         }
         .onChange(of: reply.state == .waiting) { _, isWaiting in if isWaiting { goToEnd() } }
+        // What ends an answer is taller than the spinner it replaces, and must not stay below the edge.
+        .onChange(of: reply.isActive) { _, isActive in if !isActive, isFollowing { goToEnd() } }
         .environment(\.chatSelection, selection)
         .environment(\.messageWidth, width)
         .environment(\.chatActions, ChatActions(openPage: onPage, quote: onQuote.map { quote in { quote($0); selection.clear() } }, openDocumentPage: onDocumentPage))
