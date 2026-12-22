@@ -141,6 +141,17 @@ import Testing
         await #expect(throws: EngineError.self) { try await fixture.engine.ensureRunning(modelPath: "/nowhere/x.gguf") }
     }
 
+    @Test func aMissingModelLeavesNoOtherRunning() async throws {
+        let fixture = try EngineFixture()
+        let first = try fixture.model()
+        _ = try await fixture.engine.ensureRunning(modelPath: first)
+        await #expect(throws: EngineError.self) { try await fixture.engine.ensureRunning(modelPath: "/nowhere/x.gguf") }
+        #expect(!isAlive(fixture.launches[0].pid))
+        _ = try await fixture.engine.ensureRunning(modelPath: first)
+        #expect(fixture.launches.count == 2)
+        await fixture.engine.stop()
+    }
+
     @Test func aTakenPortIsRetriedOnlyAFewTimes() async throws {
         let fixture = try EngineFixture()
         let path = try fixture.model("fail 0.1 E srv start: couldn't bind HTTP server socket, hostname: 127.0.0.1")

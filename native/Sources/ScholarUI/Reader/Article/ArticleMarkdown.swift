@@ -33,7 +33,7 @@ struct ArticleMarkdown {
         let bytes = Array(markdown.utf8)
         let (text, found) = FormulaToken.protect(bytes, range: 0..<bytes.count, scan: MarkdownScan(bytes, isComplete: true))
         source = found
-        blocks(Document(parsing: text, options: [.disableSmartOpts, .disableSourcePosOpts]))
+        blocks(Document(parsing: QuoteDepth.limited(text), options: [.disableSmartOpts, .disableSourcePosOpts]))
     }
 
     // MARK: Blocks

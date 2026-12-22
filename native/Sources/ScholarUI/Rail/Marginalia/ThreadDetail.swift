@@ -36,14 +36,7 @@ struct ThreadDetail: View {
                     .padding(Space.m)
             }
             RequiresModel {
-                if isUnanswered(reply) {
-                    HStack(spacing: Space.s) {
-                        Text("This question has not been answered.").foregroundStyle(.secondary)
-                        Button("Answer") { threads.answer(annotation.id, in: documentID) }.buttonStyle(PrimaryButtonStyle()).help("Send this question again")
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.horizontal, Space.m)
-                }
+                UnansweredRow(messages: annotation.messages, reply: reply) { threads.answer(annotation.id, in: documentID) }
                 ComposerView(
                     text: $conversation.draft, quote: $session.pendingQuote, placeholder: "Ask a follow-up question…", isAnswering: reply.isActive,
                     onSend: { threads.ask($0, in: annotation.id, of: documentID) }, onStop: reply.stop
@@ -67,12 +60,5 @@ struct ThreadDetail: View {
             app.open(document)
         }
         app.reader?.go(to: page)
-    }
-
-    /// After a relaunch or an undone deletion, or when stopped before the first word. A failure has its own button.
-    private func isUnanswered(_ reply: StreamingReply) -> Bool {
-        guard annotation.messages.last?.role == .user, !reply.isActive else { return false }
-        if case .failed = reply.state { return false }
-        return true
     }
 }

@@ -149,6 +149,8 @@ public actor SSHTunnel: TunnelService {
     }
 
     static func explain(_ log: String, settings: TunnelSettings, fallback: String) -> String {
+        // While connected, ssh notes every question the remote server did not take. Those say nothing about the end.
+        let log = log.split(whereSeparator: \.isNewline).filter { !$0.contains("open failed:") }.joined(separator: "\n")
         let text = log.lowercased(), host = settings.host
         func has(_ phrases: String...) -> Bool { phrases.contains { text.contains($0) } }
         if has("remote host identification has changed") {

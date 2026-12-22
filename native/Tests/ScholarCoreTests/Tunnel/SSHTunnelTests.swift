@@ -84,7 +84,7 @@ import Testing
     }
 
     @Test func reportsALostConnection() async throws {
-        let fixture = try fixture("s = listen(); time.sleep(1); fail('Timeout, server lab.example not responding.')")
+        let fixture = try fixture("s = listen(); time.sleep(1); fail('channel 2: open failed: connect failed: Connection refused')")
         try await fixture.tunnel.connect(fixture.settings)
         #expect(await eventually {
             if case .failed(let message) = await state(fixture.tunnel) { message.contains("lost") } else { false }

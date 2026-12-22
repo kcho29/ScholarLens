@@ -180,7 +180,8 @@ final class PDFReaderController {
         selectionTask?.cancel()
         peekTask?.cancel()
         peekPopover?.close()
-        if positionTask != nil { savePosition() }
+        // It may also have been opened at another page than the one it was left at.
+        if positionTask != nil || phase == .ready && session.currentPage != model.readingPositions[session.document.id] ?? 1 { savePosition() }
         (observers + windowObservers).forEach(NotificationCenter.default.removeObserver)
         observers = []
         windowObservers = []
@@ -240,7 +241,19 @@ final class PDFReaderController {
         guard let target = pdfView.document?.page(at: page - 1) else { return }
         setCurrentPage(page)
         pdfView.go(to: target)
+        showTop(of: target)
         refreshHighlights()
+    }
+
+    /// With pages taller than the window, PDFKit keeps the height of the page before and would show the new one's end.
+    private func showTop(of page: PDFPage) {
+        guard let scroll = pdfView.documentView?.enclosingScrollView else { return }
+        pdfView.layoutDocumentView()
+        let hidden = pdfView.convert(page.bounds(for: pdfView.displayBox), from: page).maxY - pdfView.bounds.maxY
+        guard hidden > 0 else { return }
+        let clip = scroll.contentView, up = hidden + PDFReaderController.pageGap * 2
+        clip.scroll(to: clip.constrainBoundsRect(clip.bounds.offsetBy(dx: 0, dy: clip.isFlipped ? -up : up)).origin)
+        scroll.reflectScrolledClipView(clip)
     }
 
     func go(to page: Int, showing passage: SearchSnippet?) {
@@ -530,8 +543,8 @@ final class PDFReaderController {
         guard pdfView.window != nil else { return }
         let popover = NSPopover()
         popover.behavior = .transient
-        popover.contentViewController = PeekViewController(content: content) { [weak self] in
-            popover.close()
+        popover.contentViewController = PeekViewController(content: content) { [weak self, weak popover] in
+            popover?.close()
             self?.go(to: content.page)
         }
         popover.show(relativeTo: pdfView.convert(bounds, from: page), of: pdfView, preferredEdge: .maxY)

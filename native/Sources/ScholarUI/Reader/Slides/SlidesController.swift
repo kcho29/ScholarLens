@@ -89,7 +89,7 @@ final class SlidesController {
         find.close()
         idle.finish()
         pictureTask?.cancel()
-        if positionTask != nil {
+        if positionTask != nil || phase == .ready && session.currentPage != model.readingPositions[session.document.id] ?? 1 {
             positionTask?.cancel()
             savePosition()
         }

@@ -46,7 +46,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Keeps the text of an answer that is still arriving.
         model.conversations.stopAll()
         Task {
-            await model.flush()
+            if await !model.flush(), !Self.confirmsLosingChanges() {
+                sender.reply(toApplicationShouldTerminate: false)
+                return
+            }
             LibraryModel.removePreviews()
             let services = model.services
             Task {
@@ -59,6 +62,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Self.finishQuitting(sender)
         }
         return .terminateLater
+    }
+
+    @MainActor private static func confirmsLosingChanges() -> Bool {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Some changes could not be saved"
+        alert.informativeText = "Your library folder could not be written to. Check that the disk is connected and has free space, then quit again. If you quit now, those changes are lost."
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Quit Anyway").hasDestructiveAction = true
+        return alert.runModal() == .alertSecondButtonReturn
     }
 
     @MainActor private static var hasReplied = false

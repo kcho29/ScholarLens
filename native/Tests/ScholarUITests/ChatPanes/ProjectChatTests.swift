@@ -163,6 +163,9 @@ import Testing
         #expect(links("| Paper | Where |\n|---|---|\n| BERT | p. 2 |\n| Attention Is All You Need | p. 3 |", items) == ["p. 2→b:2", "p. 3→a:3"])
         #expect(links("| | BERT | Attention Is All You Need |\n|---|---|---|\n| Size | p. 2 | p. 3 |", items) == ["p. 2→b:2", "p. 3→a:3"])
         #expect(links("See page 4.", [items[1]]) == ["page 4→b:4"])
+        #expect(links("BERT masks tokens (p. 4). On page 3, Attention Is All You Need describes heads.", items) == ["p. 4→b:4", "page 3→a:3"])
+        #expect(links("BERT does this (p. 4). Others disagree (page 6, Attention Is All You Need).", items) == ["p. 4→b:4", "page 6→a:6"])
+        #expect(links("BERT is on p. 4 and p. 5, unlike Attention Is All You Need.", items) == ["p. 4→b:4", "p. 5→b:5"])
     }
 
     @Test func areLeftOutWhenUnclearOrMissing() {

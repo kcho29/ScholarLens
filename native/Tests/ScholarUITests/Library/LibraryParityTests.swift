@@ -220,6 +220,46 @@ import Testing
         f.app.addAnnotation(Annotation(kind: .comment, page: 1, note: "n"), to: f.app.documents[0].id)
         await f.app.flush()
         #expect(f.app.errorMessage?.hasPrefix("A change could not be saved.") == true)
+
+        // Once there is room again, the next change or quitting saves it.
+        let id = f.app.documents[0].id
+        #expect(await !f.app.flush())
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: root.path)
+        await f.app.load()
+        #expect(f.app.annotations(for: id).count == 1, "reading the library again keeps it")
+        #expect(await f.app.flush())
+        #expect(await relaunch(root).app.annotations(for: id).map(\.note) == ["n"])
+    }
+
+    @Test func aDocumentOfADamagedProjectIsUnfiled() async throws {
+        var snapshot = LibrarySnapshot()
+        snapshot.documents = [Document(id: "a", name: "a.txt", kind: .text, projectID: "gone")]
+        let f = try LibraryFixture(store: InMemoryStore(snapshot))
+        await f.library.start()
+        f.library.scope = .unfiled
+        f.library.refreshRows()
+        #expect(f.library.rows.map(\.id) == ["a"] && f.app.documents[0].projectID == "gone")
+        f.app.open(f.app.documents[0])
+        #expect(f.library.destinationProjectID == nil && f.library.readerDocuments.map(\.id) == ["a"])
+    }
+
+    @Test func aCoverGivenUpIsDrawnTheNextTime() async throws {
+        let document = Document(name: "a.pdf", kind: .pdf), url = try TestPDF.numbered(1), store = CoverStore()
+        let task = Task { await store.cover(of: document, at: url) }
+        task.cancel()
+        _ = await task.value
+        #expect(await store.cover(of: document, at: url) != nil)
+    }
+
+    @Test func filesOfADeletedFolderProjectStopArriving() async throws {
+        let f = try LibraryFixture()
+        await f.library.start()
+        for number in 1...40 { try f.file("\(number).txt", "text \(number)", in: "Papers") }
+        let opening = Task { await f.library.openFolder(f.folder.appending(path: "Papers", directoryHint: .isDirectory)) }
+        #expect(await eventually { !f.app.documents.isEmpty })
+        f.app.deleteProject(try #require(f.app.projects.first).id)
+        await opening.value
+        #expect(f.app.documents.count < 40)
     }
 
     /// PERS-07.

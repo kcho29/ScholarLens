@@ -12,10 +12,8 @@ public struct AnnotationExportButton: View {
 
     public var body: some View {
         let annotations = model.annotations(for: session.document.id)
-        Button("Export Annotations…", systemImage: "square.and.arrow.up") { session.isExporting = true }
-        .onChange(of: session.isExporting) {
-            guard session.isExporting else { return }
-            session.isExporting = false
+        Button("Export Annotations…", systemImage: "square.and.arrow.up") { session.exportRequests += 1 }
+        .onChange(of: session.exportRequests) {
             file = MarkdownFile(text: AnnotationExporter.markdown(for: session.document, annotations: annotations, text: session.text))
         }
         .disabled(annotations.isEmpty)

@@ -235,6 +235,8 @@ import Testing
         session.commands = viewer
         #expect(!menu.isEnabled(.exportAnnotations) && !menu.isEnabled(.deleteAnnotation))
         f.app.addAnnotation(Annotation(id: "n", kind: .comment, page: 3), to: "d")
+        #expect(!menu.isEnabled(.exportAnnotations), "not while the document asks for a password")
+        viewer.allowed = ["find"]
         #expect(menu.isEnabled(.exportAnnotations) && !menu.isEnabled(.deleteAnnotation))
         session.activeAnnotationID = "n"
         menu.run(.showPassage)

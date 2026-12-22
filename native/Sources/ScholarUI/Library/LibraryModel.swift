@@ -77,6 +77,8 @@ public final class LibraryModel {
 
     @ObservationIgnored private var facts: [String: FileFacts] = [:]
     @ObservationIgnored private var factsTask: Task<Void, Never>?
+    @ObservationIgnored private var countTask: Task<Void, Never>?
+    @ObservationIgnored private var lastQuery = ""
     private var lastOpened: [String: Date] = [:]
     @ObservationIgnored private var lastRefresh = ContinuousClock.now
     @ObservationIgnored private var filesWaitingForLoad: [URL] = []
@@ -187,7 +189,7 @@ public final class LibraryModel {
 
     /// Where new documents go: the project being read or shown.
     var destinationProjectID: String? {
-        if let reader = app.reader { return document(reader.document.id)?.projectID }
+        if let reader = app.reader { return document(reader.document.id).flatMap(projectID) }
         return scopeProject?.id
     }
 
@@ -213,6 +215,9 @@ public final class LibraryModel {
         return app.projects.first { $0.id == id }
     }
 
+    /// Nil also when the project's own record was damaged and set aside. The document keeps its place in case it returns.
+    func projectID(of document: Document) -> String? { project(document.projectID)?.id }
+
     func document(_ id: String) -> Document? { app.documents.first { $0.id == id } }
 
     /// Newest first, as in the web app.
@@ -221,7 +226,7 @@ public final class LibraryModel {
     /// The documents beside the one being read.
     var readerDocuments: [Document] {
         let projectID = destinationProjectID
-        return app.documents.filter { $0.projectID == projectID }.sorted { $0.addedAt > $1.addedAt }
+        return app.documents.filter { self.projectID(of: $0) == projectID }.sorted { $0.addedAt > $1.addedAt }
     }
 
     /// Last opened or added first.
@@ -249,17 +254,18 @@ public final class LibraryModel {
 
     /// Called for every change, so a long import does not re-sort the library for each file.
     func inputsChanged() {
-        if progress != nil, lastRefresh.duration(to: .now) < .milliseconds(400) { return }
+        if progress != nil, query == lastQuery, lastRefresh.duration(to: .now) < .milliseconds(400) { return }
         refreshRows()
     }
 
     func refreshRows() {
         lastRefresh = .now
+        lastQuery = query
         let names = Dictionary(app.projects.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
         let words = query.split(whereSeparator: \.isWhitespace)
         let documents = switch scope {
         case .all, .recent: app.documents
-        case .unfiled: app.documents.filter { $0.projectID == nil }
+        case .unfiled: app.documents.filter { projectID(of: $0) == nil }
         case .project(let id): app.documents.filter { $0.projectID == id }
         }
         var result = documents.map { document in
@@ -293,23 +299,38 @@ public final class LibraryModel {
         while let task = factsTask { await task.value }
     }
 
+    /// Sizes first, because imports wait for them. Counting means opening every file, so it follows in small steps.
     private func loadFacts() {
         guard factsTask == nil else { return }
         let store = app.services.store
-        let wanted = app.documents.compactMap { document -> (id: String, url: URL, countPages: Bool)? in
-            let needsPages = document.kind == .pdf
-            if let known = facts[document.id], known.countedPages || !needsPages { return nil }
-            return (document.id, store.fileURL(for: document), needsPages)
+        let sizes = app.documents.filter { facts[$0.id] == nil }.map { ($0.id, store.fileURL(for: $0)) }
+        if !sizes.isEmpty {
+            factsTask = Task {
+                let read = await Task.detached(priority: .utility) { sizes.map { ($0.0, FileFacts.read($0.1)) } }.value
+                for (id, value) in read where facts[id] == nil { facts[id] = value }
+                factsTask = nil
+                refreshRows()
+            }
         }
-        guard !wanted.isEmpty else { return }
-        factsTask = Task {
-            let read = await Task.detached(priority: .utility) {
-                wanted.map { ($0.id, FileFacts.read($0.url, countPages: $0.countPages)) }
-            }.value
-            for (id, value) in read { facts[id] = value }
-            factsTask = nil
-            refreshRows()
+        guard countTask == nil, app.documents.contains(where: needsCount) else { return }
+        countTask = Task {
+            await factsTask?.value
+            while true {
+                let next = app.documents.filter(needsCount).prefix(40).map { ($0.id, $0.kind, store.fileURL(for: $0)) }
+                guard !next.isEmpty else { break }
+                let counts = await Task.detached(priority: .utility) { next.map { ($0.0, FileFacts.countPages($0.2, $0.1)) } }.value
+                for (id, count) in counts {
+                    facts[id]?.pageCount = count
+                    facts[id]?.countedPages = true
+                }
+                refreshRows()
+            }
+            countTask = nil
         }
+    }
+
+    private func needsCount(_ document: Document) -> Bool {
+        [.pdf, .pptx].contains(document.kind) && facts[document.id].map { !$0.countedPages } == true
     }
 
     // MARK: Documents

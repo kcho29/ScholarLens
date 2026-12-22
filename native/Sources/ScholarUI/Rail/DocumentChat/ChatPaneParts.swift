@@ -19,6 +19,18 @@ extension AppModel {
         setChat(messages, for: key)
         return true
     }
+
+    /// Puts back an answer that no other took the place of, and says why there is none.
+    func restoreAnswer(_ message: ChatMessage, to key: ChatKey, after reason: String?, _ reply: StreamingReply) {
+        guard let last = chats[key]?.last, last.role == .user else { return }
+        append(message, to: key)
+        endAskingAgain(reason, reply)
+    }
+
+    func endAskingAgain(_ reason: String?, _ reply: StreamingReply) {
+        reply.cancel()
+        if let reason { errorMessage = "There is no new answer, so the one before was kept. \(reason)" }
+    }
 }
 
 extension ChatKey {
@@ -129,6 +141,26 @@ struct ChatHeader<Title: View>: View {
             Text("Its questions and answers are deleted. You can’t undo this.")
         }
     }
+}
+
+/// Offers to send a question again that was left without an answer. A failure has its own button.
+struct UnansweredRow: View {
+    let messages: [ChatMessage]
+    let reply: StreamingReply
+    let onAnswer: () -> Void
+
+    var body: some View {
+        if messages.last?.role == .user, !reply.isActive, !hasFailed {
+            HStack(spacing: Space.s) {
+                Text("This question has not been answered.").foregroundStyle(.secondary)
+                Button("Answer", action: onAnswer).buttonStyle(PrimaryButtonStyle()).help("Send this question again")
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, Space.m)
+        }
+    }
+
+    private var hasFailed: Bool { if case .failed = reply.state { true } else { false } }
 }
 
 /// What an empty chat says.

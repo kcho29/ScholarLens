@@ -19,6 +19,8 @@ final class CoverStore {
         let key = "\(url.path)|\((try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate?.timeIntervalSince1970 ?? 0)" as NSString
         if let known = covers.object(forKey: key) { return known.image }
         let image = await CoverArtist.shared.draw(url)
+        // Scrolled away before its turn, which says nothing about the file.
+        if image == nil, Task.isCancelled { return nil }
         covers.setObject(Entry(image), forKey: key)
         return image
     }
@@ -58,6 +60,7 @@ struct DocumentCover: View {
     private struct Request: Equatable {
         var id: String
         var isReady: Bool
+        var revision: Int?
     }
 
     private var height: CGFloat { (width * 1.3).rounded() }
@@ -76,7 +79,7 @@ struct DocumentCover: View {
         .overlay { shape.strokeBorder(.primary.opacity(0.14), lineWidth: isSmall ? 0.5 : 1) }
         .shadow(color: .black.opacity(isSmall ? 0.12 : 0.2), radius: isSmall ? 1 : 5, y: isSmall ? 0.5 : 2)
         .accessibilityHidden(true)
-        .task(id: Request(id: document.id, isReady: app != nil)) {
+        .task(id: Request(id: document.id, isReady: app != nil, revision: app?.fileRevisions[document.id])) {
             guard let app else { return }
             let url = app.services.store.fileURL(for: document)
             let drawn = await CoverStore.shared.cover(of: document, at: url)

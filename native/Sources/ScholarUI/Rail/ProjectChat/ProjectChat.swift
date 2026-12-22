@@ -7,11 +7,12 @@ import ScholarCore
 @MainActor @Observable
 final class ProjectChat {
     enum Problem: LocalizedError {
-        case noDocuments, nothingReadable
+        case noDocuments, nothingReadable, nothingRead
 
         var errorDescription: String? {
             switch self {
             case .noDocuments: "There are no documents here to search. Add some and try again."
+            case .nothingRead: "Spoiler Guard is on, and there is no text up to the pages you have reached. Read on, or turn it off in Settings."
             case .nothingReadable: "None of these documents has readable text, so there is nothing to search."
             }
         }
@@ -56,6 +57,12 @@ final class ProjectChat {
 
     func answerAgain(_ message: ChatMessage) {
         guard let app, !conversation.reply.isActive, app.removeLastAnswer(message, from: key) else { return }
+        answer(insteadOf: message)
+    }
+
+    /// For a question left without an answer, by stopping before the first word or by quitting.
+    func answerLast() {
+        guard let app, !conversation.reply.isActive, app.chats[key]?.last?.role == .user else { return }
         answer()
     }
 
@@ -67,7 +74,7 @@ final class ProjectChat {
         app?.setChat([], for: key)
     }
 
-    private func answer() {
+    private func answer(insteadOf old: ChatMessage? = nil) {
         let key = key
         let settled = AppSettings()
         conversation.reply.start { [weak self, weak app] in
@@ -80,6 +87,8 @@ final class ProjectChat {
             }
         } onEnd: { [weak app] in
             app?.append($0, to: key)
+        } onNothing: { [weak app, conversation] reason in
+            if let old { app?.restoreAnswer(old, to: key, after: reason, conversation.reply) }
         }
     }
 
@@ -113,7 +122,7 @@ final class ProjectChat {
         }.value
         try Task.checkCancellation()
         unreadable = context.unreadable
-        guard !context.text.isEmpty else { throw Problem.nothingReadable }
+        guard !context.text.isEmpty else { throw context.unread.isEmpty ? Problem.nothingReadable : .nothingRead }
         return ChatRequest(messages: history, context: Self.instructions(isGuarded: isGuarded) + "\n\n" + context.text)
     }
 
@@ -147,7 +156,7 @@ final class ProjectChat {
             var items: [LinkedDocuments.Item] = []
             for document in documents {
                 let count = switch document.kind {
-                case .pdf: FileFacts.read(url(document), countPages: true).pageCount ?? 0
+                case .pdf: FileFacts.countPages(url(document), .pdf) ?? 0
                 case .pptx: (try? await extractor.extract(document, at: url(document)))?.text.pages.last?.number ?? 0
                 case .text, .markdown, .html, .web: 1
                 }

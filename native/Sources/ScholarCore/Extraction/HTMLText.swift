@@ -48,8 +48,10 @@ public enum HTMLText {
     /// Returns false when the element and everything in it is invisible.
     private static func open(_ node: xmlNodePtr, _ writer: inout Writer) -> Bool {
         let name = String(cString: node.pointee.name)
-        if skipped.contains(name) || attribute("hidden", of: node) != nil { return false }
-        if let style = attribute("style", of: node)?.lowercased().filter({ !$0.isWhitespace }),
+        // Some pages hide everything until their script has run.
+        let isPage = name == "body" || name == "html"
+        if skipped.contains(name) || (!isPage && attribute("hidden", of: node) != nil) { return false }
+        if !isPage, let style = attribute("style", of: node)?.lowercased().filter({ !$0.isWhitespace }),
            style.contains("display:none") || style.contains("visibility:hidden") { return false }
         switch name {
         case "br": writer.lineBreak()

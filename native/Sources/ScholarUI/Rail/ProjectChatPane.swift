@@ -55,6 +55,7 @@ struct ProjectChatContent: View {
     private var composer: some View {
         @Bindable var conversation = chat.conversation
         return RequiresModel {
+            UnansweredRow(messages: messages, reply: reply, onAnswer: chat.answerLast)
             ComposerView(
                 text: $conversation.draft, quote: $session.pendingQuote, placeholder: "Ask about your documents…", isAnswering: reply.isActive,
                 onSend: chat.ask, onStop: reply.stop

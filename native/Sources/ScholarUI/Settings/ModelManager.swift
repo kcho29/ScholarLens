@@ -286,6 +286,7 @@ final class ModelManager {
         engineError = nil
         setup = wasInstalled ? .starting(choice.name) : .installing
         let service = app.services.engine
+        let provider = app.settings.provider, path = app.settings.builtInModelPath
         setupTask = Task { [weak self] in
             do {
                 if self?.wasInstalled == false { try await service.install() }
@@ -299,6 +300,12 @@ final class ModelManager {
                     model = try await withTaskCancellationHandler { try await download.value } onCancel: { download.cancel() }
                 }
                 try Task.checkCancellation()
+                // A download takes a while. Whatever was chosen in Settings since then counts.
+                guard let settings = self?.app.settings, settings.provider == provider, settings.builtInModelPath == path else {
+                    self?.setup = .idle
+                    self?.setupTask = nil
+                    return
+                }
                 self?.setup = .starting(model.name)
                 _ = try await service.ensureRunning(modelPath: model.path)
                 try Task.checkCancellation()

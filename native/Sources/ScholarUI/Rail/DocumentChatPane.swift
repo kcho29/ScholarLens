@@ -43,6 +43,7 @@ private struct DocumentChatContent: View {
     private var composer: some View {
         @Bindable var conversation = chat.conversation
         return RequiresModel {
+            if session.text != nil { UnansweredRow(messages: messages, reply: reply) { chat.answerLast(in: session) } }
             ComposerView(
                 text: $conversation.draft, quote: $session.pendingQuote, placeholder: placeholder, isAnswering: reply.isActive, isEnabled: session.text != nil,
                 onSend: { chat.ask($0, in: session) }, onStop: reply.stop

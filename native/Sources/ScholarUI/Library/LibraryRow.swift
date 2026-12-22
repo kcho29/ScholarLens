@@ -35,14 +35,15 @@ struct FileFacts: Sendable, Equatable {
     /// False until someone has tried, so a PDF that cannot be counted is not retried forever.
     var countedPages = false
 
-    static func read(_ url: URL, countPages: Bool) -> FileFacts {
+    static func read(_ url: URL) -> FileFacts {
         let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
-        var facts = FileFacts(bytes: (attributes?[.size] as? NSNumber)?.int64Value)
-        if countPages {
-            facts.countedPages = true
-            if let count = CGPDFDocument(url as CFURL)?.numberOfPages, count > 0 { facts.pageCount = count }
-        }
-        return facts
+        return FileFacts(bytes: (attributes?[.size] as? NSNumber)?.int64Value)
+    }
+
+    /// Pages of a PDF or slides of a deck.
+    static func countPages(_ url: URL, _ kind: DocumentKind) -> Int? {
+        let count = kind == .pdf ? CGPDFDocument(url as CFURL)?.numberOfPages : try? PPTXParser().slideCount(of: url)
+        return count.flatMap { $0 > 0 ? $0 : nil }
     }
 }
 
@@ -89,7 +90,7 @@ struct LibraryRow: Identifiable, Equatable {
     /// Where an article came from, how long a PDF is, or what kind of file this is.
     var origin: String {
         if let source = [document.article?.byline, document.article?.siteName].compactMap(\.self).first(where: { !$0.isEmpty }) { return source }
-        return pageCount.map { "\($0) \($0 == 1 ? "page" : "pages")" } ?? document.kind.label
+        return pageCount.map { "\($0) \($0 == 1 ? (document.kind == .pptx ? "slide" : "page") : (document.kind == .pptx ? "slides" : "pages"))" } ?? document.kind.label
     }
 
     /// Every word must appear in the name, the project, or an article's author or site.

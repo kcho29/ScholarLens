@@ -178,8 +178,15 @@ struct PageLinker {
         let between = next.map { text.substring(with: NSRange(location: NSMaxRange(range), length: $0.range.location - NSMaxRange(range))) } ?? ""
         // "page 4 of Name"
         if let next, between.wholeMatch(of: #/(?i)[\s\])]*,?\s*(of|in|from)\s+(the\s+)?["“'‘\[(]*/#) != nil { return next.item }
-        if let previous = mentions.last(where: { NSMaxRange($0.range) <= range.location }) { return previous.item }
-        if let next, !between.contains(#/[.!?;]\s/#) { return next.item }
+        let isNextInSentence = next != nil && !between.contains(#/[.!?;]\s/#)
+        if let previous = mentions.last(where: { NSMaxRange($0.range) <= range.location }) {
+            let start = NSMaxRange(previous.range), since = text.substring(with: NSRange(location: start, length: range.location - start))
+            // "Name masks tokens. On page 3, Other describes heads."
+            // The full stop of "p. 4" ends nothing.
+            if let next, isNextInSentence, since.contains(#/([^p][.]|[!?;])\s/#) { return next.item }
+            return previous.item
+        }
+        if let next, isNextInSentence { return next.item }
         return fallback
     }
 }

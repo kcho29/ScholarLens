@@ -42,6 +42,10 @@ public final class AppModel {
     @ObservationIgnored public let services: AppServices
     @ObservationIgnored private var lastWrite: Task<Void, Never>?
     @ObservationIgnored private var writeCount = 0
+    /// What the last attempt could not save. Memory has it, and it is tried again with the next change and at the end.
+    @ObservationIgnored private var unsaved: Set<Record> = []
+    /// Goes up when a document's file has been replaced.
+    private(set) var fileRevisions: [String: Int] = [:]
     @ObservationIgnored private(set) lazy var settingsEditor = SettingsEditor(app: self)
     @ObservationIgnored private(set) lazy var quickOpen = QuickOpenModel(app: self)
     @ObservationIgnored private(set) lazy var modelManager = ModelManager(app: self)
@@ -61,6 +65,7 @@ public final class AppModel {
                 await flush()
                 saved = try await services.store.load()
             } while writeCount != seen
+            for record in unsaved { keep(record, in: &saved) }
             projects = saved.projects
             documents = saved.documents
             annotations = saved.annotations
@@ -68,6 +73,7 @@ public final class AppModel {
             tutorSessions = saved.tutorSessions
             readingPositions = saved.readingPositions
             settings = saved.settings
+            settings.geminiModel = GeminiModel.current(settings.geminiModel)
             damagedRecords = saved.damagedRecords
             isLoaded = true
         } catch {
@@ -127,14 +133,14 @@ public final class AppModel {
     public func addProject(name: String, folderPath: String? = nil) -> Project {
         let project = Project(name: name, folderPath: folderPath)
         projects.append(project)
-        persist { try await $0.save(project) }
+        persist(.project(project.id)) { try await $0.save(project) }
         return project
     }
 
     public func update(_ project: Project) {
         guard let index = projects.firstIndex(where: { $0.id == project.id }) else { return }
         projects[index] = project
-        persist { try await $0.save(project) }
+        persist(.project(project.id)) { try await $0.save(project) }
     }
 
     /// Documents in the project are kept and become unfiled.
@@ -148,7 +154,7 @@ public final class AppModel {
             unfiled.projectID = nil
             update(unfiled)
         }
-        persist { try await $0.deleteProject(id) }
+        persist(.project(id)) { try await $0.deleteProject(id) }
     }
 
     // MARK: Documents
@@ -186,6 +192,7 @@ public final class AppModel {
             if let index = documents.firstIndex(of: document) { documents[index] = old }
             throw error
         }
+        fileRevisions[document.id, default: 0] += 1
         // The index may have looked before the new file was in place.
         updateIndex()
         if reader?.document.id == document.id {
@@ -210,7 +217,7 @@ public final class AppModel {
     public func update(_ document: Document) {
         guard let index = documents.firstIndex(where: { $0.id == document.id }) else { return }
         documents[index] = document
-        persist { try await $0.save(document, data: nil) }
+        persist(.document(document.id)) { try await $0.save(document, data: nil) }
     }
 
     public func deleteDocument(_ id: String) {
@@ -221,7 +228,7 @@ public final class AppModel {
         chats[.document(id)] = nil
         tutorSessions[id] = nil
         readingPositions[id] = nil
-        persist { try await $0.deleteDocument(id) }
+        persist(.document(id)) { try await $0.deleteDocument(id) }
     }
 
     public func open(_ document: Document) {
@@ -246,7 +253,7 @@ public final class AppModel {
     public func setAnnotations(_ list: [Annotation], for documentID: String) {
         annotations[documentID] = list
         conversations.discardThreads(of: documentID, except: Set(list.map(\.id)))
-        persist { try await $0.save(list, for: documentID) }
+        persist(.annotations(documentID)) { try await $0.save(list, for: documentID) }
     }
 
     public func addAnnotation(_ annotation: Annotation, to documentID: String) {
@@ -268,21 +275,21 @@ public final class AppModel {
 
     public func setChat(_ messages: [ChatMessage], for key: ChatKey) {
         chats[key] = messages
-        persist { try await $0.save(messages, for: key) }
+        persist(.chat(key)) { try await $0.save(messages, for: key) }
     }
 
     public func setTutorSession(_ session: TutorSession?, for documentID: String) {
         tutorSessions[documentID] = session
         // An answer still on its way must not bring an ended session back.
         if session?.isActive != true { conversations.discard(.tutor(documentID)) }
-        persist { try await $0.save(session, for: documentID) }
+        persist(.tutor(documentID)) { try await $0.save(session, for: documentID) }
     }
 
     public func setReadingPosition(_ page: Int, for documentID: String) {
         guard readingPositions[documentID] != page else { return }
         readingPositions[documentID] = page
         let positions = readingPositions
-        persist { try await $0.save(readingPositions: positions) }
+        persist(.positions) { try await $0.save(readingPositions: positions) }
     }
 
     public func updateSettings(_ change: (inout AppSettings) -> Void) {
@@ -290,11 +297,13 @@ public final class AppModel {
         change(&updated)
         guard updated != settings else { return }
         settings = updated
-        persist { [updated] in try await $0.save(updated) }
+        persist(.settings) { [updated] in try await $0.save(updated) }
     }
 
-    /// Waits for queued writes. Call before quitting.
-    public func flush() async {
+    /// Waits for queued writes, and tries again what could not be saved. Call before quitting. False when something is
+    /// still only in memory.
+    @discardableResult
+    public func flush() async -> Bool {
         reader?.saveOpenWork?()
         marginalia.endNoteEdit(saving: true)
         await settingsEditor.finishSaving()
@@ -304,18 +313,100 @@ public final class AppModel {
             seen = writeCount
             await lastWrite?.value
         } while writeCount != seen
+        if !unsaved.isEmpty { await saveAgain().value }
+        return unsaved.isEmpty
     }
 
-    private func persist(_ write: @escaping @Sendable (any LibraryStore) async throws -> Void) {
+    private func persist(_ record: Record, _ write: @escaping @Sendable (any LibraryStore) async throws -> Void) {
         guard isLoaded else { return }
         enqueue { [weak self] store in
-            do { try await write(store) }
-            catch { await self?.reportUnsaved(error) }
+            do {
+                try await write(store)
+                await self?.didSave(record)
+            } catch {
+                await self?.couldNotSave(record, error)
+            }
         }
     }
 
-    private func reportUnsaved(_ error: any Error) {
-        errorMessage = "A change could not be saved. \(error.localizedDescription)"
+    // MARK: Changes that could not be saved
+
+    /// Something with a file of its own in the store.
+    private enum Record: Hashable, Sendable {
+        case project(String), document(String), annotations(String), chat(ChatKey), tutor(String), positions, settings
+    }
+
+    private func forget(_ record: Record) { unsaved.remove(record) }
+
+    private func didSave(_ record: Record) {
+        unsaved.remove(record)
+        if !unsaved.isEmpty { saveAgain() }
+    }
+
+    private func couldNotSave(_ record: Record, _ error: any Error) {
+        unsaved.insert(record)
+        errorMessage = "A change could not be saved. ScholarLens will try again with your next change and when you quit. \(error.localizedDescription)"
+    }
+
+    /// Writes each as it is now, which may be newer than what failed.
+    @discardableResult
+    private func saveAgain() -> Task<Void, Never> {
+        let task = enqueue { [weak self] store in
+            for record in await self?.unsaved ?? [] {
+                guard let write = await self?.write(record) else { return }
+                // One that keeps failing must not hold up the others.
+                do { try await write(store) } catch { continue }
+                await self?.forget(record)
+            }
+        }
+        return Task { _ = await task.result }
+    }
+
+    private func write(_ record: Record) -> @Sendable (any LibraryStore) async throws -> Void {
+        func exists(_ id: String) -> Bool { documents.contains { $0.id == id } }
+        switch record {
+        case .project(let id):
+            guard let project = projects.first(where: { $0.id == id }) else { return { try await $0.deleteProject(id) } }
+            return { try await $0.save(project) }
+        case .document(let id):
+            guard let document = documents.first(where: { $0.id == id }) else { return { try await $0.deleteDocument(id) } }
+            return { try await $0.save(document, data: nil) }
+        // What belonged to a deleted document or project went with it.
+        case .annotations(let id):
+            guard exists(id) else { return { _ in } }
+            return { [list = annotations(for: id)] in try await $0.save(list, for: id) }
+        case .chat(let key):
+            let isWanted = switch key {
+            case .document(let id): exists(id)
+            case .project(let id): key == .wholeLibrary || projects.contains { $0.id == id }
+            }
+            guard isWanted else { return { _ in } }
+            return { [messages = chats[key] ?? []] in try await $0.save(messages, for: key) }
+        case .tutor(let id):
+            guard exists(id) else { return { _ in } }
+            return { [session = tutorSessions[id]] in try await $0.save(session, for: id) }
+        case .positions: return { [readingPositions] in try await $0.save(readingPositions: readingPositions) }
+        case .settings: return { [settings] in try await $0.save(settings) }
+        }
+    }
+
+    /// Reading the library again must not drop what the store does not have yet.
+    private func keep(_ record: Record, in saved: inout LibrarySnapshot) {
+        switch record {
+        case .project(let id):
+            let mine = projects.first { $0.id == id }
+            if let index = saved.projects.firstIndex(where: { $0.id == id }) { saved.projects.remove(at: index) }
+            if let mine { saved.projects.append(mine) }
+        case .document(let id):
+            let mine = documents.first { $0.id == id }
+            if let index = saved.documents.firstIndex(where: { $0.id == id }) { saved.documents.remove(at: index) }
+            if let mine { saved.documents.append(mine) }
+        case .annotations(let id): saved.annotations[id] = annotations[id]
+        case .chat(let key): saved.chats[key] = chats[key]
+        case .tutor(let id): saved.tutorSessions[id] = tutorSessions[id]
+        case .positions: saved.readingPositions = readingPositions
+        case .settings: saved.settings = settings
+        }
     }
 
     /// Runs after every earlier write, and before every later one.

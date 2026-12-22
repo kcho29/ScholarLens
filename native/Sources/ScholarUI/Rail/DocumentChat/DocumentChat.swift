@@ -58,6 +58,13 @@ final class DocumentChat {
 
     func answerAgain(_ message: ChatMessage, in session: ReaderSession) {
         guard let app, !conversation.reply.isActive, session.text != nil, app.removeLastAnswer(message, from: key) else { return }
+        answer(in: session, insteadOf: message)
+    }
+
+    /// For a question left without an answer, by stopping before the first word or by quitting.
+    func answerLast(in session: ReaderSession) {
+        guard let app, !conversation.reply.isActive, session.text != nil, let question = app.chats[key]?.last, question.role == .user else { return }
+        if views[question.id] == nil { look(for: question, in: session) }
         answer(in: session)
     }
 
@@ -79,7 +86,7 @@ final class DocumentChat {
         views[message.id] = View(line: "Currently viewing \(isSlide ? "Slide" : "Page") \(session.currentPage).", picture: picture)
     }
 
-    private func answer(in session: ReaderSession) {
+    private func answer(in session: ReaderSession, insteadOf old: ChatMessage? = nil) {
         guard let app, let text = session.text else { return }
         let sections = session.activeSections.sorted().compactMap { session.sections.indices.contains($0) ? session.sections[$0] : nil }
         let key = key
@@ -93,6 +100,8 @@ final class DocumentChat {
             }
         } onEnd: { [weak app] in
             app?.append($0, to: key)
+        } onNothing: { [weak app, conversation] reason in
+            if let old { app?.restoreAnswer(old, to: key, after: reason, conversation.reply) }
         }
     }
 

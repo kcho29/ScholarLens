@@ -325,6 +325,9 @@ final class ArticleController {
 
     var hasSelection: Bool { selected != nil }
 
+    /// False from a change of the selection until it has been read.
+    @ObservationIgnored private var isSettled = true
+
     private func selectionChanged(isEmpty: Bool) {
         if isEmpty, let selected, let window = webView.window, window.firstResponder !== webView {
             // The keyboard went elsewhere, not the reader's interest in the passage.
@@ -335,6 +338,7 @@ final class ArticleController {
             return
         }
         settling?.cancel()
+        isSettled = false
         actions?.hide()
         // Wait for the drag, the double click or the run of shift-arrows to finish.
         settling = Task { [weak self] in
@@ -361,6 +365,7 @@ final class ArticleController {
             return false
         }
         selected = (captured.range, captured.selection)
+        isSettled = true
         selectionRects = rects
         if session.selection != captured.selection { session.selection = captured.selection }
         return true
@@ -368,6 +373,7 @@ final class ArticleController {
 
     private func clearSelection() {
         selected = nil
+        isSettled = true
         isRestoring = false
         if session.selection != nil { session.selection = nil }
         actions?.hide()
@@ -375,6 +381,12 @@ final class ArticleController {
 
     /// Runs an action on the current selection.
     func perform(_ action: SelectionAction) {
+        // A shortcut may come while the selection is still changing. It means the new one.
+        guard isSettled else {
+            settling?.cancel()
+            settling = Task { [weak self] in if await self?.settle() == true { self?.perform(action) } }
+            return
+        }
         guard let selected else { return }
         if let added = editor.perform(action, on: selected.selection) { located[Passage(added)] = selected.range }
         if action != .copy {
@@ -482,7 +494,7 @@ final class ArticleController {
             }
             return
         }
-        guard let range = session.activeAnnotationID.flatMap({ passages[$0] }) else { return }
+        guard let range = session.navigationTarget.flatMap({ passages[$0] }) else { return }
         run("reader.reveal(start, end, 0.3, false)", ["start": range.lowerBound, "end": range.upperBound])
     }
 

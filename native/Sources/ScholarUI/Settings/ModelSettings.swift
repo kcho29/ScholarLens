@@ -76,9 +76,9 @@ private struct GeminiSection: View {
     @State private var isKeyVisible = false
 
     private static let models = [
-        ("gemini-2.5-flash", "Gemini 2.5 Flash (recommended)"),
+        ("gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite (recommended)"),
+        ("gemini-3.8-flash", "Gemini 3.8 Flash"),
         ("gemini-2.5-flash-lite", "Gemini 2.5 Flash-Lite"),
-        ("gemini-2.5-pro", "Gemini 2.5 Pro"),
     ]
 
     var body: some View {
@@ -109,7 +109,7 @@ private struct GeminiSection: View {
             Text("Gemini")
         } footer: {
             VStack(alignment: .leading, spacing: Space.xs) {
-                Caption("Flash models are faster and cheaper. Pro is more capable. The key is kept in your Keychain.")
+                Caption("Flash-Lite models are faster and cheaper. Flash is more capable. The key is kept in your Keychain.")
                 Link("Get a key from Google AI Studio", destination: URL(string: "https://aistudio.google.com/apikey")!)
                     .foregroundStyle(Color.brand)
                     .font(.callout)

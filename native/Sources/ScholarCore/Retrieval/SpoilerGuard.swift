@@ -3,8 +3,8 @@ import Foundation
 extension ContextBuilder {
     /// What the assistant is told about a highlighted passage: the passage and what comes before it, never after.
     /// - Parameter before: Text shown just before the selection on its page; see `precedingText`.
-    public static func spoilerSafeContext(_ text: DocumentText, selection: String, page: Int, before: String? = nil) -> String {
-        let preceding = precedingText(text, selection: selection, page: page, before: before)
+    public static func spoilerSafeContext(_ text: DocumentText, selection: String, page: Int, before: String? = nil, limit: Int = 4000) -> String {
+        let preceding = precedingText(text, selection: selection, page: page, before: before, limit: limit)
         return "Selected text: \"\(selection)\"" + (preceding.isEmpty ? "" : "\n\n" + preceding)
     }
 

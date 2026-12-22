@@ -324,7 +324,8 @@ final class SettingsEditor {
                 try await app.services.tunnel.connect(settings)
                 guard !Task.isCancelled, let self else { return }
                 tunnelChanged(to: .connected(localPort: settings.localPort))
-                self[.endpoint] = "http://localhost:\(settings.localPort)/v1"
+                // Not localhost, which may lead to another program listening on IPv6 only.
+                self[.endpoint] = "http://127.0.0.1:\(settings.localPort)/v1"
                 clearConnection()
                 commit()
             } catch {

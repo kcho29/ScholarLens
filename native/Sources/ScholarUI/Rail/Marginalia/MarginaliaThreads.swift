@@ -39,11 +39,15 @@ final class MarginaliaThreads {
 
     /// Answers the last question of a thread.
     @discardableResult
-    func answer(_ id: String, in documentID: String) -> Bool {
+    func answer(_ id: String, in documentID: String, insteadOf old: ChatMessage? = nil) -> Bool {
         conversation(id, in: documentID).reply.start(pageCount: pageCount(of: documentID)) { [unowned self] in
             events(for: id, in: documentID)
         } onEnd: { [weak app] message in
             app?.updateAnnotation(id, in: documentID) { $0.messages.append(message) }
+        } onNothing: { [weak self] reason in
+            guard let self, let old, annotation(id, in: documentID)?.messages.last?.role == .user else { return }
+            app.updateAnnotation(id, in: documentID) { $0.messages.append(old) }
+            app.endAskingAgain(reason, conversation(id, in: documentID).reply)
         }
     }
 
@@ -51,7 +55,7 @@ final class MarginaliaThreads {
     func answerAgain(_ message: ChatMessage, in id: String, of documentID: String) {
         guard !conversation(id, in: documentID).reply.isActive, annotation(id, in: documentID)?.messages.last?.id == message.id else { return }
         app.updateAnnotation(id, in: documentID) { $0.messages.removeLast() }
-        answer(id, in: documentID)
+        answer(id, in: documentID, insteadOf: message)
     }
 
     func conversation(_ id: String, in documentID: String) -> Conversation {
@@ -105,7 +109,7 @@ final class MarginaliaThreads {
         if thread.kind == .assistant(.crossReference) {
             others = try await extractor.sources(for: app.documents.filter { $0.projectID == document.projectID && $0.id != documentID }, at: { store.fileURL(for: $0) })
         }
-        let context = await Self.context(for: thread, name: document.name, text: text, others: others)
+        let context = await Self.context(for: thread, name: document.name, text: text, others: others, share: rooms[id]?.share ?? 1)
         try Task.checkCancellation()
         // Read again, for the messages as they are now.
         guard let messages = annotation(id, in: documentID)?.messages else { throw CancellationError() }
@@ -117,11 +121,11 @@ final class MarginaliaThreads {
     }
 
     /// Off the main thread: comparing with a whole folder takes a while.
-    private nonisolated static func context(for thread: Annotation, name: String, text: DocumentText, others: [DocumentSearch.Source]?) async -> String {
+    private nonisolated static func context(for thread: Annotation, name: String, text: DocumentText, others: [DocumentSearch.Source]?, share: Int) async -> String {
         if let others {
-            ContextBuilder.crossReferenceContext(text, name: name, selection: thread.text, page: thread.page, before: thread.before, others: others)
+            ContextBuilder.crossReferenceContext(text, name: name, selection: thread.text, page: thread.page, before: thread.before, others: others, share: share)
         } else {
-            ContextBuilder.spoilerSafeContext(text, selection: thread.text, page: thread.page, before: thread.before)
+            ContextBuilder.spoilerSafeContext(text, selection: thread.text, page: thread.page, before: thread.before, limit: 4000 / share)
         }
     }
 

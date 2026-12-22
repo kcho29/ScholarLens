@@ -280,7 +280,7 @@ public struct WebLibrary: Sendable {
         settings.provider = json["llmProvider"].string == "gemini" ? .gemini : .endpoint
         settings.endpoint = json["llmEndpoint"].nonEmptyString ?? settings.endpoint
         settings.endpointModel = json["llmModel"].nonEmptyString ?? settings.endpointModel
-        settings.geminiModel = json["geminiModel"].nonEmptyString ?? settings.geminiModel
+        settings.geminiModel = json["geminiModel"].nonEmptyString.map(GeminiModel.current) ?? settings.geminiModel
         settings.spoilerGuardInProjectChat = json["spoilerMode"].bool ?? true
         settings.appearance = json["theme"].string.flatMap(Appearance.init(rawValue:)) ?? .system
         settings.tunnel.isEnabled = json["sshEnabled"].bool ?? false

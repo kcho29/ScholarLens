@@ -39,6 +39,7 @@ public final class StreamingReply {
     @ObservationIgnored private var documents = LinkedDocuments.none
     @ObservationIgnored private var source: Source?
     @ObservationIgnored private var onEnd: ((ChatMessage) -> Void)?
+    @ObservationIgnored private var onNothing: ((String?) -> Void)?
 
     public init() {}
 
@@ -50,12 +51,14 @@ public final class StreamingReply {
     ///   - source: Makes the request. Called again by `retry()`, so read fresh settings inside it.
     ///   - onEnd: Saves the answer when it is complete or stopped with some text. Not called for
     ///     failures, which are never part of the conversation. Capture the chat's key, not the view.
+    ///   - onNothing: Called instead when it failed, with the reason, or was stopped before the first word.
     @discardableResult
-    public func start(pageCount: Int = 0, _ source: @escaping Source, onEnd: @escaping @MainActor (ChatMessage) -> Void) -> Bool {
+    public func start(pageCount: Int = 0, _ source: @escaping Source, onEnd: @escaping @MainActor (ChatMessage) -> Void, onNothing: (@MainActor (String?) -> Void)? = nil) -> Bool {
         guard !isActive else { return false }
         self.pageCount = pageCount
         self.source = source
         self.onEnd = onEnd
+        self.onNothing = onNothing
         run()
         return true
     }
@@ -85,7 +88,7 @@ public final class StreamingReply {
     public func cancel() {
         task?.cancel()
         publishing?.cancel()
-        (task, publishing, source, onEnd) = (nil, nil, nil, nil)
+        (task, publishing, source, onEnd, onNothing) = (nil, nil, nil, nil, nil)
         reset()
         state = .idle
     }
@@ -149,8 +152,14 @@ public final class StreamingReply {
         (task, publishing) = (nil, nil)
         publish(isComplete: true)
         state = outcome
-        if case .failed = outcome { return }
-        guard !received.allSatisfy(\.isWhitespace) else { return }
+        if case .failed(let reason) = outcome {
+            onNothing?(reason)
+            return
+        }
+        guard !received.allSatisfy(\.isWhitespace) else {
+            onNothing?(nil)
+            return
+        }
         // The transcript shows the saved message next. This spares it building the same thing again.
         document.remember(as: text, pageCount: pageCount, documents: documents)
         onEnd?(ChatMessage(id: messageID, role: .assistant, content: text))
