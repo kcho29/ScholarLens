@@ -134,6 +134,86 @@ struct ReaderDocumentTests {
         await h.close()
     }
 
+    /// ART-01
+    @Test func everyKindReadsTheSame() async throws {
+        let h = try await ReaderHost(size: CGSize(width: 1900, height: 820))
+        let words = String(repeating: "Many words to fill a line. ", count: 30)
+        for (name, kind, text) in [("a.txt", DocumentKind.text, words), ("b.md", .markdown, words), ("c.html", .html, "<p>\(words)</p>"), ("d", .web, "<p>\(words)</p>")] {
+            let document = await h.add(name, kind, Data(text.utf8))
+            await h.open(document)
+            func measure() async -> [Double] {
+                await h.js("(() => { const m = document.querySelector('main').getBoundingClientRect(), s = getComputedStyle(document.querySelector('main p, main pre')); return [m.width, innerWidth, parseFloat(s.lineHeight) / parseFloat(s.fontSize), document.documentElement.scrollWidth]; })()").split(separator: ",").compactMap { Double($0) }
+            }
+            h.library.showsRail = false
+            await h.until { await measure().first == 720 }
+            let wide = await measure()
+            #expect(wide[1] > 900 && abs(wide[2] - 1.7) < 0.01, "\(name) \(wide)")
+            let size = h.window.frame.size
+            h.window.setContentSize(CGSize(width: 900, height: 820))
+            await h.until { await measure()[1] < 720 }
+            let narrow = await measure()
+            #expect(narrow[0] <= narrow[1] && narrow[3] <= narrow[1], "nothing is cut off: \(name) \(narrow)")
+            h.window.setContentSize(size)
+        }
+        await h.close()
+    }
+
+    /// ANN-02 in an article. Copy is left out: it would overwrite the clipboard of whoever uses this Mac.
+    @Test func everyActionWorksInAnArticle() async throws {
+        let h = try await ReaderHost()
+        let article = await h.add("a.txt", .text, Data("Alpha beta gamma".utf8))
+        await h.open(article)
+        let expected: [(String, UInt16, Annotation.Kind)] = [("1", 18, .highlight), ("2", 19, .highlight), ("3", 20, .highlight), ("4", 21, .highlight), ("l", 37, .assistant(.define)), ("r", 15, .assistant(.crossReference))]
+        for (index, (key, code, kind)) in expected.enumerated() {
+            _ = await h.js("reader.select(6, 10)")
+            await h.until { h.views(SelectionActionsBar.self).first?.isHidden == false && h.app.reader?.selection?.text == "beta" }
+            await h.key(key, code, [.control, .command])
+            await h.until { h.app.annotations(for: article.id).count == index + 1 }
+            #expect(h.app.annotations(for: article.id).last?.kind == kind, "\(key)")
+        }
+        #expect(h.app.annotations(for: article.id).prefix(4).map(\.color) == HighlightColor.allCases)
+        _ = await h.js("reader.select(6, 10)")
+        await h.until { h.views(SelectionActionsBar.self).first?.isHidden == false }
+        await h.key("e", 14, [.control, .command])
+        await h.until { h.window.firstResponder is NSTextView }
+        (h.window.firstResponder as? NSTextView)?.doCommand(by: #selector(NSResponder.insertNewline))
+        await h.until { h.app.annotations(for: article.id).last?.kind == .assistant(.explain) }
+        await h.close()
+    }
+
+    /// KEY-04
+    @Test func findStepsWithReturnAndCommandG() async throws {
+        let h = try await ReaderHost()
+        let article = await h.add("a.txt", .text, Data("one two one two one".utf8))
+        await h.open(article)
+        await h.key("f", 3, .command)
+        await h.until { h.window.firstResponder is NSTextView }
+        (h.window.firstResponder as? NSTextView)?.insertText("one", replacementRange: NSRange(location: NSNotFound, length: 0))
+        func place() async -> String { await h.js("[...(CSS.highlights.get('current') ?? [])].map(r => r.startOffset).join()") }
+        await h.until { await place() == "0" }
+        await h.key("\r", 36)
+        await h.until { await place() == "8" }
+        await h.key("\r", 36, .shift)
+        await h.until { await place() == "0" }
+        await h.key("g", 5, .command)
+        await h.until { await place() == "8" }
+        await h.key("G", 5, [.command, .shift])
+        await h.until { await place() == "0" }
+        await h.close()
+    }
+
+    /// PERS-02
+    @Test func onlyAValidCropIsKept() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "crop-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let path = folder.appending(path: "preferences").path
+        ReaderPreferences(defaults: UserDefaults(suiteName: path)).crop = 8
+        #expect(ReaderPreferences(defaults: UserDefaults(suiteName: path)).crop == 8)
+        UserDefaults(suiteName: path)?.set("wide", forKey: "reader.crop")
+        #expect(ReaderPreferences(defaults: UserDefaults(suiteName: path)).crop == 0)
+    }
+
     /// URL-11: a picture that needs the network, from a server on this Mac.
     @Test func articlePicturesLoad() async throws {
         let picture = TestDeck.picture(40, 30), asked = Mutex(0)
