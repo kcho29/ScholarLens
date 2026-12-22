@@ -64,13 +64,22 @@ public final class PDFAnnotationController {
     /// Saves an open note and lets go of the PDF view and the undo history.
     public func invalidate() {
         editor.invalidate()
-        overlays.values.forEach { $0.commitEditing() }
+        commitNotes()
         isPlacingNote = false
         settling?.cancel()
         actions?.remove()
         bridge.detach()
         overlays = [:]
         pdfView = nil
+    }
+
+    /// Saves a note that is still being typed.
+    func commitNotes() { overlays.values.forEach { $0.commitEditing() } }
+
+    /// Closes what is in front of the page, for Escape. False when there is nothing.
+    func dismiss() -> Bool {
+        if isPlacingNote { isPlacingNote = false } else if actions?.isVisible == true { actions?.hide() } else { return false }
+        return true
     }
 
     // MARK: Commands, for menus and toolbars
@@ -228,7 +237,9 @@ public final class PDFAnnotationController {
 
     fileprivate func followSelection() {
         guard actions?.isVisible == true else { return }
-        actions?.move(to: selectionRects())
+        let rects = selectionRects()
+        // The page with the selection has been turned.
+        if rects.isEmpty { actions?.hide() } else { actions?.move(to: rects) }
     }
 
     /// The selected lines in the PDF view's coordinates.

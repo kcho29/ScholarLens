@@ -30,7 +30,7 @@ final class AnnotationHost {
         model.setAnnotations(saved, for: record.id)
         session = ReaderSession(document: record, fileURL: URL(filePath: "/dev/null"), page: 1)
 
-        window = KeyWindow(contentRect: CGRect(origin: CGPoint(x: -6000, y: -6000), size: size), styleMask: [.titled], backing: .buffered, defer: false)
+        window = FrontWindow(contentRect: CGRect(origin: CGPoint(x: -6000, y: -6000), size: size), styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.animationBehavior = .none
         pdfView.frame = window.contentView!.bounds
@@ -78,7 +78,14 @@ final class AnnotationHost {
     }
 
     /// Lets PDFKit, SwiftUI and the settle timer run, and queued events arrive.
-    func wait(_ seconds: Double = 0.25) async { try? await Task.sleep(for: .seconds(seconds)) }
+    func wait(_ seconds: Double = 0.25) async {
+        await Settling.wait(atLeast: seconds) {
+            [annotations.count, session.activeAnnotationID, window.firstResponder.map(ObjectIdentifier.init), pdfView.currentSelection?.string]
+                + controller.overlays.values.flatMap { overlay in
+                    [AnyHashable(overlay.shapes.count)] + overlay.notes.values.map { AnyHashable(NSStringFromRect($0.frame)) }.sorted { "\($0)" < "\($1)" }
+                }
+        }
+    }
 
     func page(_ number: Int) -> PDFPage { document.page(at: number - 1)! }
 
@@ -170,7 +177,7 @@ final class AnnotationHost {
 }
 
 /// Behaves as the key window without taking focus from the person using this Mac.
-private final class KeyWindow: NSWindow {
+class FrontWindow: NSWindow {
     override var isKeyWindow: Bool { true }
     override var isMainWindow: Bool { true }
     override var canBecomeKey: Bool { true }

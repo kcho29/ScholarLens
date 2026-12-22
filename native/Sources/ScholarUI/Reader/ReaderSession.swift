@@ -56,6 +56,8 @@ public final class ReaderSession {
     /// A search result to point out on the page asked for.
     public private(set) var passage: SearchSnippet?
 
+    /// Set by viewers that hold work not saved yet, such as an open note. Called before quitting.
+    @ObservationIgnored var saveOpenWork: (@MainActor () -> Void)?
     /// Set by viewers that can picture the current page, for vision models.
     @ObservationIgnored public var renderCurrentPage: (@MainActor () async -> Data?)?
     /// Set by viewers with page thumbnails, once they can draw them. Takes a 1-based page.
