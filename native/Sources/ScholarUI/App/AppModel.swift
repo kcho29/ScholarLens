@@ -24,6 +24,7 @@ public final class AppModel {
 
     @ObservationIgnored public let services: AppServices
     @ObservationIgnored private var lastWrite: Task<Void, Never>?
+    @ObservationIgnored private var writeCount = 0
     @ObservationIgnored private(set) lazy var settingsEditor = SettingsEditor(app: self)
     @ObservationIgnored private(set) lazy var modelManager = ModelManager(app: self)
 
@@ -44,6 +45,17 @@ public final class AppModel {
             // Leave isLoaded false: writing now could replace a library we failed to read.
             errorMessage = "Your library could not be opened. \(error.localizedDescription)"
         }
+    }
+
+    /// Reads the library again after something else, such as an import, has written to the store.
+    /// Repeats when a change was made meanwhile, so what was read never replaces it.
+    func reload() async {
+        var seen: Int
+        repeat {
+            await flush()
+            seen = writeCount
+            await load()
+        } while writeCount != seen
     }
 
     // MARK: Projects
@@ -182,6 +194,7 @@ public final class AppModel {
 
     private func persist(_ write: @escaping @Sendable (any LibraryStore) async throws -> Void) {
         guard isLoaded else { return }
+        writeCount += 1
         let store = services.store
         let previous = lastWrite
         lastWrite = Task { [weak self] in

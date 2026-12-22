@@ -43,6 +43,7 @@ final class SettingsEditor {
     @ObservationIgnored private var keySave: Task<Void, Never>?
 
     @ObservationIgnored private var pendingKeySaves = 0
+    @ObservationIgnored private var hasCheckedServer = false
 
     init(app: AppModel, listModels: @escaping @Sendable (String) async -> [String] = fetchServerModels) {
         self.app = app
@@ -238,6 +239,20 @@ final class SettingsEditor {
                 if !Task.isCancelled { connection = .failed(error.localizedDescription) }
             }
         }
+    }
+
+    /// The web app checks a local server each time Settings opens. Gemini is only ever tested on request.
+    func modelsAppeared() {
+        guard app.isLoaded, !hasCheckedServer else { return }
+        hasCheckedServer = true
+        if provider == .endpoint { testConnection() }
+    }
+
+    /// An old result says nothing about now, so the next opening starts afresh.
+    func windowClosed() {
+        commit()
+        clearConnection()
+        hasCheckedServer = false
     }
 
     func clearConnection() {

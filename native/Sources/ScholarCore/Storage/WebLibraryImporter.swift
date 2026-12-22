@@ -39,7 +39,7 @@ public struct WebLibraryImporter: Sendable {
         for document in web.contents.documents where !available.contains(document.id) {
             try Task.checkCancellation()
             guard let file = web.files[document.id], let data = try? Data(contentsOf: file, options: .mappedIfSafe) else {
-                report.skipped.append(SkippedItem(item: "Document “\(document.name)”", reason: "Its file could not be read."))
+                report.skipped.append(SkippedItem(item: "Document “\(document.name)”", reason: "Its file could not be read.", isMissingFile: true))
                 continue
             }
             try await store.save(document, data: data)

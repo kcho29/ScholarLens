@@ -1,3 +1,4 @@
+import AppKit
 import ScholarCore
 import SwiftUI
 
@@ -16,14 +17,21 @@ struct LibrarySettings: View {
                 LabeledContent("Documents", value: app.documents.count.formatted())
                 LabeledContent("Messages", value: app.messageCount.formatted())
             } footer: {
-                Caption("Documents, notes and conversations are stored on this Mac.")
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(alignment: .firstTextBaseline) {
+                    Caption("Documents, notes and conversations are stored on this Mac.")
+                    Spacer(minLength: Space.m)
+                    if let root = (app.services.store as? FileLibraryStore)?.root {
+                        Button("Show in Finder") { NSWorkspace.shared.open(root) }
+                            .buttonStyle(.link)
+                            .help(root.path(percentEncoded: false))
+                    }
+                }
             }
             Section {
                 HStack(alignment: .firstTextBaseline, spacing: Space.m) {
                     VStack(alignment: .leading, spacing: Space.xs) {
                         Text("Import from the web app")
-                        Caption("Choose the folder the web app runs from. Its projects, documents, notes and chats are copied here, and nothing in it changes.")
+                        Caption("Choose the folder with your exported web library. Its projects, documents, notes and chats are copied here, and nothing in it changes.")
                     }
                     Spacer(minLength: Space.m)
                     Button("Choose folder…") { isPicking = true }
@@ -50,7 +58,7 @@ struct LibrarySettings: View {
             guard case .success(let folder) = result else { return }
             Task { await webImport.start(folder, into: app) }
         }
-        .fileDialogMessage("Choose the folder the web app runs from.")
+        .fileDialogMessage("Choose the folder with your exported web library.")
         .confirmationDialog("Clear your library?", isPresented: $isConfirmingClear) {
             Button("Clear library", role: .destructive) { app.clearLibrary() }
         } message: {
@@ -77,18 +85,32 @@ struct LibrarySettings: View {
                     Button("Use built-in model") { app.settingsEditor.provider = .builtIn }
                 }
             }
-            if !outcome.report.skipped.isEmpty {
-                DisclosureGroup("\(outcome.report.skipped.count.formatted()) not imported", isExpanded: $showsSkipped) {
-                    ForEach(Array(outcome.report.skipped.enumerated()), id: \.offset) { _, skipped in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(skipped.item)
-                            Caption(skipped.reason)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.top, Space.xs)
-                    }
+            let missing = outcome.missingFiles, others = outcome.otherSkipped
+            if !missing.isEmpty {
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    Label("\(missing.count.formatted()) \(missing.count == 1 ? "document was" : "documents were") not imported because the web library no longer has the file", systemImage: "exclamationmark.triangle")
+                    Caption("Add the original files again to read them here.")
+                    SkippedList(items: missing)
                 }
             }
+            if !others.isEmpty {
+                DisclosureGroup("\(others.count.formatted()) other \(others.count == 1 ? "item" : "items") not imported", isExpanded: $showsSkipped) { SkippedList(items: others) }
+            }
+        }
+    }
+}
+
+private struct SkippedList: View {
+    let items: [SkippedItem]
+
+    var body: some View {
+        ForEach(Array(items.enumerated()), id: \.offset) { _, skipped in
+            VStack(alignment: .leading, spacing: 2) {
+                Text(skipped.item)
+                Caption(skipped.reason)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, Space.xs)
         }
     }
 }

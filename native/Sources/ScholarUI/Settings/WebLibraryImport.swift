@@ -10,6 +10,9 @@ final class WebLibraryImport {
         /// Set when the web settings replaced the built-in model with another provider.
         var newProvider: ModelProvider?
 
+        var missingFiles: [SkippedItem] { report.skipped.filter(\.isMissingFile) }
+        var otherSkipped: [SkippedItem] { report.skipped.filter { !$0.isMissingFile } }
+
         var summary: String {
             let counts: [(Int, String, String)] = [
                 (report.projects, "project", "projects"),
@@ -38,9 +41,8 @@ final class WebLibraryImport {
         let result: Result<WebImportReport, Error>
         do { result = .success(try await WebLibraryImporter(store: services.store, secrets: services.secrets).importLibrary(from: folder)) }
         catch { result = .failure(error) }
-        // A failed import may have saved some items already, so reload either way. Reading may have gone on meanwhile.
-        await app.flush()
-        await app.load()
+        // A failed import may have saved some items already, so reload either way.
+        await app.reload()
         app.settingsEditor.settingsWereReplaced()
         switch result {
         case .success(let report):

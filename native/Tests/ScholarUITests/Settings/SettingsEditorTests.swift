@@ -72,6 +72,70 @@ import Testing
         #expect(editor.problem(.tunnelHost) != nil && !editor.canConnectTunnel)
     }
 
+    /// BUG-57: after a reload, the web app wrote defaults over every other setting.
+    @Test func changingOneSettingAfterARelaunchLeavesTheRestAlone() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "ScholarLensTests-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let secrets = FakeSecrets()
+        func launch() async -> AppModel { await makeApp(secrets: secrets, store: FileLibraryStore(root: root)) }
+
+        let first = await launch()
+        first.settingsEditor.provider = .endpoint
+        first.settingsEditor[.endpoint] = "http://box:8000/v1"
+        first.settingsEditor[.endpointModel] = "qwen3"
+        first.settingsEditor[.geminiKey] = "AIza-real"
+        first.settingsEditor[.tunnelHost] = "gpu.local"
+        first.settingsEditor.geminiModel = "gemini-2.5-pro"
+        await first.flush()
+        var expected = first.settings
+
+        let changes: [(AppModel, inout AppSettings) -> Void] = [
+            { $0.updateSettings { $0.appearance = .dark }; $1.appearance = .dark },
+            { $0.updateSettings { $0.spoilerGuardInProjectChat = false }; $1.spoilerGuardInProjectChat = false },
+            { $0.settingsEditor.provider = .gemini; $1.provider = .gemini },
+            { $0.settingsEditor.geminiModel = "gemini-2.5-flash"; $1.geminiModel = "gemini-2.5-flash" },
+            { $0.settingsEditor[.tunnelUser] = "me"; $1.tunnel.user = "me" },
+            { $0.settingsEditor[.endpointModel] = "llama"; $1.endpointModel = "llama" },
+        ]
+        for change in changes {
+            let app = await launch()
+            app.settingsEditor.start()
+            change(app, &expected)
+            await app.flush()
+            #expect(try await FileLibraryStore(root: root).load().settings == expected)
+            #expect(secrets.geminiKey() == "AIza-real")
+        }
+    }
+
+    @Test func aFileWithOnlyAThemeGetsTheOtherDefaults() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "ScholarLensTests-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try Data(#"{"appearance":"dark"}"#.utf8).write(to: root.appending(path: "settings.json"))
+        let app = await makeApp(store: FileLibraryStore(root: root))
+        var expected = AppSettings()
+        expected.appearance = .dark
+        #expect(app.settings == expected && app.settingsEditor[.endpoint] == "http://127.0.0.1:1234/v1")
+    }
+
+    @Test func openingTestsAServerButNeverGemini() async {
+        let chat = FakeChat()
+        let app = await makeApp(chat: chat, secrets: FakeSecrets("AIza")) { $0.provider = .gemini }
+        let editor = SettingsEditor(app: app) { _ in [] }
+        editor.start()
+        editor.modelsAppeared()
+        #expect(editor.connection == nil)
+        editor.windowClosed()
+        editor.provider = .endpoint
+        editor.modelsAppeared()
+        #expect(await eventually { editor.connection == .succeeded })
+        editor.windowClosed()
+        #expect(editor.connection == nil)
+        editor.modelsAppeared()
+        #expect(await eventually { editor.connection == .succeeded })
+        #expect(await chat.tested.map(\.provider) == [.endpoint, .endpoint])
+    }
+
     @Test func anEmptyModelNameGoesBackToTheDefault() async {
         let app = await makeApp { $0.endpointModel = "x" }
         app.settingsEditor[.endpointModel] = "  "
@@ -229,7 +293,7 @@ import Testing
     }
 
     @Test func leavingOrClosingTheWindowCommits() async {
-        let app = await makeApp { $0.provider = .endpoint }
+        let app = await makeApp(chat: FakeChat(failure: "Off.")) { $0.provider = .endpoint }
         let editor = app.settingsEditor
         editor.tab = .models
         let window = NSWindow(contentRect: .init(x: -9000, y: -9000, width: 580, height: 580), styleMask: [.titled, .closable], backing: .buffered, defer: false)

@@ -40,7 +40,7 @@ import Testing
         await job.start(web, into: app)
         guard case .finished(let outcome) = job.state else { Issue.record("\(job.state)"); return }
         #expect(outcome.summary == "Imported 1 project, 1 document, and your settings.")
-        #expect(outcome.report.skipped.count == 1 && outcome.newProvider == .endpoint)
+        #expect(outcome.missingFiles.map(\.item) == ["Document “gone.pdf”"] && outcome.otherSkipped.isEmpty && outcome.newProvider == .endpoint)
         #expect(app.documents.map(\.name) == ["a.txt"] && app.settings.provider == .endpoint)
 
         app.settingsEditor.provider = .builtIn
@@ -49,6 +49,30 @@ import Testing
         // With nothing else changed the settings still count as untouched, so they arrive again and are announced again.
         #expect(again.report.documents == 0 && again.newProvider == .endpoint)
         #expect(app.documents.count == 1)
+    }
+
+    @Test func anExportedFolderWithAnyNameIsAccepted() async throws {
+        let web = try makeWebLibrary()
+        let exported = web.deletingLastPathComponent().appending(path: "Exported library " + UUID().uuidString)
+        try FileManager.default.moveItem(at: web.appending(path: ".scholarlens-data"), to: exported)
+        defer { for url in [web, exported] { try? FileManager.default.removeItem(at: url) } }
+        let app = await makeApp()
+        let job = WebLibraryImport()
+        await job.start(exported, into: app)
+        #expect(app.documents.map(\.name) == ["a.txt"])
+    }
+
+    @Test func changesMadeWhileReloadingSurvive() async {
+        let app = await makeApp()
+        let document = Document(name: "a.txt", kind: .text)
+        await app.addDocument(document, data: Data())
+        for round in 1...20 {
+            let reload = Task { await app.reload() }
+            for _ in 0..<round { await Task.yield() }
+            app.addAnnotation(Annotation(kind: .comment, page: round), to: document.id)
+            await reload.value
+            #expect(app.annotations(for: document.id).count == round)
+        }
     }
 
     @Test func importKeepsSettingsThatWereAlreadyChanged() async throws {
@@ -82,6 +106,6 @@ import Testing
         let job = WebLibraryImport()
         await job.start(empty, into: app)
         guard case .failed(let message) = job.state else { Issue.record("\(job.state)"); return }
-        #expect(message.contains("no ScholarLens web data"))
+        #expect(message.contains("no ScholarLens web library"))
     }
 }

@@ -13,12 +13,13 @@ struct SettingsView: View {
             Tab("Library", systemImage: "books.vertical", value: SettingsEditor.Tab.library) { LibrarySettings() }
         }
         .frame(width: 580, height: 580)
-        .background(WindowObserver(onActivate: refresh, onLeave: editor.commit))
+        .background(WindowObserver(onActivate: refresh, onLeave: editor.commit, onClose: editor.windowClosed))
+        // Changing defaults before the saved settings arrive would lose one or the other.
+        .disabled(!app.isLoaded)
         .onChange(of: editor.tab) { editor.commit() }
         .onDisappear { editor.commit() }
         .preferredColorScheme(app.settings.appearance.colorScheme)
         .task {
-            if !app.isLoaded { await app.load() }
             editor.start()
             await app.modelManager.start()
         }
@@ -26,6 +27,7 @@ struct SettingsView: View {
 
     /// Models may have been added or removed in another app.
     private func refresh() {
+        if app.settingsEditor.tab == .models { app.settingsEditor.modelsAppeared() }
         Task { await app.modelManager.refresh() }
     }
 }
@@ -35,29 +37,33 @@ struct SettingsView: View {
 struct WindowObserver: NSViewRepresentable {
     var onActivate: () -> Void
     var onLeave: () -> Void
+    var onClose: () -> Void
 
     func makeNSView(context: Context) -> Watcher { Watcher() }
 
     func updateNSView(_ view: Watcher, context: Context) {
         view.onActivate = onActivate
         view.onLeave = onLeave
+        view.onClose = onClose
     }
 
     final class Watcher: NSView {
         var onActivate: () -> Void = {}
         var onLeave: () -> Void = {}
+        var onClose: () -> Void = {}
 
         override func viewWillMove(toWindow newWindow: NSWindow?) {
             let center = NotificationCenter.default
             center.removeObserver(self)
-            guard let newWindow else { return onLeave() }
+            guard let newWindow else { return onClose() }
             center.addObserver(self, selector: #selector(activated), name: NSWindow.didBecomeKeyNotification, object: newWindow)
             center.addObserver(self, selector: #selector(left), name: NSWindow.didResignKeyNotification, object: newWindow)
-            center.addObserver(self, selector: #selector(left), name: NSWindow.willCloseNotification, object: newWindow)
+            center.addObserver(self, selector: #selector(closed), name: NSWindow.willCloseNotification, object: newWindow)
         }
 
         @objc private func activated() { onActivate() }
         @objc private func left() { onLeave() }
+        @objc private func closed() { onClose() }
     }
 }
 

@@ -32,8 +32,7 @@ struct ModelSettings: View {
         .formStyle(.grouped)
         .onChange(of: focus) { editor.commit() }
         .onSubmit { editor.commit() }
-        // The web app also checks a local server as soon as this page opens.
-        .task(id: app.isLoaded) { if app.isLoaded, editor.provider == .endpoint, editor.connection == nil { editor.testConnection() } }
+        .task(id: app.isLoaded) { editor.modelsAppeared() }
     }
 
     private var explanation: String {
@@ -215,8 +214,8 @@ private struct TunnelSection: View {
             case .disconnected, .failed:
                 Button("Connect") { editor.connectTunnel() }
                     .disabled(!editor.canConnectTunnel)
-                    .keyboardShortcut("k")
-                    .help(editor.canConnectTunnel ? "Connect (⌘K)" : "Enter a host and user first")
+                    .keyboardShortcut(.return, modifiers: .command)
+                    .help(editor.canConnectTunnel ? "Connect (⌘Return)" : "Enter a host and user first")
             }
         }
     }
