@@ -108,6 +108,21 @@ import Testing
         await first.tunnel.disconnect()
     }
 
+    /// TUN-06: the address Settings fills in reaches the model through the tunnel.
+    @Test func aQuestionGoesThroughTheTunnel() async throws {
+        let fixture = try fixture(#"""
+        s = listen()
+        while True:
+            c, _ = s.accept(); c.recv(65536)
+            c.sendall(b'HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: {"choices":[{"delta":{"content":"from afar"}}]}\n\ndata: [DONE]\n\n')
+            c.close()
+        """#)
+        try await fixture.tunnel.connect(fixture.settings)
+        let url = try #require(URL(string: "http://localhost:\(fixture.settings.localPort)/v1"))
+        #expect(try await LiveChatService.test().answer(.endpoint(url)) == "from afar")
+        await fixture.tunnel.disconnect()
+    }
+
     @Test func argumentsAreSafe() throws {
         let folder = try Sandbox()
         try folder.write(Data(), to: ".ssh/lab")
@@ -120,7 +135,7 @@ import Testing
         #expect(!arguments.contains("-i"))
         #expect(arguments.suffix(2) == ["--", "me@lab.example"])
         #expect(arguments.contains("127.0.0.1:8000:localhost:8000") && arguments.contains("2222"))
-        for option in ["BatchMode=yes", "ExitOnForwardFailure=yes", "ServerAliveInterval=30"] { #expect(arguments.contains(option)) }
+        for option in ["-N", "BatchMode=yes", "ExitOnForwardFailure=yes", "ServerAliveInterval=30", "ServerAliveCountMax=3", "StrictHostKeyChecking=accept-new"] { #expect(arguments.contains(option)) }
         settings.keyPath = "~/.ssh/lab"
         arguments = try SSHTunnel.arguments(for: settings, home: folder.url)
         #expect(arguments.contains(folder.url.path + "/.ssh/lab"))
