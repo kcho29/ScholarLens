@@ -16,7 +16,8 @@ struct FindField: NSViewRepresentable {
     func makeNSView(context: Context) -> Field {
         let field = Field()
         field.placeholderString = "Find in document"
-        field.setAccessibilityLabel("Find in document")
+        // VoiceOver reads the cell.
+        field.cell?.setAccessibilityLabel("Find in document")
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none

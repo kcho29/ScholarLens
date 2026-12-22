@@ -495,7 +495,9 @@ extension WholeWindow { @MainActor @Suite(.serialized) struct PDFReaderTests {
             f.window.close()
         }
         try await wait("The reader is still in memory") { reader == nil }
-        try await wait("The document is still in memory") { document == nil }
+        // PDFKit's own work in the background can hold it for a while on a busy Mac.
+        for _ in 0..<600 where document != nil { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(document == nil, "The document is still in memory")
     }
 
     @Test func picturesTheCurrentPage() async throws {

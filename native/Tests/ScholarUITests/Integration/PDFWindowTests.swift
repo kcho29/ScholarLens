@@ -251,7 +251,9 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
         await w.escape()
         #expect(w.window.isInFullScreen)
         w.window.makeFirstResponder(w.pdfView)
-        #expect(await w.press("Add note"))
+        // Not by the button, because the bar in full screen hides after a while.
+        (w.session?.commands as? PDFReaderController)?.annotations?.isPlacingNote = true
+        await w.wait()
         await w.escape()
         #expect(w.window.isInFullScreen)
         await w.escape()
