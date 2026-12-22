@@ -90,11 +90,7 @@ public struct WebImporter: URLImporting {
     static func filename(_ page: LoadedPage) -> String {
         let last = page.url.path().hasSuffix("/") ? "" : page.url.lastPathComponent
         if last.lowercased().hasSuffix(".pdf") { return name(last) ?? "document.pdf" }
-        // Without a filename from the server this repeats the address or says "Unknown".
-        if let suggested = page.suggestedFilename, suggested.lowercased().hasSuffix(".pdf"), !suggested.hasPrefix("Unknown") {
-            return name(suggested) ?? "document.pdf"
-        }
-        return name(last) ?? "document.pdf"
+        return name(page.suggestedFilename) ?? name(last) ?? "document.pdf"
     }
 
     private static func name(_ text: String?) -> String? {

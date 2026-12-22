@@ -28,7 +28,7 @@ public struct Presentation: Sendable, Hashable {
         public var isUnreadable: Bool
 
         public var id: Int { number }
-        public var text: String { isUnreadable ? "Error loading slide \(number)" : paragraphs.joined(separator: " ") }
+        public var text: String { isUnreadable ? "Error loading slide \(number)" : paragraphs.joined(separator: "\n") }
 
         public init(number: Int, title: String? = nil, paragraphs: [String] = [], images: [Image] = [], notes: String = "", isUnreadable: Bool = false) {
             self.number = number
@@ -43,15 +43,15 @@ public struct Presentation: Sendable, Hashable {
     public var slides: [Slide]
     public init(slides: [Slide]) { self.slides = slides }
 
-    /// One page per slide. `fullText` reads the same as the text the web app gives the model.
+    /// One page per slide, laid out like the text the web app gives the model.
+    /// Slides without text give an empty page, so a deck of pictures counts as having none and no error text is sent.
     public var documentText: DocumentText {
         DocumentText(pages: slides.map { slide in
-            var text = "[Slide \(slide.number)]\n\(slide.text)"
-            if !slide.notes.isEmpty {
-                text += "\n\n[Notes]\n" + slide.notes.replacingOccurrences(of: "\n", with: " ")
-            }
-            if slide.number == slides.count { text = text.trimmingCharacters(in: .whitespacesAndNewlines) }
-            return .init(number: slide.number, text: text)
+            let body = slide.paragraphs.joined(separator: "\n")
+            var parts: [String] = []
+            if !body.isEmpty || !slide.notes.isEmpty { parts.append(body.isEmpty ? "[Slide \(slide.number)]" : "[Slide \(slide.number)]\n\(body)") }
+            if !slide.notes.isEmpty { parts.append("[Notes]\n\(slide.notes)") }
+            return .init(number: slide.number, text: parts.joined(separator: "\n\n"))
         })
     }
 }

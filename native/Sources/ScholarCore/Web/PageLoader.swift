@@ -7,6 +7,7 @@ struct LoadedPage: Sendable {
     /// Lowercased, without parameters. Empty when the server did not say.
     var mimeType: String
     var charset: String?
+    /// Only when the server named the file itself.
     var suggestedFilename: String?
 
     var isPDF: Bool {
@@ -30,7 +31,7 @@ final class PageLoader: Sendable {
     struct Limits {
         var page = 25 << 20
         var file = 250 << 20
-        var idleTimeout: TimeInterval = 20
+        var idleTimeout: TimeInterval = 10
         var totalTimeout: TimeInterval = 180
     }
 
@@ -141,9 +142,10 @@ private final class Transfer: NSObject, URLSessionDataDelegate, Sendable {
         } else if let error {
             finished.continuation?.resume(throwing: (error as? URLError)?.code == .cancelled ? CancellationError() : error)
         } else if let response = task.response, let url = response.url {
+            let disposition = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Disposition")
             finished.continuation?.resume(returning: LoadedPage(
                 data: finished.data, url: url, mimeType: response.mimeType?.lowercased() ?? "",
-                charset: response.textEncodingName, suggestedFilename: response.suggestedFilename
+                charset: response.textEncodingName, suggestedFilename: disposition?.lowercased().contains("filename") == true ? response.suggestedFilename : nil
             ))
         } else {
             finished.continuation?.resume(throwing: URLError(.badServerResponse))

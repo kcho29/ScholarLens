@@ -72,18 +72,11 @@ import Testing
     @MainActor @Test func readingAPageRequestsNothing() async throws {
         // A real listener on this Mac, because the web view does not go through the pretend site.
         let connections = Mutex(0)
-        let listener = try NWListener(using: .tcp, on: .any)
-        listener.newConnectionHandler = { connection in
+        let listener = try await listen { connection in
             connections.withLock { $0 += 1 }
             connection.cancel()
         }
-        let states = AsyncStream<NWListener.State> { stream in listener.stateUpdateHandler = { stream.yield($0) } }
-        listener.start(queue: .global())
         defer { listener.cancel() }
-        for await state in states {
-            if case .failed(let error) = state { throw error }
-            if state == .ready { break }
-        }
         let root = "http://127.0.0.1:\(try #require(listener.port).rawValue)"
 
         let page = LoadedPage(data: Data(Site.article("""
@@ -140,7 +133,11 @@ import Testing
         #expect(first.name == "My Paper.pdf" && first.kind == .pdf && first.data == Site.pdf() && first.article == nil)
         #expect(try await site.importer.fetch(site.url("/download")).name == "On the motion of tides")
         #expect(try await site.importer.fetch(site.url("/mislabelled.pdf")).kind == .pdf)
-        #expect(try await site.importer.fetch(site.url("/word")).name == "word.pdf")
+        #expect(try await site.importer.fetch(site.url("/word")).name == "word")
+        site.serve("/folder/", type: "application/pdf", data: Site.pdf())
+        #expect(try await site.importer.fetch(site.url("/folder/")).name == "document.pdf")
+        site.serve("/get", type: "application/pdf", disposition: "attachment; filename=\"tides 2024.pdf\"", data: Site.pdf())
+        #expect(try await site.importer.fetch(site.url("/get")).name == "tides 2024.pdf")
     }
 
     @Test func pagesSentInPlaceOfAPDFAreReadAsPages() async throws {
@@ -235,6 +232,38 @@ import Testing
         }
     }
 
+    @Test(arguments: ["", "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 9000\r\n\r\n<html>"])
+    func serversThatStallAreGivenUpAndCanBeCancelled(answer: String) async throws {
+        let listener = try await listen { connection in
+            connection.start(queue: .global())
+            connection.send(content: Data(answer.utf8), completion: .contentProcessed { _ in withExtendedLifetime(connection) {} })
+            // Held open by the pending read.
+            connection.receive(minimumIncompleteLength: 1 << 20, maximumLength: 1 << 20) { _, _, _, _ in connection.cancel() }
+        }
+        defer { listener.cancel() }
+        let port = try #require(listener.port).rawValue
+        let url = try #require(URL(string: "http://127.0.0.1:\(port)/"))
+        await #expect(throws: ImportError.timedOut) {
+            try await WebImporter(limits: .init(idleTimeout: 1), configuration: { .ephemeral }).fetch(url)
+        }
+        let task = Task { try await WebImporter().fetch(url) }
+        try await Task.sleep(for: .milliseconds(200))
+        task.cancel()
+        await #expect(throws: CancellationError.self) { try await task.value }
+    }
+
+    private func listen(_ handler: @escaping @Sendable (NWConnection) -> Void) async throws -> NWListener {
+        let listener = try NWListener(using: .tcp, on: .any)
+        listener.newConnectionHandler = handler
+        let states = AsyncStream<NWListener.State> { stream in listener.stateUpdateHandler = { stream.yield($0) } }
+        listener.start(queue: .global())
+        for await state in states {
+            if case .failed(let error) = state { throw error }
+            if state == .ready { break }
+        }
+        return listener
+    }
+
     @Test func plainHTTPMovesToHTTPSWhenTheSystemBlocksIt() async throws {
         let site = Site()
         site.fail("http://\(site.host)/a", .appTransportSecurityRequiresSecureConnection)
@@ -261,7 +290,7 @@ import Testing
 /// A pretend website with its own host, answered inside the process.
 final class Site: Sendable {
     enum Answer: Sendable {
-        case data(status: Int, type: String, Data)
+        case data(status: Int, headers: [String: String], Data)
         case redirect(URL)
         case failure(URLError.Code)
     }
@@ -287,7 +316,11 @@ final class Site: Sendable {
     func url(_ path: String) -> URL { URL(string: "https://\(host)\(path)")! }
     func html(_ path: String) async throws -> String { String(decoding: try await importer.fetch(url(path)).data, as: UTF8.self) }
 
-    func serve(_ path: String, status: Int = 200, type: String = "text/html", data: Data) { set(path, .data(status: status, type: type, data)) }
+    func serve(_ path: String, status: Int = 200, type: String = "text/html", disposition: String? = nil, data: Data) {
+        var headers = type.isEmpty ? [:] : ["Content-Type": type]
+        headers["Content-Disposition"] = disposition
+        set(path, .data(status: status, headers: headers, data))
+    }
     func serve(_ path: String, status: Int = 200, html: String) { serve(path, status: status, data: Data(html.utf8)) }
     func redirect(_ path: String, to url: URL) { set(path, .redirect(url)) }
     func fail(_ path: String, _ code: URLError.Code) { set(path, .failure(code)) }
@@ -336,9 +369,9 @@ private final class SiteProtocol: URLProtocol {
         func respond(_ status: Int, _ headers: [String: String]) -> HTTPURLResponse {
             HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)!
         }
-        switch answer ?? .data(status: 404, type: "text/html", Data()) {
-        case .data(let status, let type, let data):
-            client.urlProtocol(self, didReceive: respond(status, type.isEmpty ? [:] : ["Content-Type": type]), cacheStoragePolicy: .notAllowed)
+        switch answer ?? .data(status: 404, headers: [:], Data()) {
+        case .data(let status, let headers, let data):
+            client.urlProtocol(self, didReceive: respond(status, headers), cacheStoragePolicy: .notAllowed)
             client.urlProtocol(self, didLoad: data)
             client.urlProtocolDidFinishLoading(self)
         case .redirect(let target):

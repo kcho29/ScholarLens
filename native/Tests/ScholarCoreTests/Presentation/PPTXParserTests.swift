@@ -23,7 +23,7 @@ import ZIPFoundation
         #expect(deck.slides.map(\.notes) == ["Say hello", ""])
 
         let text = try PPTXParser().documentText(from: url)
-        #expect(text.fullText == "[Slide 1]\nFirst Body\n\n[Notes]\nSay hello\n\n[Slide 2]\nSecond")
+        #expect(text.fullText == "[Slide 1]\nFirst\nBody\n\n[Notes]\nSay hello\n\n[Slide 2]\nSecond")
         #expect(text.pages.map(\.number) == [1, 2])
     }
 
@@ -35,6 +35,11 @@ import ZIPFoundation
         let slide = try #require(try PPTXParser().parse(Deck.write(single: Deck.slide(body))).slides.first)
         #expect(slide.paragraphs == ["Hello & bye next", "two words"])
         #expect(slide.title == nil)
+    }
+
+    @Test func slideNumbersAreNotText() throws {
+        let body = "<p:sp><p:txBody><a:p><a:fld type=\"slidenum\"><a:rPr/><a:t>7</a:t></a:fld></a:p></p:txBody></p:sp>" + Deck.shape("Kept")
+        #expect(try PPTXParser().parse(Deck.write(single: Deck.slide(body))).slides.first?.paragraphs == ["Kept"])
     }
 
     @Test func alternateContentIsReadOnce() throws {
@@ -71,7 +76,8 @@ import ZIPFoundation
         let deck = try PPTXParser().parse(url)
         #expect(deck.slides.map(\.isUnreadable) == [true, true, true, false])
         #expect(deck.slides.last?.number == 4)
-        #expect(deck.documentText.pages[1].text == "[Slide 2]\nError loading slide 2")
+        #expect(deck.documentText.pages[1].text == "")
+        #expect(deck.slides[1].text == "Error loading slide 2")
     }
 
     @Test func fallsBackToFileNamesWithoutAnIndex() throws {

@@ -46,6 +46,7 @@ final class SlideReader: NSObject, XMLParserDelegate {
             // The fallback repeats the preferred content for older apps, so use it only when that had nothing for us.
             if let before = alternates.last, foundCount > before || paragraph?.isEmpty == false { skipDepth = 1 }
         case "p" where Self.isDrawing(uri): paragraph = ""
+        case "fld" where Self.isDrawing(uri) && attributes["type"] == "slidenum": skipDepth = 1
         case "br" where Self.isDrawing(uri), "tab" where Self.isDrawing(uri): paragraph?.append(" ")
         // `m:t` is the text of an equation.
         case "t" where Self.isDrawing(uri) || uri?.hasSuffix("/math") == true: isInText = true
