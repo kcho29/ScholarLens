@@ -66,14 +66,16 @@ struct TutorSessionView: View {
 
     private var composer: some View {
         @Bindable var conversation = conversation
-        return ComposerView(
-            text: $conversation.draft,
-            placeholder: tutor.hasQuestion || reply.isActive ? "Type your answer" : "Waiting for a question",
-            isAnswering: reply.isActive,
-            isEnabled: tutor.hasQuestion || reply.isActive,
-            onSend: { driver.answer($0, documentText: reader.text) },
-            onStop: reply.stop
-        )
+        return RequiresModel {
+            ComposerView(
+                text: $conversation.draft,
+                placeholder: tutor.hasQuestion || reply.isActive ? "Type your answer" : "Waiting for a question",
+                isAnswering: reply.isActive,
+                isEnabled: tutor.hasQuestion || reply.isActive,
+                onSend: { driver.answer($0, documentText: reader.text) },
+                onStop: reply.stop
+            )
+        }
     }
 
     @State private var lastChunk: Int?

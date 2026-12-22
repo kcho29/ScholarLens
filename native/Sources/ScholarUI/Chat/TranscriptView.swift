@@ -95,8 +95,6 @@ public struct TranscriptView<Empty: View>: View {
             if messages.last?.role == .user { goToEnd() }
         }
         .onChange(of: reply.state == .waiting) { _, isWaiting in if isWaiting { goToEnd() } }
-        // What ends an answer is taller than the spinner it replaces, and must not stay below the edge.
-        .onChange(of: reply.isActive) { _, isActive in if !isActive, isFollowing { goToEnd() } }
         .environment(\.chatSelection, selection)
         .environment(\.messageWidth, width)
         .environment(\.chatActions, ChatActions(openPage: onPage, quote: onQuote.map { quote in { quote($0); selection.clear() } }, openDocumentPage: onDocumentPage))
@@ -121,6 +119,9 @@ public struct TranscriptView<Empty: View>: View {
             selection.hide()
             // Any step up lets go; coming within reach of the end takes hold again.
             isFollowing = new.distance < 150 && (new.offset > old.offset || new.distance < 2)
+        } else if isFollowing, new.distance > 1 {
+            // Rows are measured only once they show, so the end can turn out to be further down than the anchor put it.
+            goToEnd()
         }
         let isAway = !isFollowing && new.distance > 150
         if isAway != self.isAway { self.isAway = isAway }

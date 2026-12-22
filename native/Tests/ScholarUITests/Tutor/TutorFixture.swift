@@ -116,6 +116,8 @@ struct FixedExtractor: TextExtracting {
         services.extractor = FixedExtractor(result: .init(text: text, sections: sections), error: extractionError)
         model = AppModel(services: services)
         await model.load()
+        // The composer shows once a model is ready.
+        model.updateSettings { $0.provider = .endpoint }
         for document in [document, other] where !model.documents.contains(where: { $0.id == document.id }) {
             await model.addDocument(document, data: Data())
         }

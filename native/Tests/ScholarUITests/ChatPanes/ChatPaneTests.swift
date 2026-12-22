@@ -62,6 +62,22 @@ import Testing
         #expect(many.fittingSize.height > 200 && many.fittingSize.height < 420)
     }
 
+    @Test(arguments: [300.0, 600.0], [300.0, 420, 520]) func theRetryButtonIsNotCutOff(width: Double, height: Double) async throws {
+        let (f, a, _) = try await fixture()
+        let session = await f.open(a), document = DocumentChat.of(a.id, in: f.app)
+        f.app.setChat(Self.history + Self.history.map { ChatMessage(role: $0.role, content: $0.content) }, for: document.key)
+        document.ask("And memory?", in: session)
+        try await f.call(0).feed.finish(throwing: ChatError.unreachable("127.0.0.1:1234"))
+        #expect(await f.eventually { document.conversation.reply.hasFailed })
+        // The pane opens on a chat that has already failed.
+        let view = Hosted(Panes(app: f.app, tab: .document), width: width, height: height)
+        await view.settle(12)
+        let scroll = try #require(view.views(NSScrollView.self).max { $0.frame.height < $1.frame.height })
+        let content = try #require(scroll.documentView)
+        #expect(content.frame.height > scroll.contentView.bounds.height)
+        #expect(abs(scroll.contentView.bounds.maxY - content.frame.maxY) < 2)
+    }
+
     @Test func draftsStayWithTheirDocumentAndWaitForText() async throws {
         let f = await ChatFixture(), a = await f.add("a.md", ["A"]), b = await f.add("b.md", nil)
         await f.open(a)
