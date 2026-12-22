@@ -6,8 +6,8 @@ public enum WebLibraryError: LocalizedError, Equatable {
 
     public var errorDescription: String? {
         switch self {
-        case .notALibrary(let name): "“\(name)” has no ScholarLens web data. Choose the .scholarlens-data folder, or the web app's folder that contains it."
-        case .damaged(let file): "“\(file)” is damaged and could not be read. Open the web app once so it saves the file again, then retry."
+        case .notALibrary(let name): "“\(name)” has no ScholarLens web library. Choose the exported folder, the one that holds documents.json."
+        case .damaged(let file): "“\(file)” is damaged and could not be read. Export the web library again, then retry."
         }
     }
 }
@@ -16,6 +16,8 @@ public enum WebLibraryError: LocalizedError, Equatable {
 public struct SkippedItem: Sendable, Hashable {
     public var item: String
     public var reason: String
+    /// A document that is listed in the web library while its file is gone.
+    public var isMissingFile = false
 }
 
 /// The contents of a `.scholarlens-data` folder, converted but not yet saved.
@@ -64,7 +66,9 @@ public struct WebLibrary: Sendable {
         return json
     }
 
-    private mutating func skip(_ item: String, _ reason: String) { skipped.append(SkippedItem(item: item, reason: reason)) }
+    private mutating func skip(_ item: String, _ reason: String, isMissingFile: Bool = false) {
+        skipped.append(SkippedItem(item: item, reason: reason, isMissingFile: isMissingFile))
+    }
 
     // MARK: Projects and documents
 
@@ -90,7 +94,7 @@ public struct WebLibrary: Sendable {
             guard id.wholeMatch(of: /[A-Za-z0-9_\-]+/) != nil else { skip(item, "Its id is not valid."); continue }
             let file = blobs.appending(path: id + ".bin", directoryHint: .notDirectory)
             guard (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else {
-                skip(item, "Its file is missing from the web data.")
+                skip(item, "Its file is missing from the web data.", isMissingFile: true)
                 continue
             }
             guard let kind = Self.kind(of: document, named: name, file: file) else {
