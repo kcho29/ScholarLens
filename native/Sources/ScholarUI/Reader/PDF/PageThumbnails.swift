@@ -6,8 +6,7 @@ struct PageThumbnails: View {
 
     var body: some View {
         if session.thumbnail == nil || session.pageCount == 0 {
-            ContentUnavailableView("No pages", systemImage: "doc", description: Text("Pages appear here once the document is open."))
-                .frame(maxHeight: .infinity)
+            EmptyPane("No pages", symbol: "doc", detail: "Pages appear here once the document is open.")
         } else {
             ScrollViewReader { proxy in
                 List(1...session.pageCount, id: \.self) { page in
@@ -36,11 +35,19 @@ private struct PageThumbnail: View {
             Group {
                 if let image { Image(decorative: image, scale: 2) } else { Color(nsColor: .textBackgroundColor).frame(width: 93, height: 120) }
             }
-            .border(isCurrent ? Color.accentColor : Color(nsColor: .separatorColor), width: isCurrent ? 2 : 1)
-            Text("\(page)").font(.caption).foregroundStyle(isCurrent ? .primary : .secondary).monospacedDigit()
+            .clipShape(.rect(cornerRadius: 3, style: .continuous))
+            .overlay { RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(isCurrent ? Color.brand : .primary.opacity(0.14), lineWidth: isCurrent ? 3 : 1) }
+            .shadow(color: .black.opacity(0.14), radius: 2, y: 1)
+            Text("\(page)")
+                .font(.caption.weight(isCurrent ? .semibold : .regular))
+                .foregroundStyle(isCurrent ? AnyShapeStyle(.white) : AnyShapeStyle(SecondaryText()))
+                .monospacedDigit()
+                .padding(.horizontal, 7)
+                .padding(.vertical, 1)
+                .background(isCurrent ? Color.brandFill : .clear, in: .capsule)
         }
         .frame(maxWidth: .infinity)
-        .frame(height: 140)
+        .frame(height: 148)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Page \(page)")

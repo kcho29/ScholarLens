@@ -74,26 +74,26 @@ public struct ComposerView: View {
                             Text(placeholder).foregroundStyle(.secondary).lineLimit(1).allowsHitTesting(false).accessibilityHidden(true)
                         }
                     }
-                    .padding(.vertical, 3)
+                    .padding(.vertical, 4)
                 if isAnswering {
-                    Button(action: onStop) { Label("Stop", systemImage: "stop.circle.fill").labelStyle(.iconOnly).font(.system(size: 20)) }
+                    Button(action: onStop) { Label("Stop", systemImage: "stop.circle.fill").labelStyle(.iconOnly).font(.system(size: 22)) }
                         .keyboardShortcut(".", modifiers: .command)
                         .help("Stop answering (⌘.)")
                         .menuAction(.stopAnswering, run: onStop)
                 } else {
-                    Button(action: send) { Label("Send", systemImage: "arrow.up.circle.fill").labelStyle(.iconOnly).font(.system(size: 20)) }
-                        .foregroundStyle(canSend ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
+                    Button(action: send) { Label("Send", systemImage: "arrow.up.circle.fill").labelStyle(.iconOnly).font(.system(size: 22)) }
+                        .foregroundStyle(canSend ? AnyShapeStyle(Color.brand) : AnyShapeStyle(.tertiary))
                         .disabled(!canSend)
                         .help("Send (Return). Shift-Return adds a line.")
                 }
             }
             .buttonStyle(.plain)
         }
-        .padding(.leading, 10)
-        .padding(.trailing, 6)
-        .padding(.vertical, 5)
-        .background(.background, in: .rect(cornerRadius: 8))
-        .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(isFocused ? AnyShapeStyle(.tint) : AnyShapeStyle(.separator)) }
+        .padding(.leading, Space.m)
+        .padding(.trailing, 7)
+        .padding(.vertical, 7)
+        .background(Color(nsColor: .textBackgroundColor), in: .rect(cornerRadius: 10, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(isFocused ? AnyShapeStyle(Color.brand.opacity(0.7)) : AnyShapeStyle(.primary.opacity(0.16))) }
         .padding(Space.m)
     }
 }

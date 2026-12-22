@@ -25,6 +25,6 @@ struct FindBar: View {
         }
         .padding(.horizontal, Space.m)
         .padding(.vertical, 6)
-        .background(.bar)
+        .background(Color.panel)
     }
 }

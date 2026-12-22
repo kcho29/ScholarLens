@@ -23,14 +23,15 @@ struct NoteDetail: View {
 
     @ViewBuilder private var reader: some View {
         if annotation.note.isEmpty {
-            Button("Add a note", systemImage: "pencil", action: begin).help("Write a note for this passage")
+            Button("Add a note", systemImage: "pencil", action: begin).buttonStyle(SecondaryButtonStyle()).help("Write a note for this passage")
         } else {
             VStack(alignment: .leading, spacing: Space.m) {
                 Text(annotation.note)
+                    .lineSpacing(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(.rect)
                     .onTapGesture(perform: begin)
-                Button("Edit note", action: begin)
+                Button("Edit note", action: begin).buttonStyle(SecondaryButtonStyle())
             }
         }
     }
@@ -44,12 +45,11 @@ struct NoteDetail: View {
                     if edit.text.isEmpty { Text("Write your note…").foregroundStyle(.secondary).allowsHitTesting(false).accessibilityHidden(true) }
                 }
                 .padding(Space.s)
-                .background(.background, in: .rect(cornerRadius: 6))
-                .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(.tint) }
+                .fieldFrame(isFocused: true)
             HStack {
                 Spacer()
-                Button("Cancel") { end(false) }.help("Keep the note as it was (Esc)")
-                Button("Save") { end(true) }.buttonStyle(.borderedProminent).help("Save the note (⌘Return)")
+                Button("Cancel") { end(false) }.buttonStyle(SecondaryButtonStyle()).help("Keep the note as it was (Esc)")
+                Button("Save") { end(true) }.buttonStyle(PrimaryButtonStyle()).help("Save the note (⌘Return)")
             }
         }
     }

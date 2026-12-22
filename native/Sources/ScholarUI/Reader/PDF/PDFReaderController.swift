@@ -77,7 +77,7 @@ final class PDFReaderController {
         pdfView.autoScales = false
         pdfView.displaysPageBreaks = true
         pdfView.pageShadowsEnabled = true
-        pdfView.backgroundColor = .underPageBackgroundColor
+        pdfView.backgroundColor = .desk
         pdfView.minScaleFactor = PageZoom.range.lowerBound
         pdfView.maxScaleFactor = PageZoom.range.upperBound
         pdfView.setAccessibilityLabel("Page")
@@ -308,13 +308,16 @@ final class PDFReaderController {
         settle { applyLayout() }
     }
 
+    /// Half of the desk that shows around a page: PDFKit doubles it.
+    private static let pageGap: CGFloat = 10
+
     private func applyLayout() {
         pdfView.displayMode = layout == .single ? .singlePage : .twoUp
         pdfView.displaysAsBook = layout == .book
         pdfView.displayBox = crop > 0 ? .trimBox : .cropBox
         // Cropped pages meet in the middle.
-        let side: CGFloat = crop > 0 && layout != .single ? 0 : 4
-        pdfView.pageBreakMargins = NSEdgeInsets(top: 4, left: side, bottom: 4, right: side)
+        let side: CGFloat = crop > 0 && layout != .single ? 0 : Self.pageGap
+        pdfView.pageBreakMargins = NSEdgeInsets(top: Self.pageGap, left: side, bottom: Self.pageGap, right: side)
     }
 
     func setCrop(_ percent: Double) {
@@ -397,7 +400,7 @@ final class PDFReaderController {
             repeat {
                 try? await Task.sleep(for: .milliseconds(60))
                 if Task.isCancelled { return }
-            } while NSEvent.pressedMouseButtons & 1 != 0
+            } while MouseButtons.pressed() & 1 != 0
             self?.publishSelection()
         }
     }

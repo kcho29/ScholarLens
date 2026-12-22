@@ -11,14 +11,11 @@ struct TutorSetupView: View {
 
     var body: some View {
         if case .failed(let reason) = reader.loading {
-            ContentUnavailableView("The text could not be read", systemImage: "exclamationmark.triangle", description: Text(reason))
+            EmptyPane("The text could not be read", symbol: "exclamationmark.triangle", detail: reason)
         } else if let text = reader.text, !text.hasText {
-            ContentUnavailableView(
-                "No text to ask about", systemImage: "text.page.slash",
-                description: Text("The tutor needs readable text. This document may be a scan or empty.")
-            )
+            EmptyPane("No text to ask about", symbol: "text.page.slash", detail: "The tutor needs readable text. This document may be a scan or empty.")
         } else {
-            ScrollView { form.padding(Space.m) }
+            ScrollView { form.padding(Space.l) }
         }
     }
 
@@ -27,8 +24,8 @@ struct TutorSetupView: View {
     private var form: some View {
         VStack(alignment: .leading, spacing: Space.l) {
             VStack(alignment: .leading, spacing: Space.xs) {
-                Text("Socratic tutor").font(.paneTitle)
-                Text("Answer questions on “\(reader.document.name)”, one section at a time.")
+                Text("Socratic tutor").font(.screenTitle)
+                Text("Answer questions on “\(reader.document.shortName)”, one section at a time.")
                     .foregroundStyle(.secondary)
                     .lineLimit(3)
             }
@@ -38,15 +35,18 @@ struct TutorSetupView: View {
             goal
             VStack(alignment: .leading, spacing: Space.s) {
                 if let problem { InlineError(message: problem) }
-                HStack(spacing: Space.s) {
-                    Button("Start session", action: start)
-                        .buttonStyle(.borderedProminent)
+                VStack(alignment: .leading, spacing: Space.s) {
+                    Button(action: start) { Text("Start session").frame(maxWidth: .infinity) }
+                        .controlSize(.large)
+                        .buttonStyle(PrimaryButtonStyle())
                         .keyboardShortcut(.return, modifiers: .command)
                         .help("Start session (⌘Return)")
                         .disabled(reader.text == nil)
                     if reader.text == nil {
-                        ProgressView().controlSize(.small)
-                        Text("Waiting for the document’s text…").font(.meta).foregroundStyle(.secondary)
+                        HStack(spacing: Space.s) {
+                            ProgressView().controlSize(.small)
+                            Text("Waiting for the document’s text…").font(.meta).foregroundStyle(.secondary)
+                        }
                     }
                 }
             }
@@ -62,13 +62,14 @@ struct TutorSetupView: View {
             Field("Pages", note: scopeNote) {
                 TextField("Pages", text: $setup.scope, prompt: Text(chosenPages ?? (pageCount > 1 ? "Pages 1-\(pageCount)" : "All pages")))
                     .labelsHidden()
+                    .plainField()
                     .accessibilityLabel("Pages")
                     .disabled(!setup.sections.isEmpty)
                     .onSubmit(start)
             }
             if !reader.sections.isEmpty {
                 HStack {
-                    Text("Or choose sections")
+                    Text("Or choose sections").font(.body.weight(.medium))
                     Spacer()
                     if !setup.sections.isEmpty {
                         Button("Clear") { setup.sections = [] }.linkStyle().help("Clear the chosen sections")
@@ -93,27 +94,31 @@ struct TutorSetupView: View {
 
     private var sectionList: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: Space.xs) {
+            LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(reader.sections.enumerated()), id: \.offset) { index, section in
                     Toggle(isOn: isChosen(index)) {
                         HStack(spacing: Space.s) {
                             Text(section.title).lineLimit(1).help(section.title)
                             Spacer(minLength: 0)
                             Text(section.startPage == section.endPage ? "\(section.startPage)" : "\(section.startPage)-\(section.endPage)")
+                                .font(.meta)
                                 .foregroundStyle(.secondary)
                                 .monospacedDigit()
                                 .accessibilityLabel("Pages \(section.startPage) to \(section.endPage)")
                         }
                     }
-                    .padding(.leading, CGFloat(min(max(section.level, 0), 5)) * Space.m)
+                    .frame(height: 24)
+                    .padding(.leading, CGFloat(min(max(section.level, 0), 5)) * 14)
                 }
             }
             .toggleStyle(.checkbox)
-            .padding(Space.s)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
         }
-        .frame(height: min(CGFloat(reader.sections.count) * 20 + 2 * Space.s, 180))
-        .background(.background, in: .rect(cornerRadius: 6))
-        .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(.separator) }
+        // Whole rows, so that none is cut in half.
+        .frame(height: CGFloat(min(reader.sections.count, 8)) * 24 + (reader.sections.count > 8 ? 6 : 12))
+        .clipShape(.rect(cornerRadius: 8, style: .continuous))
+        .fieldFrame()
     }
 
     private func isChosen(_ index: Int) -> Binding<Bool> {
@@ -124,11 +129,7 @@ struct TutorSetupView: View {
 
     private var depth: some View {
         Field("Depth", note: setup.depth.explanation) {
-            Picker("Depth", selection: $setup.depth) {
-                ForEach(TutorDepth.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
+            PaneTabs(label: "Depth", items: TutorDepth.allCases.map { .init($0.rawValue, $0) }, selection: $setup.depth)
         }
     }
 
@@ -136,8 +137,9 @@ struct TutorSetupView: View {
         Field("Learning goal (optional)", note: "Helps the tutor choose questions that suit you.") {
             TextField("Learning goal", text: $setup.goal, prompt: Text("Studying for a final exam"), axis: .vertical)
                 .labelsHidden()
-                .accessibilityLabel("Learning goal")
                 .lineLimit(2...6)
+                .plainField()
+                .accessibilityLabel("Learning goal")
         }
     }
 
@@ -165,8 +167,8 @@ private struct Field<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xs) {
-            Text(name).accessibilityHidden(true)
-            content.textFieldStyle(.roundedBorder)
+            Text(name).font(.body.weight(.medium)).accessibilityHidden(true)
+            content
             Text(note).font(.meta).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }

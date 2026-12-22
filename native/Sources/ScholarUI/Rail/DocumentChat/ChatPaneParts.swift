@@ -113,7 +113,7 @@ struct ChatHeader<Title: View>: View {
             Button { isConfirming = true } label: {
                 Label("Clear chat", systemImage: "trash").labelStyle(.iconOnly).frame(width: 20, height: 20).contentShape(.rect)
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(ToolButtonStyle())
             .keyboardShortcut("k", modifiers: [.command, .shift])
             .help("Clear chat (⇧⌘K)")
             .menuAction(.clearChat, isEnabled: canClear) { isConfirming = true }
@@ -122,7 +122,7 @@ struct ChatHeader<Title: View>: View {
             .accessibilityHidden(!canClear)
         }
         .padding(.horizontal, Space.m)
-        .frame(minHeight: 32)
+        .frame(minHeight: 36)
         .confirmationDialog("Clear this chat?", isPresented: $isConfirming) {
             Button("Clear chat", role: .destructive, action: onClear)
         } message: {
@@ -137,13 +137,7 @@ struct ChatInvitation: View {
     let detail: String
 
     var body: some View {
-        VStack(spacing: Space.xs) {
-            Text(title)
-            Text(detail).font(.meta).foregroundStyle(.secondary)
-        }
-        .multilineTextAlignment(.center)
-        .frame(maxWidth: 320)
-        .padding(Space.l)
+        EmptyPane(title, symbol: "bubble.left.and.text.bubble.right", detail: detail)
     }
 }
 

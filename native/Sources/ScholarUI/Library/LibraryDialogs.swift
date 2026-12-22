@@ -144,12 +144,12 @@ struct LinkSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.m) {
-            Text("Add from link").font(.paneTitle)
+            Text("Add from link").font(.screenTitle)
             Text("Paste the address of an article, a PDF, or an arXiv or DOI page.")
                 .foregroundStyle(.secondary)
             TextField("Address", text: $text, prompt: Text("https://"))
-                .textFieldStyle(.roundedBorder)
                 .labelsHidden()
+                .plainField()
                 .accessibilityLabel("Address")
                 .focused($isAddressFocused)
                 .disabled(work != nil)
@@ -169,14 +169,17 @@ struct LinkSheet: View {
                     Text("Fetching").foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Cancel", role: .cancel) { dismiss() }.buttonStyle(SecondaryButtonStyle()).keyboardShortcut(.cancelAction)
                 Button(duplicate == nil ? "Add" : "Add anyway", action: add)
+                    .buttonStyle(PrimaryButtonStyle())
                     .keyboardShortcut(.defaultAction)
                     .disabled(work != nil || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
-        .padding(Space.l)
-        .frame(width: 440)
+        .padding(20)
+        .frame(width: 420)
+        .background(Color.panel)
+        .tint(.brand)
         .onAppear { isAddressFocused = true }
         .onDisappear { work?.cancel() }
     }

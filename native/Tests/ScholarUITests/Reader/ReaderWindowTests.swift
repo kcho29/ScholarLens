@@ -33,14 +33,14 @@ struct ReaderWindowTests {
         for document in [deck, article, pdf, article, deck] {
             await h.open(document)
             #expect(h.railWidth > 0)
-            #expect(h.window.title == document.name)
+            #expect(h.window.title == document.shortName)
         }
         #expect(last == nil, "a session that was left is let go")
         await h.right()
         #expect(h.app.reader?.currentPage == 2)
         await h.open(pdf)
         await h.right()
-        #expect(h.app.reader?.currentPage == 3)
+        #expect(h.app.reader?.currentPage == 2)
         #expect(h.app.readingPositions[deck.id] == 2, "keys reach only the open document")
         await h.close()
     }

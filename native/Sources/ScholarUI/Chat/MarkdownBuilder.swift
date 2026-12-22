@@ -106,7 +106,7 @@ enum MarkdownStyle {
     nonisolated(unsafe) static let body = NSFont.preferredFont(forTextStyle: .body)
     static let mathSize = (body.pointSize * 1.18).rounded()
     nonisolated(unsafe) static let code = NSFont.monospacedSystemFont(ofSize: body.pointSize - 1, weight: .regular)
-    static let blockGap: CGFloat = 8, itemGap: CGFloat = 4, lineGap: CGFloat = 2
+    static let blockGap: CGFloat = 10, itemGap: CGFloat = 4, lineGap: CGFloat = 3
     static let listIndent: CGFloat = 20, quoteIndent: CGFloat = 12
 
     static func heading(_ level: Int) -> NSFont {

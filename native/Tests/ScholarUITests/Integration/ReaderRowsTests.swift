@@ -109,7 +109,7 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
     @Test func thePageFieldSaysWhatIsShown() async throws {
         let w = try await WholeWindowHost()
         let session = try await w.open(w.add(paper(5)))
-        func field() -> String? { w.views(NSTextField.self).first { $0.isEditable && $0.frame.width > 60 && $0.frame.width < 90 }?.stringValue }
+        func field() -> String? { w.views(NSTextField.self).first { $0.isEditable && $0.frame.width > 40 && $0.frame.width < 90 }?.stringValue }
         #expect(field() == "1–2" && w.shows("of 5"))
         w.window.makeFirstResponder(w.pdfView)
         for _ in 0..<2 { await w.key(right, code: 124) }
@@ -344,9 +344,9 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
         session.showAnnotation(w.annotations[0])
         await w.wait(0.6)
         #expect(session.currentPage == 55 && session.activeAnnotationID == "1")
-        #expect(w.shows("Highlight") && w.shows("Page 55") && !w.shows("far away"))
+        #expect(w.shows("Highlight") && w.shows("Page 55") && w.shows("far away") && !w.shows("a box"))
         #expect(await w.press("Show selection"))
-        #expect(w.shows("far away"))
+        #expect(w.shows("far away") && w.control("Hide selection") != nil)
         session.go(to: 1)
         await w.press("Show on page")
         #expect(session.currentPage == 55)
@@ -366,10 +366,10 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
 
         session.activeAnnotationID = nil
         await w.wait()
-        await w.press("Clean up…")
+        await w.press("Delete all annotations…")
         #expect(await w.answerDialog("Cancel"))
         #expect(w.annotations.count == 4)
-        await w.press("Clean up…")
+        await w.press("Delete all annotations…")
         #expect(await w.answerDialog("Delete all"))
         #expect(w.annotations.isEmpty)
         #expect(await w.saved(document.id).isEmpty)

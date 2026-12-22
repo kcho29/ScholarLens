@@ -6,11 +6,12 @@ struct SidebarView: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        if let reader = app.reader {
-            ReaderSidebar(session: reader)
-        } else {
-            LibrarySidebar()
+        Group {
+            if let reader = app.reader { ReaderSidebar(session: reader) } else { LibrarySidebar() }
         }
+        // Its own colour: the system's lets the desktop picture through, which clashes with the rest.
+        .scrollContentBackground(.hidden)
+        .background { Color.sidebar.ignoresSafeArea() }
     }
 }
 
@@ -68,7 +69,7 @@ private struct DropRow: ViewModifier {
             } isTargeted: { isTarget = $0 }
             .background {
                 if isTarget {
-                    RoundedRectangle(cornerRadius: 6).fill(Color.accentColor.opacity(0.25)).padding(-Space.xs)
+                    RoundedRectangle(cornerRadius: 6).fill(Color.brand.opacity(0.25)).padding(-Space.xs)
                 }
             }
     }
@@ -111,13 +112,11 @@ private struct ReaderSidebar: View {
         let hasPages = session.document.kind == .pdf
         let tab = library.readerTab == .pages && !hasPages ? .documents : library.readerTab
         VStack(spacing: 0) {
-            Picker("Sidebar", selection: Binding(get: { tab }, set: { library.readerTab = $0 })) {
-                Text("Documents").tag(LibraryModel.ReaderTab.documents)
-                Text("Contents").tag(LibraryModel.ReaderTab.contents)
-                if hasPages { Text("Pages").tag(LibraryModel.ReaderTab.pages) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
+            PaneTabs(
+                label: "Sidebar",
+                items: [.init("Documents", LibraryModel.ReaderTab.documents), .init("Contents", .contents)] + (hasPages ? [.init("Pages", .pages)] : []),
+                selection: Binding(get: { tab }, set: { library.readerTab = $0 })
+            )
             .padding(.horizontal, Space.m)
             .padding(.vertical, Space.s)
 
@@ -134,16 +133,16 @@ private struct ReaderSidebar: View {
         List(selection: Binding<String?>(get: { app.reader?.document.id }, set: { if let id = $0 { library.open(id) } })) {
             Section(library.project(library.destinationProjectID)?.name ?? "Unfiled") {
                 ForEach(library.readerDocuments) { document in
-                    Label {
-                        VStack(alignment: .leading) {
-                            Text(document.name).truncationMode(.middle).accessibilityLabel("\(document.name), \(document.kind.label)")
-                            Text(document.addedAt, format: .dateTime.day().month(.abbreviated).year())
-                                .font(.caption)
+                    HStack(spacing: 10) {
+                        DocumentCover(document: document, width: 27)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(document.shortName).lineLimit(1).truncationMode(.tail).accessibilityLabel("\(document.name), \(document.kind.label)")
+                            Text(document.addedAt.dayLabel)
+                                .font(.meta)
                                 .foregroundStyle(.secondary)
                         }
-                    } icon: {
-                        Image(systemName: document.kind.symbol).accessibilityHidden(true)
                     }
+                    .padding(.vertical, 3)
                         .help(document.name)
                         .contextMenu {
                             Button("Rename…") { library.present(.renameDocument(document)) }
@@ -162,7 +161,7 @@ private struct ReaderSidebar: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             HStack {
-                AddMenu().menuStyle(.borderlessButton).fixedSize()
+                AddMenu().menuStyle(.borderlessButton).tint(.secondaryText).fixedSize()
                 Spacer()
                 if let progress = library.progress {
                     Text(progress.label).font(.meta).foregroundStyle(.secondary).monospacedDigit()
@@ -182,9 +181,9 @@ private struct ContentsList: View {
         case .loading:
             ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
         case .failed:
-            ContentUnavailableView("No contents", systemImage: "list.bullet", description: Text("The text of this document could not be read."))
+            EmptyPane("No contents", symbol: "list.bullet", detail: "The text of this document could not be read.")
         case .ready where session.sections.isEmpty:
-            ContentUnavailableView("No contents", systemImage: "list.bullet", description: Text("No outline or headings were found in this document."))
+            EmptyPane("No contents", symbol: "list.bullet", detail: "No outline or headings were found in this document.")
         case .ready:
             let current = session.sections.lastIndex { $0.startPage <= session.currentPage }
             List {
@@ -192,12 +191,16 @@ private struct ContentsList: View {
                     Button { session.go(to: section.startPage) } label: {
                         HStack(alignment: .firstTextBaseline) {
                             Text(section.title)
-                                .fontWeight(index == current ? .semibold : .regular)
+                                .fontWeight(index == current ? .semibold : section.level <= 0 ? .medium : .regular)
+                                .foregroundStyle(index == current || section.level <= 0 ? AnyShapeStyle(.primary) : AnyShapeStyle(SecondaryText()))
                                 .lineLimit(2)
                             Spacer(minLength: Space.s)
                             Text("\(section.startPage)").font(.meta).foregroundStyle(.secondary).monospacedDigit()
                         }
-                        .padding(.leading, CGFloat(min(max(section.level, 0), 5)) * Space.m)
+                        .padding(.leading, CGFloat(min(max(section.level, 0), 5)) * 14)
+                        .padding(.vertical, 3)
+                        .padding(.horizontal, 6)
+                        .background(index == current ? AnyShapeStyle(.primary.opacity(0.09)) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 6, style: .continuous))
                         .contentShape(.rect)
                     }
                     .buttonStyle(.plain)

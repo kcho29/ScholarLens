@@ -4,7 +4,7 @@ import SwiftUI
 import Testing
 @testable import ScholarUI
 
-final class OffscreenWindow: NSWindow {
+class OffscreenWindow: NSWindow {
     /// AppKit would otherwise move it onto a display.
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 }
@@ -30,8 +30,8 @@ struct LibrarySnapshots {
             try await Task.sleep(for: .milliseconds(400))
             try await prepare(f)
             try await Task.sleep(for: .milliseconds(700))
-            try picture(of: window, name: "\(name)-\(suffix)")
-            for (index, sheet) in window.sheets.enumerated() { try picture(of: sheet, name: "\(name)-\(suffix)-sheet\(index)") }
+            try Self.picture(of: window, to: output.appending(path: "\(name)-\(suffix).png"))
+            for (index, sheet) in window.sheets.enumerated() { try Self.picture(of: sheet, to: output.appending(path: "\(name)-\(suffix)-sheet\(index).png")) }
             f.library.dismissDialog()
             f.library.linkDestination = nil
             f.app.errorMessage = nil
@@ -40,13 +40,13 @@ struct LibrarySnapshots {
     }
 
     /// Asks the window server, which draws translucent panels properly. A process may always picture its own windows.
-    private func picture(of window: NSWindow, name: String) throws {
+    static func picture(of window: NSWindow, to file: URL) throws {
         typealias Capture = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
         let symbol = try #require(dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage"))
         let capture = unsafeBitCast(symbol, to: Capture.self)
         // 8: only this window. 1: without its shadow.
         let image = try #require(capture(.null, 8, UInt32(window.windowNumber), 1)).takeRetainedValue()
-        try #require(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])).write(to: output.appending(path: name + ".png"))
+        try #require(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])).write(to: file)
     }
 
     private func filled() throws -> LibraryFixture {

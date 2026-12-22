@@ -17,7 +17,7 @@ struct LibraryView: View {
             .overlay {
                 if isDropTarget {
                     RoundedRectangle(cornerRadius: 6)
-                        .strokeBorder(Color.accentColor, lineWidth: 3)
+                        .strokeBorder(Color.brand, lineWidth: 3)
                         .padding(Space.xs)
                         .allowsHitTesting(false)
                 }
@@ -25,6 +25,7 @@ struct LibraryView: View {
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if library.phase == .ready, !library.rows.isEmpty || library.progress != nil || library.notice != nil { LibraryStatusBar() }
             }
+            .background(Color.sheet)
             .navigationTitle(library.title)
             .searchable(text: $library.query, placement: .toolbar, prompt: "Search")
             .searchFocused($isSearchFocused)
@@ -52,15 +53,21 @@ struct LibraryView: View {
         case .loading:
             ProgressView("Opening your library")
         case .failed:
-            ContentUnavailableView {
-                Label("Your library could not be opened", systemImage: "exclamationmark.triangle")
-            } description: {
-                Text("Nothing has been changed.")
-            } actions: {
-                Button("Try again") { Task { await library.start() } }
+            EmptyPane("Your library could not be opened", symbol: "exclamationmark.triangle", detail: "Nothing has been changed.") {
+                Button("Try again") { Task { await library.start() } }.buttonStyle(PrimaryButtonStyle())
             }
         case .ready:
-            if library.rows.isEmpty { LibraryEmptyState() } else { LibraryTable() }
+            if library.rows.isEmpty {
+                LibraryEmptyState()
+            } else {
+                VStack(spacing: 0) {
+                    if library.showsShelf {
+                        ReadingShelf()
+                        Hairline()
+                    }
+                    LibraryTable()
+                }
+            }
         }
     }
 }
@@ -72,15 +79,16 @@ private struct LibraryTable: View {
         @Bindable var library = library
         Table(of: LibraryRow.self, selection: $library.selection, sortOrder: $library.sortOrder) {
             TableColumn("Name", value: \.name, comparator: .localizedStandard) { row in
-                Label {
-                    Text(row.name).truncationMode(.middle).accessibilityLabel("\(row.name), \(row.document.kind.label)")
-                } icon: {
-                    Image(systemName: row.document.kind.symbol)
-                        .foregroundStyle(.secondary)
-                        // Symbols differ in width; names should still line up.
-                        .frame(width: 20)
-                        .accessibilityHidden(true)
+                HStack(spacing: Space.m) {
+                    DocumentCover(document: row.document, width: 27)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(row.document.shortName).font(.documentTitle).lineLimit(1).truncationMode(.tail)
+                        Text(row.origin).font(.meta).foregroundStyle(.secondary).lineLimit(1)
+                    }
                 }
+                .padding(.vertical, 3)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(row.name), \(row.document.kind.label)")
                 .help(row.name)
             }
             .width(min: 180, ideal: 340)
@@ -93,7 +101,7 @@ private struct LibraryTable: View {
             }
 
             TableColumn("Date", value: \.date) { row in
-                Text(row.date, format: .dateTime.day().month(.abbreviated).year()).foregroundStyle(.secondary)
+                Text(row.date.dayLabel).foregroundStyle(.secondary)
             }
             .width(min: 80, ideal: 100)
 
@@ -104,16 +112,16 @@ private struct LibraryTable: View {
             }
             .width(min: 60, ideal: 70)
 
-            TableColumn("Page", value: \.progress) { row in
-                Text(row.progressLabel).monospacedDigit().foregroundStyle(.secondary)
-            }
-            .width(min: 60, ideal: 80)
+            TableColumn("Progress", value: \.progress) { row in ReadingProgress(row: row, isInline: true) }
+                .width(min: 80, ideal: 130)
         } rows: {
             ForEach(library.rows) { row in
                 TableRow(row).itemProvider { DraggedDocument(id: row.id).itemProvider }
             }
         }
         .alternatingRowBackgrounds(.disabled)
+        .scrollContentBackground(.hidden)
+        .background(Color.sheet)
         // Rebuilt when the project column comes or goes, so the rest fill the width again.
         .id(library.scopeProject == nil)
         .contextMenu(forSelectionType: String.self) { ids in
@@ -203,7 +211,7 @@ private struct LibraryStatusBar: View {
         }
         .font(.meta)
         .foregroundStyle(.secondary)
-        .background(.bar)
+        .background(Color.panel)
     }
 
     private var summary: String {
@@ -222,34 +230,35 @@ private struct LibraryEmptyState: View {
         if !library.query.trimmingCharacters(in: .whitespaces).isEmpty {
             ContentUnavailableView.search(text: library.query)
         } else if let project = library.scopeProject {
-            ContentUnavailableView {
-                Label("No documents in this project", systemImage: "folder")
-            } description: {
-                Text(project.folderPath == nil
+            EmptyPane(
+                "No documents in this project", symbol: "folder",
+                detail: project.folderPath == nil
                     ? "Drop files here, or drag documents onto the project in the sidebar."
-                    : "No \(DocumentKind.importableDescription) files were found in the folder. Subfolders are not searched.")
-            } actions: { addFiles }
+                    : "No \(DocumentKind.importableDescription) files were found in the folder. Subfolders are not searched."
+            ) { addFiles }
         } else if app.documents.isEmpty {
-            ContentUnavailableView {
-                Label("No documents yet", systemImage: "books.vertical")
-            } description: {
-                Text("Drop \(DocumentKind.importableDescription) files here. ScholarLens keeps its own copy.")
-            } actions: {
-                HStack {
+            EmptyPane(
+                "Start your library", symbol: "books.vertical",
+                detail: "Drop \(DocumentKind.importableDescription) files here. ScholarLens keeps its own copy."
+            ) {
+                VStack(spacing: Space.m) {
                     addFiles
-                    Button("Open folder…") { library.picker = .folder }
-                    Button("Add from link…") { library.linkDestination = .init() }
+                    HStack(spacing: Space.l) {
+                        Button("Open folder…") { library.picker = .folder }
+                        Button("Add from link…") { library.linkDestination = .init() }
+                    }
+                    .linkStyle()
                 }
+                .fixedSize()
             }
         } else {
-            ContentUnavailableView(
-                "Nothing unfiled", systemImage: "tray",
-                description: Text("Every document is in a project.")
-            )
+            EmptyPane("Nothing unfiled", symbol: "tray", detail: "Every document is in a project.")
         }
     }
 
     private var addFiles: some View {
         Button("Add files…") { library.picker = .files(projectID: library.scopeProject?.id) }
+            .buttonStyle(PrimaryButtonStyle())
+            .controlSize(.large)
     }
 }

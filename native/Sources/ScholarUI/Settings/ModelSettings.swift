@@ -111,7 +111,7 @@ private struct GeminiSection: View {
             VStack(alignment: .leading, spacing: Space.xs) {
                 Caption("Flash models are faster and cheaper. Pro is more capable. The key is kept in your Keychain.")
                 Link("Get a key from Google AI Studio", destination: URL(string: "https://aistudio.google.com/apikey")!)
-                    .foregroundStyle(Color(nsColor: .linkColor))
+                    .foregroundStyle(Color.brand)
                     .font(.callout)
             }
             .frame(maxWidth: .infinity, alignment: .leading)

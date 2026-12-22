@@ -37,6 +37,7 @@ struct PDFReaderContent: View {
     let session: ReaderSession
     @State private var showsCrop = false
     @State private var isOverControls = false
+    @State private var showsTools = false
 
     var body: some View {
         content
@@ -56,31 +57,28 @@ struct PDFReaderContent: View {
         case let .locked(wrongPassword):
             PasswordView(name: model.documents.first { $0.id == session.document.id }?.name ?? session.document.name, wrongPassword: wrongPassword, unlock: reader.unlock)
         case let .failed(error):
-            ContentUnavailableView {
-                Label(error.title, systemImage: "exclamationmark.triangle")
-            } description: {
-                Text(error.advice)
-            } actions: {
-                Button("Try again") { Task { await reader.open() } }
-                Button("Back to library") { model.closeReader() }
+            EmptyPane(error.title, symbol: "exclamationmark.triangle", detail: error.advice) {
+                HStack {
+                    Button("Try again") { Task { await reader.open() } }.buttonStyle(PrimaryButtonStyle())
+                    Button("Back to library") { model.closeReader() }.buttonStyle(SecondaryButtonStyle())
+                }
             }
         case .ready:
             VStack(spacing: 0) {
-                if !reader.isFullScreen {
-                    ReaderControls(reader: reader, showsCrop: $showsCrop)
-                        .padding(.horizontal, Space.m)
-                        .frame(height: 36)
-                        .background(.bar)
-                    Divider()
-                }
                 if reader.find.isPresented {
                     FindBar(find: reader.find, focusRequest: reader.findFieldFocus)
-                    Divider()
+                    Hairline()
                 }
                 PDFCanvas(view: reader.pdfView)
                     .overlay(alignment: .bottom) { if reader.isFullScreen { floatingControls } }
             }
+            .toolbar { if showsTools, !reader.isFullScreen { ReaderToolbar(reader: reader, showsCrop: $showsCrop) } }
             .onContinuousHover { _ in reader.idle.pointerMoved() }
+            .task {
+                // Making a toolbar takes longer than drawing a page, so the page goes first.
+                try? await Task.sleep(for: .milliseconds(20))
+                showsTools = true
+            }
         }
     }
 
@@ -88,7 +86,7 @@ struct PDFReaderContent: View {
         ReaderControls(reader: reader, showsCrop: $showsCrop)
             .padding(.horizontal, Space.m)
             .padding(.vertical, Space.s)
-            .frame(maxWidth: 620)
+            .frame(maxWidth: 680)
             .background(.regularMaterial, in: .rect(cornerRadius: 10))
             .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(.separator) }
             .padding(Space.l)
@@ -110,8 +108,11 @@ private struct PasswordView: View {
 
     var body: some View {
         VStack(spacing: Space.m) {
-            Image(systemName: "lock").font(.largeTitle).foregroundStyle(.secondary).accessibilityHidden(true)
-            Text("“\(name)” is protected").font(.headline)
+            Image(systemName: "lock")
+                .font(.system(size: 28, weight: .light))
+                .foregroundStyle(.tertiary)
+                .accessibilityHidden(true)
+            Text("“\(name)” is protected").font(.screenTitle)
             Text("Enter its password to read it. The password is not saved.").foregroundStyle(.secondary)
             HStack {
                 SecureField("Password", text: $password)
@@ -120,7 +121,7 @@ private struct PasswordView: View {
                     .frame(width: 220)
                     .focused($isFocused)
                     .onSubmit(submit)
-                Button("Unlock", action: submit).keyboardShortcut(.defaultAction).disabled(password.isEmpty)
+                Button("Unlock", action: submit).buttonStyle(PrimaryButtonStyle()).keyboardShortcut(.defaultAction).disabled(password.isEmpty)
             }
             if wrongPassword { Text("That password didn’t work. Try again.").foregroundStyle(ErrorText()) }
         }

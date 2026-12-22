@@ -37,10 +37,10 @@ extension WholeWindow { @MainActor @Suite(.serialized) struct PDFReaderTests {
 
     // MARK: Pages
 
-    @Test func defaultsMatchTheWebApp() async throws {
+    @Test func opensWithOneUncroppedPage() async throws {
         let session = ReaderSession(document: Document(name: "a.pdf", kind: .pdf), fileURL: try TestPDF.numbered(3), page: 1)
         let reader = PDFReaderController(session: session, model: AppModel(services: .stub()), preferences: .none)
-        #expect(reader.layout == .paired)
+        #expect(reader.layout == .single)
         #expect(reader.crop == 0)
     }
 

@@ -34,7 +34,7 @@ public final class PDFAnnotationController {
     @ObservationIgnored private var handledNavigation: Int
     @ObservationIgnored private var isMenuOpen = false
     @ObservationIgnored private var escapeMonitor: Any?
-    @ObservationIgnored var isMouseDown: @MainActor () -> Bool = { NSEvent.pressedMouseButtons != 0 }
+    @ObservationIgnored var isMouseDown: @MainActor () -> Bool = { MouseButtons.pressed() != 0 }
 
     var actionsPresenter: SelectionActionsPresenter? { actions }
 

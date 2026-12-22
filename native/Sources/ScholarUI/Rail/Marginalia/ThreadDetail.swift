@@ -27,7 +27,7 @@ struct ThreadDetail: View {
                 onQuote: { session.pendingQuote = $0 },
                 onRetry: annotation.messages.last?.role == .assistant && app.modelManager.readiness == .ready ? { threads.answerAgain($0, in: annotation.id, of: documentID) } : nil
             ) {
-                ContentUnavailableView("No messages", systemImage: "bubble.left", description: Text("Ask about this passage below."))
+                EmptyPane("No messages", symbol: "bubble.left", detail: "Ask about this passage below.")
             }
             if reply.state == .waiting, app.modelManager.readiness == .needsSetup {
                 Text("Your question will be answered once the assistant is set up.")
@@ -39,7 +39,7 @@ struct ThreadDetail: View {
                 if isUnanswered(reply) {
                     HStack(spacing: Space.s) {
                         Text("This question has not been answered.").foregroundStyle(.secondary)
-                        Button("Answer") { threads.answer(annotation.id, in: documentID) }.help("Send this question again")
+                        Button("Answer") { threads.answer(annotation.id, in: documentID) }.buttonStyle(PrimaryButtonStyle()).help("Send this question again")
                         Spacer(minLength: 0)
                     }
                     .padding(.horizontal, Space.m)

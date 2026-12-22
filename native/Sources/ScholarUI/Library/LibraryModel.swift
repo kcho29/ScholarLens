@@ -39,6 +39,8 @@ public final class LibraryModel {
     var query = ""
     var selection: Set<String> = []
     private(set) var rows: [LibraryRow] = []
+    /// Begun but not finished, within the scope, the last one opened first.
+    private(set) var unfinished: [LibraryRow] = []
     private var sort = [KeyPathComparator(\LibraryRow.date, order: .reverse)]
     private var recentSort = [KeyPathComparator(\LibraryRow.lastActivity, order: .reverse)]
 
@@ -229,6 +231,9 @@ public final class LibraryModel {
             .sorted { $0.1 > $1.1 }.prefix(10).map(\.0)
     }
 
+    /// The shelf is for coming back to the library, not for looking something up in it.
+    var showsShelf: Bool { scope == .all && !unfinished.isEmpty && query.allSatisfy(\.isWhitespace) }
+
     /// Anything the rows depend on. The library view watches this.
     struct Inputs: Equatable {
         var documents: [Document]
@@ -266,6 +271,8 @@ public final class LibraryModel {
         if scope == .recent {
             result = Array(result.sorted { $0.lastActivity > $1.lastActivity }.prefix(30))
         }
+        let begun = result.filter { app.readingPositions[$0.id] != nil && $0.progress < 1 }.sorted { $0.lastActivity > $1.lastActivity }.prefix(12)
+        if unfinished != Array(begun) { unfinished = Array(begun) }
         if !words.isEmpty { result = result.filter { $0.matches(words) } }
         result.sort(using: sortOrder)
         if result != rows { rows = result }
@@ -290,7 +297,7 @@ public final class LibraryModel {
         guard factsTask == nil else { return }
         let store = app.services.store
         let wanted = app.documents.compactMap { document -> (id: String, url: URL, countPages: Bool)? in
-            let needsPages = document.kind == .pdf && app.readingPositions[document.id] != nil
+            let needsPages = document.kind == .pdf
             if let known = facts[document.id], known.countedPages || !needsPages { return nil }
             return (document.id, store.fileURL(for: document), needsPages)
         }

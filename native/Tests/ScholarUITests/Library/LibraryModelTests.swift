@@ -180,4 +180,47 @@ import Testing
         #expect(f.library.rows.count > 100)
         #expect(sort < .milliseconds(500))
     }
+
+    /// The shelf holds what was begun and not finished, wherever the table is sorted or searched.
+    @Test func theShelfHoldsUnfinishedDocuments() async throws {
+        var snapshot = LibrarySnapshot()
+        snapshot.projects = [Project(id: "p", name: "P")]
+        snapshot.documents = ["new", "begun", "done", "slides"].enumerated().map { Document(id: $1, name: $1, kind: $1 == "slides" ? .pptx : .pdf, projectID: $1 == "begun" ? "p" : nil, addedAt: .now.addingTimeInterval(Double(-$0) * 100)) }
+        snapshot.readingPositions = ["begun": 3, "done": 10, "slides": 2]
+        let store = InMemoryStore(snapshot)
+        for document in snapshot.documents where document.kind == .pdf {
+            let url = store.fileURL(for: document)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: TestPDF.numbered(10), to: url)
+        }
+        let f = try LibraryFixture(store: store)
+        await f.library.start()
+        await f.library.factsLoaded()
+        f.library.refreshRows()
+        #expect(f.library.unfinished.map(\.id) == ["begun", "slides"] && f.library.showsShelf)
+        f.library.noteOpened("slides")
+        #expect(f.library.unfinished.map(\.id) == ["slides", "begun"], "the last one opened comes first")
+        f.library.query = "new"
+        f.library.refreshRows()
+        #expect(!f.library.showsShelf, "not while searching")
+        f.library.query = ""
+        f.library.scope = .project("p")
+        f.library.refreshRows()
+        #expect(!f.library.showsShelf)
+    }
+
+    @Test func coversComeFromTheFirstPage() async throws {
+        let document = Document(id: "c", name: "a.pdf", kind: .pdf), url = try TestPDF.numbered(2)
+        let cover = try #require(await CoverStore.shared.cover(of: document, at: url))
+        #expect(cover.width == 260 && cover.height > 260)
+        let broken = FileManager.default.temporaryDirectory.appending(path: "ScholarLensTests-" + UUID().uuidString + ".pdf")
+        try Data("not a pdf".utf8).write(to: broken)
+        defer { try? FileManager.default.removeItem(at: broken) }
+        #expect(await CoverStore.shared.cover(of: document, at: broken) == nil)
+    }
+
+    @Test(arguments: [("a.pdf", DocumentKind.pdf, "a"), ("v1.2 draft.PDF", .pdf, "v1.2 draft"), ("On .net", .web, "On .net"), ("archive.tar", .text, "archive.tar"), (".md", .markdown, ".md")])
+    func shortNames(name: String, kind: DocumentKind, short: String) {
+        #expect(Document(name: name, kind: kind).shortName == short)
+    }
 }

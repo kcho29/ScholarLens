@@ -6,17 +6,15 @@ struct RailView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("Panel", selection: $session.railTab) {
-                Text("Notes").tag(RailTab.marginalia)
-                Text("Document").tag(RailTab.document)
-                Text("Project").tag(RailTab.project)
-                Text("Tutor").tag(RailTab.tutor)
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
+            PaneTabs(
+                label: "Panel", items: [.init("Notes", RailTab.marginalia), .init("Document", .document), .init("Project", .project), .init("Tutor", .tutor)],
+                selection: $session.railTab
+            )
             .help("Notes, document chat, project chat or tutor (⌥⌘1 to ⌥⌘4)")
-            .padding(Space.m)
-            Divider()
+            .padding(.horizontal, Space.m)
+            // As tall as the bar over the document, so that their lines meet.
+            .frame(height: 44)
+            Hairline()
             Group {
                 switch session.railTab {
                 case .marginalia: MarginaliaPane(session: session)
@@ -27,6 +25,7 @@ struct RailView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .background(Color.panel)
         .task { await app.modelManager.start() }
     }
 }

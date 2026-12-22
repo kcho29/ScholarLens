@@ -18,15 +18,15 @@ enum ArticlePage {
         @media (prefers-color-scheme: dark) { :root { --thread: 35%; } }
         * { box-sizing: border-box; }
         html { background: -apple-system-text-background; }
-        body { margin: 0; position: relative; color: -apple-system-label; font: calc(16px * var(--size))/1.7 -apple-system, system-ui, sans-serif; overflow-wrap: break-word; }
-        main { max-width: 720px; margin: 0 auto; padding: 32px 48px 64px; min-height: 100vh; }
+        body { margin: 0; position: relative; color: -apple-system-label; font: calc(17px * var(--size))/1.6 ui-serif, "New York", serif; overflow-wrap: break-word; }
+        main { max-width: 760px; margin: 0 auto; padding: 48px 40px 80px; min-height: 100vh; }
         @media (max-width: 560px) { main { padding: 24px 24px 48px; } }
-        h1, h2, h3, h4, h5, h6 { margin: 1.5em 0 .5em; line-height: 1.3; font-weight: 700; }
-        h1 { font-size: 1.75em; } h2 { font-size: 1.4em; } h3 { font-size: 1.17em; } h4 { font-size: 1.05em; } h5, h6 { font-size: 1em; }
+        h1, h2, h3, h4, h5, h6 { margin: 1.5em 0 .5em; line-height: 1.25; font-weight: 600; }
+        h1 { font-size: 2em; } h2 { font-size: 1.4em; } h3 { font-size: 1.17em; } h4 { font-size: 1.05em; } h5, h6 { font-size: 1em; }
         h6 { color: -apple-system-secondary-label; }
         main > :first-child, main > div > :first-child { margin-top: 0; }
         p { margin: .75em 0; }
-        a { color: -apple-system-blue; }
+        a { color: light-dark(#2B57C9, #8AABFF); text-decoration-thickness: 1px; text-underline-offset: 2px; }
         ul, ol { padding-left: 1.6em; margin: .75em 0; }
         li { margin-bottom: .25em; }
         li > p { margin: .25em 0; }
@@ -39,10 +39,11 @@ enum ArticlePage {
         pre.plain { font: inherit; background: none; padding: 0; margin: 0; border-radius: 0; white-space: pre-wrap; overflow: visible; tab-size: 8; }
         img { max-width: 100%; height: auto; border-radius: 4px; }
         figure { margin: 1.5em 0; }
+        figcaption, caption, table { font-family: -apple-system, system-ui, sans-serif; }
         figcaption, caption { font-size: .8125em; color: -apple-system-secondary-label; text-align: center; margin-top: .5em; }
         table { display: block; width: max-content; max-width: 100%; overflow-x: auto; border-collapse: collapse; margin: 1em 0; font-size: .95em; line-height: 1.45; }
-        th, td { padding: .35em .7em; border-bottom: 1px solid -apple-system-separator; text-align: left; vertical-align: top; }
-        th { font-weight: 600; }
+        th, td { padding: 8px 12px; border-bottom: 1px solid -apple-system-separator; text-align: left; vertical-align: top; }
+        th { font-weight: 600; border-bottom: 1.5px solid -apple-system-secondary-label; }
         .center { text-align: center; } .right { text-align: right; }
         hr { border: none; border-top: 1px solid -apple-system-separator; margin: 1.5em 0; }
         math[display=block] { overflow-x: auto; overflow-y: hidden; }
@@ -52,6 +53,7 @@ enum ArticlePage {
         .math[data-selected] .box { background: Highlight; }
         header.source { margin-bottom: 2em; }
         header.source h1 { margin: 0 0 .4em; line-height: 1.2; }
+        header.source p, header.source a { font-family: -apple-system, system-ui, sans-serif; }
         header.source p { margin: 0 0 .35em; font-size: .875em; color: -apple-system-secondary-label; }
         header.source a { font-size: .8125em; }
         #notes i { position: absolute; width: 9px; height: 9px; border-radius: 50%; background: -apple-system-orange; border: 1.5px solid -apple-system-text-background; cursor: pointer; }

@@ -31,8 +31,8 @@ public struct SelectionActionsView: View {
         Group {
             if let input = state.input { inputRow(input) } else { actionRow }
         }
-        .background(Color(nsColor: .windowBackgroundColor), in: shape)
-        .overlay { shape.strokeBorder(.separator) }
+        .background(Color.panel, in: shape)
+        .overlay { shape.strokeBorder(.primary.opacity(0.14)) }
         .background {
             // Escape closes the bar whichever control has focus.
             Button("Close", action: cancel).keyboardShortcut(.cancelAction).hidden().accessibilityHidden(true)
@@ -43,7 +43,7 @@ public struct SelectionActionsView: View {
         .accessibilityLabel("Selection actions")
     }
 
-    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 9, style: .continuous) }
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 10, style: .continuous) }
 
     private var actionRow: some View {
         HStack(spacing: Space.xs) {
@@ -95,7 +95,7 @@ public struct SelectionActionsView: View {
                 Spacer(minLength: 0)
                 Button("Cancel", action: cancel)
                 Button(input == .comment ? "Add Comment" : "Explain", action: submit)
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(PrimaryButtonStyle())
                     .disabled(input == .comment && isBlank)
             }
             .controlSize(.small)
@@ -124,16 +124,17 @@ public struct SelectionActionsView: View {
 
 /// The initial means the colours can be told apart without seeing colour.
 private struct Swatch: View {
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var needsLetters
     let color: HighlightColor
 
     var body: some View {
         Circle()
             .fill(Color(nsColor: HighlightPalette.fill(color)))
-            .strokeBorder(Color(nsColor: HighlightPalette.outline(HighlightPalette.fill(color))).opacity(0.6))
+            .strokeBorder(Color(nsColor: HighlightPalette.outline(HighlightPalette.fill(color))))
             .overlay {
-                Text(color.label.prefix(1)).font(.system(size: 10, weight: .semibold)).foregroundStyle(.black.opacity(0.75))
+                if needsLetters { Text(color.label.prefix(1)).font(.system(size: 10, weight: .semibold)).foregroundStyle(.black.opacity(0.75)) }
             }
-            .frame(width: 18, height: 18)
+            .frame(width: 16, height: 16)
             .frame(width: 18, height: 24)
     }
 }

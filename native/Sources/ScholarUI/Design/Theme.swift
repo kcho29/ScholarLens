@@ -7,8 +7,8 @@ public enum Space {
     public static let xs: CGFloat = 4
     public static let s: CGFloat = 8
     public static let m: CGFloat = 12
-    public static let l: CGFloat = 20
-    public static let xl: CGFloat = 32
+    public static let l: CGFloat = 16
+    public static let xl: CGFloat = 24
 }
 
 /// Text roles. Everything is the system font at a system size, so it follows accessibility settings.
@@ -16,7 +16,7 @@ extension Font {
     /// Names a pane or a group of content.
     static let paneTitle = Font.headline
     /// Dates, counts and other facts beside the main text.
-    static let meta = Font.callout
+    static let meta = Font.subheadline
 }
 
 /// The system's secondary text is too pale in light mode: about 3.9 to 1, where 4.5 to 1 is what most people with
@@ -52,7 +52,7 @@ extension View {
 
 extension View {
     /// Looks like a link. `readableText()` would otherwise take away its colour.
-    func linkStyle() -> some View { buttonStyle(.link).foregroundStyle(Color(nsColor: .linkColor)) }
+    func linkStyle() -> some View { buttonStyle(.link).foregroundStyle(Color.brand) }
 }
 
 extension Color {

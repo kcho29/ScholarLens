@@ -14,11 +14,8 @@ struct MarginaliaPane: View {
             if let active = annotations.first(where: { $0.id == session.activeAnnotationID }) {
                 VStack(spacing: 0) {
                     header(active)
-                    Divider()
-                    if !active.passage.isEmpty {
-                        passage(active)
-                        Divider()
-                    }
+                    if !active.passage.isEmpty { passage(active) }
+                    Hairline()
                     if active.kind.isAssistant {
                         ThreadDetail(annotation: active, session: session)
                     } else {
@@ -27,9 +24,9 @@ struct MarginaliaPane: View {
                 }
                 .id(active.id)
             } else if annotations.isEmpty, session.document.kind == .pptx {
-                ContentUnavailableView("No notes on presentations", systemImage: "highlighter", description: Text("Highlights and notes work in PDFs and articles. Ask about these slides under Document."))
+                EmptyPane("No notes on presentations", symbol: "highlighter", detail: "Highlights and notes work in PDFs and articles. Ask about these slides under Document.")
             } else if annotations.isEmpty {
-                ContentUnavailableView("No annotations yet", systemImage: "highlighter", description: Text("Select text in the document to highlight it, add a note or ask about it."))
+                EmptyPane("No annotations yet", symbol: "highlighter", detail: "Select text in the document to highlight it, add a note or ask about it.")
             } else {
                 AnnotationList(
                     annotations: annotations, lastOpened: lastOpened,
@@ -50,42 +47,51 @@ struct MarginaliaPane: View {
 
     private func header(_ annotation: Annotation) -> some View {
         HStack(spacing: Space.s) {
-            Button { session.activeAnnotationID = nil } label: { Label("Back to list", systemImage: "chevron.left").labelStyle(.iconOnly).frame(width: 20, height: 20) }
+            Button { session.activeAnnotationID = nil } label: { Label("Back to list", systemImage: "chevron.left").labelStyle(.iconOnly) }
                 .keyboardShortcut("[", modifiers: [.command, .option])
                 .help("Back to list (⌥⌘[)")
-            VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(annotation.kind.title).font(.paneTitle).lineLimit(1)
-                Text("Page \(annotation.page)").font(.meta).foregroundStyle(.secondary)
+                Text("Page \(annotation.page)").font(.meta).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer(minLength: 0)
-            Button("Show on page") { session.showAnnotation(annotation) }
+            Button { session.showAnnotation(annotation) } label: { Label("Show on page", systemImage: "text.viewfinder").labelStyle(.iconOnly) }
                 .keyboardShortcut("j", modifiers: .command)
-                .help("Go to this passage in the document (⌘J)")
-            Button { editor.delete(annotation.id) } label: { Label("Delete", systemImage: "trash").labelStyle(.iconOnly).frame(width: 20, height: 20) }
+                .help("Show on page (⌘J)")
+            Button { editor.delete(annotation.id) } label: { Label("Delete", systemImage: "trash").labelStyle(.iconOnly) }
                 .keyboardShortcut(.delete, modifiers: [.command, .option])
                 .help("Delete this annotation (⌥⌘⌫)")
         }
-        .buttonStyle(.borderless)
-        .padding(.horizontal, Space.m)
-        .padding(.vertical, Space.s)
+        .buttonStyle(ToolButtonStyle())
+        .padding(.horizontal, Space.s)
+        .frame(height: 40)
     }
 
+    /// The words this is about: two lines of them, or all after a click.
     private func passage(_ annotation: Annotation) -> some View {
-        VStack(alignment: .leading, spacing: Space.s) {
-            Button { showsPassage.toggle() } label: {
-                HStack {
-                    Text(showsPassage ? "Hide selection" : "Show selection")
-                    Spacer()
-                    Image(systemName: showsPassage ? "chevron.up" : "chevron.down").accessibilityHidden(true)
+        HStack(alignment: .top, spacing: Space.xs) {
+            Group {
+                if showsPassage {
+                    PassageText(text: annotation.passage)
+                } else {
+                    Text(annotation.passage).font(.passage).lineSpacing(2).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .foregroundStyle(.secondary)
-                .contentShape(.rect)
             }
-            .buttonStyle(.plain)
-            if showsPassage { PassageText(text: annotation.passage) }
+            .padding(.leading, 11)
+            .overlay(alignment: .leading) { RoundedRectangle(cornerRadius: 1.5).fill(annotation.markColor ?? Color.primary.opacity(0.25)).frame(width: 3) }
+            .contentShape(.rect)
+            .onTapGesture { if !showsPassage { showsPassage = true } }
+            Button { showsPassage.toggle() } label: {
+                Label(showsPassage ? "Hide selection" : "Show selection", systemImage: showsPassage ? "chevron.up" : "chevron.down")
+                    .labelStyle(.iconOnly)
+                    .font(.caption)
+            }
+            .buttonStyle(ToolButtonStyle(minWidth: 24))
+            .help(showsPassage ? "Show less of the passage" : "Show the whole passage")
         }
-        .padding(.horizontal, Space.m)
-        .padding(.vertical, Space.s)
+        .padding(.leading, Space.l)
+        .padding(.trailing, Space.s)
+        .padding(.bottom, Space.m)
     }
 
     private func note(_ annotation: Annotation) -> some View {
@@ -106,6 +112,8 @@ struct PassageText: View {
     var body: some View {
         ScrollView {
             Text(text)
+                .font(.passage)
+                .lineSpacing(2)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .onGeometryChange(for: CGFloat.self, of: \.size.height) { height = $0 }

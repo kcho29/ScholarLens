@@ -22,16 +22,15 @@ private struct DocumentChatContent: View {
     var body: some View {
         VStack(spacing: 0) {
             ChatHeader(canClear: !messages.isEmpty, onClear: chat.clear) {
-                Text(model.documents.first { $0.id == chat.documentID }?.name ?? session.document.name)
+                Text(model.documents.first { $0.id == chat.documentID }?.shortName ?? session.document.shortName)
             }
-            Divider()
+            Hairline()
             TranscriptView(
                 messages: messages, reply: reply, pageCount: DocumentChat.pageCount(of: session), onPage: { session.go(to: $0) },
                 onQuote: { session.pendingQuote = $0 }, onRetry: session.text == nil ? nil : { chat.answerAgain($0, in: session) }
             ) {
                 ChatInvitation(title: "Ask questions about this document", detail: "Answers use the pages that best match your question, or the sections you choose.")
             }
-            Divider()
             if let notice { ChatNotice(text: notice, symbol: "exclamationmark.triangle") }
             if !session.sections.isEmpty {
                 SectionPicker(sections: session.sections, chosen: Binding(get: { session.activeSections }, set: { chat.choose($0, in: session) }))

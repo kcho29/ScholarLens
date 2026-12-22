@@ -35,14 +35,13 @@ struct ProjectChatContent: View {
         let documents = model.documents(in: chat.projectID)
         VStack(spacing: 0) {
             ChatHeader(canClear: !messages.isEmpty, onClear: chat.clear) { header(count: documents.count) }
-            Divider()
+            Hairline()
             TranscriptView(
                 messages: messages, reply: reply, documents: chat.links, onDocumentPage: open,
                 onQuote: { session.pendingQuote = $0 }, onRetry: chat.answerAgain
             ) {
                 ChatInvitation(title: "Ask questions about your documents", detail: invitation)
             }
-            Divider()
             if let reading = chat.reading, reply.state == .waiting {
                 ChatNotice(text: "Reading \(min(reading.done + 1, reading.total)) of \(reading.total) documents…", symbol: "doc.text.magnifyingglass")
             } else if !chat.unreadable.isEmpty {
@@ -105,7 +104,7 @@ struct ProjectChatContent: View {
 
     private var invitation: String {
         "Every document here is searched, also those you have not opened."
-            + (model.settings.spoilerGuardInProjectChat ? " Spoiler Guard is on, so the ones you have started count only up to the page you have reached." : "")
+            + (model.settings.spoilerGuardInProjectChat ? "\nSpoiler Guard is on: only the pages you have read count." : "")
     }
 
     private func open(_ documentID: String, page: Int) {

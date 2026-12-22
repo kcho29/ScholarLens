@@ -52,34 +52,26 @@ struct SlidesContent: View {
         case .loading:
             ProgressView("Opening…").controlSize(.small)
         case let .failed(failure):
-            ContentUnavailableView {
-                Label(failure.title, systemImage: "exclamationmark.triangle")
-            } description: {
-                Text(failure.advice)
-            } actions: {
-                Button("Try again") { Task { await slides.open() } }
-                Button("Back to library") { model.closeReader() }
+            EmptyPane(failure.title, symbol: "exclamationmark.triangle", detail: failure.advice) {
+                HStack {
+                    Button("Try again") { Task { await slides.open() } }.buttonStyle(PrimaryButtonStyle())
+                    Button("Back to library") { model.closeReader() }.buttonStyle(SecondaryButtonStyle())
+                }
             }
         case .ready:
             VStack(spacing: 0) {
-                if !slides.isFullScreen {
-                    SlideControls(slides: slides)
-                        .padding(.horizontal, Space.m)
-                        .frame(height: 36)
-                        .background(.bar)
-                    Divider()
-                }
                 if slides.find.isPresented {
                     FindBar(find: slides.find, focusRequest: slides.findFieldFocus)
-                    Divider()
+                    Hairline()
                 }
                 SlideStage(slides: slides)
                     .overlay(alignment: .bottom) { if slides.isFullScreen { floatingControls } }
                 if !slides.isFullScreen, slides.slideCount > 0 {
-                    Divider()
+                    Hairline()
                     SlideStrip(slides: slides)
                 }
             }
+            .toolbar { if !slides.isFullScreen { SlidesToolbar(slides: slides) } }
             .onContinuousHover { _ in slides.idle.pointerMoved() }
         }
     }
