@@ -16,7 +16,7 @@ import Testing
     }
 
     /// Next and previous reach every page exactly once, in both directions.
-    @Test(arguments: PageLayout.allCases, 1...7)
+    @Test(arguments: PageLayout.allCases, 1...10)
     func turningVisitsEverySpread(layout: PageLayout, count: Int) {
         var page = 1, seen = Array(layout.spread(containing: 1, of: count)), starts = [1]
         while let next = layout.page(after: page, of: count) {
