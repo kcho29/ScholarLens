@@ -509,6 +509,15 @@ import Testing
         #expect(host.controller.overlays[0]?.content.marks.count == 10)
         // Only pages near the window have a view at all.
         #expect(host.controller.overlays.count < 15)
+        let overlay = try #require(host.controller.overlays[0])
+        func layers() -> [ObjectIdentifier] { overlay.subviews.flatMap { $0.layer?.sublayers ?? [] }.map(ObjectIdentifier.init) }
+        let drawn = layers(), clip = try #require(host.pdfView.documentView?.enclosingScrollView?.contentView)
+        #expect(!drawn.isEmpty)
+        for _ in 0..<10 {
+            clip.scroll(to: CGPoint(x: clip.bounds.minX, y: clip.bounds.minY + 10))
+            await host.wait(0.02)
+        }
+        #expect(host.controller.overlays[0] === overlay && layers() == drawn)
         host.pdfView.go(to: host.page(45))
         await host.until { host.controller.overlays[44] != nil }
         #expect(host.controller.overlays[44]?.content.marks.count == 10)
