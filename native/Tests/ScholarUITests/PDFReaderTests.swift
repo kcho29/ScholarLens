@@ -1,6 +1,7 @@
 import AppKit
 import PDFKit
 import ScholarCore
+import SwiftUI
 import Testing
 @testable import ScholarUI
 
@@ -417,6 +418,56 @@ import Testing
         reader.go(to: 7)
         await reader.open()
         #expect(session.currentPage == 7)
+    }
+
+    /// Through the real view: it opens, stays open, and follows the file when it is replaced.
+    @Test func theViewOpensAndFollowsAReplacedFile() async throws {
+        let model = AppModel(services: .stub())
+        await model.load()
+        let document = Document(name: "a.pdf", kind: .pdf)
+        try await model.importDocument(document, data: Data(contentsOf: TestPDF.numbered(5)))
+        model.setReadingPosition(3, for: document.id)
+        model.open(document)
+
+        struct Host: View {
+            let model: AppModel
+            var body: some View { if let session = model.reader { ReaderView(session: session).id(session.document.id).environment(model) } }
+        }
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 800, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: Host(model: model))
+        window.layoutIfNeeded()
+        try await wait { model.reader?.thumbnail != nil }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(model.reader?.thumbnail != nil)
+        #expect(model.reader?.pageCount == 5 && model.reader?.currentPage == 3)
+
+        try await model.replaceContents(of: document, with: Data(contentsOf: TestPDF.numbered(2)))
+        window.layoutIfNeeded()
+        try await wait { model.reader?.pageCount == 2 }
+        #expect(model.reader?.currentPage == 2)
+        window.contentView = nil
+        window.close()
+    }
+
+    /// A closed document must give its memory back.
+    @Test func closingReleasesTheDocument() async throws {
+        weak var reader: PDFReaderController?
+        weak var document: PDFDocument?
+        do {
+            let f = try await open(TestPDF.numbered(20))
+            f.reader.find.query = "page"
+            await f.reader.find.finished()
+            f.reader.pdfView.setCurrentSelection(f.reader.pdfView.document?.selectionForEntireDocument, animate: false)
+            f.reader.publishSelection()
+            reader = f.reader
+            document = f.reader.pdfView.document
+            f.reader.close()
+            f.reader.pdfView.removeFromSuperview()
+            f.window.close()
+        }
+        try await wait("The reader is still in memory") { reader == nil }
+        try await wait("The document is still in memory") { document == nil }
     }
 
     @Test func picturesTheCurrentPage() async throws {

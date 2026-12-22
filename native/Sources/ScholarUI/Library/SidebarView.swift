@@ -107,22 +107,27 @@ private struct ReaderSidebar: View {
     let session: ReaderSession
 
     var body: some View {
-        @Bindable var library = library
+        // Only PDFs have page thumbnails. The choice is kept for the next PDF.
+        let hasPages = session.document.kind == .pdf
+        let tab = library.readerTab == .pages && !hasPages ? .documents : library.readerTab
         VStack(spacing: 0) {
-            Picker("Sidebar", selection: $library.readerTab) {
+            Picker("Sidebar", selection: Binding(get: { tab }, set: { library.readerTab = $0 })) {
                 Text("Documents").tag(LibraryModel.ReaderTab.documents)
                 Text("Contents").tag(LibraryModel.ReaderTab.contents)
+                if hasPages { Text("Pages").tag(LibraryModel.ReaderTab.pages) }
             }
             .pickerStyle(.segmented)
             .labelsHidden()
             .padding(.horizontal, Space.m)
             .padding(.vertical, Space.s)
 
-            switch library.readerTab {
+            switch tab {
             case .documents: documents
             case .contents: ContentsList(session: session)
+            case .pages: PageThumbnails(session: session)
             }
         }
+        .frame(maxHeight: .infinity, alignment: .top)
     }
 
     private var documents: some View {

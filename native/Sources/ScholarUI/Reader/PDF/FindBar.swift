@@ -34,10 +34,6 @@ struct FindBar: View {
         .padding(.horizontal, Space.m)
         .padding(.vertical, 6)
         .background(.bar)
-        .onChange(of: focusRequest, initial: true) {
-            isFocused = true
-            // Command-F again selects what is there, once the field has focus.
-            Task { NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil) }
-        }
+        .onChange(of: focusRequest, initial: true) { isFocused = true }
     }
 }

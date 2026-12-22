@@ -7,6 +7,7 @@ struct PageThumbnails: View {
     var body: some View {
         if session.thumbnail == nil || session.pageCount == 0 {
             ContentUnavailableView("No pages", systemImage: "doc", description: Text("Pages appear here once the document is open."))
+                .frame(maxHeight: .infinity)
         } else {
             ScrollViewReader { proxy in
                 List(1...session.pageCount, id: \.self) { page in

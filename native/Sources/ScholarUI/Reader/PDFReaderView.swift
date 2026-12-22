@@ -14,8 +14,14 @@ private struct PDFReaderHost: View {
     @State private var reader: PDFReaderController?
 
     var body: some View {
-        Group {
-            if let reader { PDFReaderContent(reader: reader, session: session) } else { Color.clear }
+        // Not a Group: that would run these for each branch, and closing one would undo opening the other.
+        ZStack {
+            if let reader {
+                // SwiftUI can take the view down and put it back at once. The new reader has to be opened too.
+                PDFReaderContent(reader: reader, session: session).id(ObjectIdentifier(reader))
+            } else {
+                Color.clear
+            }
         }
         .onAppear { if reader == nil { reader = PDFReaderController(session: session, model: model) } }
         .onDisappear {

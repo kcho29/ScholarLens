@@ -22,7 +22,7 @@ public final class LibraryModel {
     }
 
     enum Picker: Equatable { case files(projectID: String?), folder, linkedFolder(projectID: String) }
-    enum ReaderTab { case documents, contents }
+    enum ReaderTab { case documents, contents, pages }
     struct Progress: Equatable {
         var done = 0
         var total = 0

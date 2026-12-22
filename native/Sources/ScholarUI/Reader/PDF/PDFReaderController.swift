@@ -391,6 +391,8 @@ final class PDFReaderController {
     func showFind() {
         find.isPresented = true
         findFieldFocus += 1
+        // Command-F again selects what is there, once the field has focus.
+        Task { [weak self] in (self?.pdfView.window?.firstResponder as? NSTextView)?.selectAll(nil) }
     }
 
     private func show(_ match: TextMatch) {
