@@ -104,8 +104,9 @@ public enum ContextBuilder {
         public var unreadable: [String]
     }
 
-    /// Context for a question about several documents. Each gets an equal share of `limit`; the ones that do
-    /// not fit are cut and supplemented with the passages that best match the question.
+    /// Context for a question about several documents. Each gets an equal share of `limit`, plus what shorter ones
+    /// leave over, which the web app wasted. The ones that do not fit are cut and supplemented with the passages that
+    /// best match the question.
     ///
     /// With `spoilerGuard`, a document with a last-read page stops at that page, for the excerpts too.
     public static func projectContext(_ documents: [DocumentSearch.Source], query: String, spoilerGuard: Bool = false, limit: Int = 20_000) -> ProjectContext {
@@ -118,7 +119,7 @@ public enum ContextBuilder {
         }
         let readable = visible.filter(\.text.hasText).map { (source: $0, text: UTF16Text(numbered($0.text))) }
         guard !readable.isEmpty else { return ProjectContext(text: "", unreadable: unreadable) }
-        let share = limit / readable.count
+        let share = share(of: limit, for: readable.map(\.text.count))
         var truncated: [DocumentSearch.Source] = []
         let parts = readable.map { source, text in
             if text.count <= share { return "--- \(source.name) ---\n\(text.string)" }
@@ -131,6 +132,17 @@ public enum ContextBuilder {
         return ProjectContext(text: context + unreadableNote(unreadable), unreadable: unreadable)
     }
 
+    /// The most any one document may take, so that together they fill `limit` or all fit.
+    private static func share(of limit: Int, for lengths: [Int]) -> Int {
+        var left = limit, waiting = lengths.count
+        for length in lengths.sorted() {
+            guard length <= left / waiting else { return left / waiting }
+            left -= length
+            waiting -= 1
+        }
+        return limit
+    }
+
     /// The web app sent the text without page numbers here, so the pages in the answers were guesses.
     private static func numbered(_ text: DocumentText) -> String {
         text.pages.count == 1 ? text.webFullText : labelled(text.pages.filter { !UTF16Text($0.text).trimmed().isEmpty })
@@ -140,12 +152,14 @@ public enum ContextBuilder {
 
     /// What the assistant needs to compare a passage with the other documents in the folder. The document being
     /// read stays limited to the text before the selection.
-    public static func crossReferenceContext(_ text: DocumentText, selection: String, page: Int, before: String? = nil, others: [DocumentSearch.Source]) -> String {
+    /// - Parameter name: Of the document being read. Without it models took one of the others for it.
+    public static func crossReferenceContext(_ text: DocumentText, name: String, selection: String, page: Int, before: String? = nil, others: [DocumentSearch.Source]) -> String {
         let matches = DocumentSearch.passages(about: selection, in: others)
         let excerpts = matches.isEmpty
             ? "The other documents in this folder do not mention this passage."
             : "Excerpts from the other documents in this folder:\n\n" + DocumentSearch.format(matches)
-        return spoilerSafeContext(text, selection: selection, page: page, before: before)
+        return "The reader is reading \"\(name)\". When you mention a page of another document, name that document beside it.\n\n"
+            + spoilerSafeContext(text, selection: selection, page: page, before: before)
             + "\n\n" + (others.isEmpty ? "There are no other documents in this folder." : excerpts)
             + unreadableNote(others.filter { !$0.text.hasText }.map(\.name))
     }

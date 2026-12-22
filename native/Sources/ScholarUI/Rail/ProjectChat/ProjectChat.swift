@@ -134,17 +134,15 @@ final class ProjectChat {
 
     // MARK: Links
 
-    /// Counts pages in the background, so that only pages that exist become links.
     func updateLinks() async {
         guard let app, app.chats[key]?.isEmpty == false else { return }
-        let documents = app.documents(in: projectID), store = app.services.store, extractor = app.services.extractor
-        let items = await Self.count(documents, at: { store.fileURL(for: $0) }, extractor)
+        let links = await app.linked(app.documents(in: projectID))
         guard !Task.isCancelled else { return }
-        links = LinkedDocuments(items)
+        self.links = links
         conversation.reply.link(to: links)
     }
 
-    private nonisolated static func count(_ documents: [Document], at url: @escaping @Sendable (Document) -> URL, _ extractor: any TextExtracting) async -> [LinkedDocuments.Item] {
+    fileprivate nonisolated static func count(_ documents: [Document], at url: @escaping @Sendable (Document) -> URL, _ extractor: any TextExtracting) async -> [LinkedDocuments.Item] {
         await Task.detached(priority: .utility) {
             var items: [LinkedDocuments.Item] = []
             for document in documents {
@@ -157,6 +155,14 @@ final class ProjectChat {
             }
             return items
         }.value
+    }
+}
+
+extension AppModel {
+    /// Counts pages in the background, so that only pages that exist become links.
+    func linked(_ documents: [Document], home: String? = nil) async -> LinkedDocuments {
+        let store = services.store
+        return LinkedDocuments(await ProjectChat.count(documents, at: { store.fileURL(for: $0) }, services.extractor), home: home)
     }
 }
 

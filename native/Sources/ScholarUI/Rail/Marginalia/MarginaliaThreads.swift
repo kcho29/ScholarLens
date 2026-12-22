@@ -103,7 +103,7 @@ final class MarginaliaThreads {
         if thread.kind == .assistant(.crossReference) {
             others = try await extractor.sources(for: app.documents.filter { $0.projectID == document.projectID && $0.id != documentID }, at: { store.fileURL(for: $0) })
         }
-        let context = await Self.context(for: thread, text: text, others: others)
+        let context = await Self.context(for: thread, name: document.name, text: text, others: others)
         try Task.checkCancellation()
         // Read again, for the messages as they are now.
         guard let messages = annotation(id, in: documentID)?.messages else { throw CancellationError() }
@@ -115,9 +115,9 @@ final class MarginaliaThreads {
     }
 
     /// Off the main thread: comparing with a whole folder takes a while.
-    private nonisolated static func context(for thread: Annotation, text: DocumentText, others: [DocumentSearch.Source]?) async -> String {
+    private nonisolated static func context(for thread: Annotation, name: String, text: DocumentText, others: [DocumentSearch.Source]?) async -> String {
         if let others {
-            ContextBuilder.crossReferenceContext(text, selection: thread.text, page: thread.page, before: thread.before, others: others)
+            ContextBuilder.crossReferenceContext(text, name: name, selection: thread.text, page: thread.page, before: thread.before, others: others)
         } else {
             ContextBuilder.spoilerSafeContext(text, selection: thread.text, page: thread.page, before: thread.before)
         }

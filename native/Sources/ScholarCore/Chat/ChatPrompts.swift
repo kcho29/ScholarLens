@@ -88,7 +88,9 @@ enum ChatPrompts {
             OUTPUT FORMAT (you MUST follow this EXACTLY — no other format is acceptable):
             <evaluation>[Your assessment of the student's prior knowledge based on their answer. Summarize: what they know well, gaps in knowledge, and recommended difficulty calibration.]</evaluation>
             <response>[Your diagnostic question(s) OR your acknowledgment of their answer and transition message.]</response>
-            <status>[Output "CONTINUE" if you still need the student's answer, or "DIAGNOSTIC_COMPLETE" once you have assessed their baseline.]</status>
+            <status>CONTINUE</status>
+
+            In <status>, write one word only: CONTINUE while you still need the student's answer, or DIAGNOSTIC_COMPLETE once the student has answered and you have assessed their baseline.
 
             IMPORTANT:
             - The user can ONLY see the content inside <response> tags.
@@ -128,7 +130,9 @@ enum ChatPrompts {
             OUTPUT FORMAT (you MUST follow this EXACTLY — no other format is acceptable):
             <evaluation>[Your chain-of-thought analysis of the user's last answer. Include: what they got right, what they missed, and a checklist of what remains to be tested in this chunk. Previous State: \(evaluation ?? "None")]</evaluation>
             <response>[Your next question, hint, or feedback to the user. Always end with a clear question if the chunk is not yet mastered.]</response>
-            <status>[Output exactly "CONTINUE" if more questions remain, or "CHUNK_MASTERED" if the user has demonstrated sufficient understanding.]</status>
+            <status>CONTINUE</status>
+
+            In <status>, write one word only: CONTINUE if more questions remain, or CHUNK_MASTERED if the user has demonstrated sufficient understanding.
 
             IMPORTANT:
             - The user can ONLY see the content inside <response> tags.

@@ -60,7 +60,7 @@ public struct LiveChatService: ChatService {
                 if let visible = parser.append(delta) { onPartial(visible) }
             }
             var reply = parser.finish()
-            reply.status = turn.accepted(reply.status)
+            reply.status = turn.status(of: reply)
             reply.isCutOff = result.hitLimit
             if reply.content.isEmpty, reply.status == .continue { throw result.emptyError }
             if !reply.content.isEmpty { onPartial(reply.content) }
