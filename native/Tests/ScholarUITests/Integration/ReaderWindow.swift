@@ -104,6 +104,22 @@ final class ReaderWindow {
         return find(host, 0)
     }
 
+    /// Every text SwiftUI shows, as assistive software reads it.
+    func texts() -> [String] {
+        func value(_ object: NSObject, _ name: String) -> Any? {
+            let selector = NSSelectorFromString(name)
+            return object.responds(to: selector) ? object.perform(selector)?.takeUnretainedValue() : nil
+        }
+        func collect(_ element: Any, _ depth: Int) -> [String] {
+            guard depth < 60, let object = element as? NSObject else { return [] }
+            let own = [value(object, "accessibilityLabel") as? String, value(object, "accessibilityValue") as? String].compactMap(\.self).filter { !$0.isEmpty }
+            if object is NSCell || String(describing: Swift.type(of: object)).hasPrefix("PDF") { return own }
+            return own + (value(object, "accessibilityChildren") as? [Any] ?? []).flatMap { collect($0, depth + 1) }
+        }
+        return collect(host, 0)
+    }
+    func shows(_ text: String) -> Bool { texts().contains { $0.contains(text) } }
+
     /// Presses a control. False when there is none.
     @discardableResult
     func press(_ label: String) async -> Bool {
