@@ -46,6 +46,31 @@ import Testing
         #expect(changes.removed.map(\.name) == ["Café.pdf"])
     }
 
+    @Test func noticesFilesSavedAgain() throws {
+        let edited = try folder.write("1", to: "edited.txt")
+        let swapped = try folder.write("1", to: "swapped.txt")
+        try folder.write("1", to: "same.txt")
+        var existing = try FolderScanner.scan(folder.url).map { $0.document(projectID: "p") }
+        existing[0].name = "Renamed in the app"
+        // Same name as a file, but added by hand.
+        existing.append(Document(name: "edited.txt", kind: .text, projectID: "p"))
+        let size: (Document) -> Int64? = { _ in 1 }
+        #expect(FolderScanner.changes(from: try FolderScanner.scan(folder.url), existing: existing, storedSize: size).isEmpty)
+
+        func set(_ date: Date, on url: URL) throws {
+            try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: url.path(percentEncoded: false))
+        }
+        try set(.now.addingTimeInterval(60), on: edited)
+        let date = existing[2].addedAt
+        try Data("longer".utf8).write(to: swapped)
+        try set(date, on: swapped)
+
+        let changes = FolderScanner.changes(from: try FolderScanner.scan(folder.url), existing: existing, storedSize: size)
+        #expect(changes.added.isEmpty && changes.removed.isEmpty)
+        #expect(changes.changed.map(\.document.id) == [existing[0].id, existing[2].id])
+        #expect(changes.changed.map(\.file.name) == ["edited.txt", "swapped.txt"])
+    }
+
     @Test func namesMatchAcrossUnicodeForms() throws {
         try folder.write("x", to: "Cafe\u{301}.pdf")
         let existing = [Document(name: "Caf\u{e9}.pdf", kind: .pdf, sourceName: "Caf\u{e9}.pdf")]
@@ -77,5 +102,7 @@ import Testing
     @Test func aBrokenLinkIsNotTakenForARemovedFile() throws {
         try FileManager.default.createSymbolicLink(at: folder.url.appending(path: "link.pdf"), withDestinationURL: folder.url.appending(path: "missing.pdf"))
         #expect(try FolderScanner.scan(folder.url).map(\.name) == ["link.pdf"])
+        let existing = [Document(name: "link.pdf", kind: .pdf, addedAt: .distantPast, sourceName: "link.pdf")]
+        #expect(FolderScanner.changes(from: try FolderScanner.scan(folder.url), existing: existing).isEmpty)
     }
 }
