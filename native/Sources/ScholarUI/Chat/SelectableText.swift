@@ -82,6 +82,7 @@ final class ChatTextView: NSTextView, NSTextViewDelegate {
     var openAddress: (URL) -> Void = { _ in }
     private var parts: [NSAttributedString] = []
     private var measured: (width: CGFloat?, size: CGSize)?
+    private var isMeasuring = false
 
     static func make() -> ChatTextView {
         let storage = NSTextStorage(), layout = ChatLayoutManager(), container = NSTextContainer(size: CGSize(width: 100, height: CGFloat.greatestFiniteMagnitude))
@@ -145,6 +146,9 @@ final class ChatTextView: NSTextView, NSTextViewDelegate {
     func measure(width: CGFloat?, hugging: Bool = false) -> CGSize {
         if let measured, measured.width == width { return measured.size }
         guard let layoutManager, let textContainer else { return .zero }
+        // A new container size makes the text view set its frame again, which must not measure in turn.
+        isMeasuring = true
+        defer { isMeasuring = false }
         let target = width ?? 100_000
         if textContainer.size.width != target { textContainer.size.width = target }
         layoutManager.ensureLayout(for: textContainer)
@@ -167,15 +171,27 @@ final class ChatTextView: NSTextView, NSTextViewDelegate {
         }
         let size = CGSize(width: min(target, right.rounded(.up)), height: bottom.rounded(.up))
         measured = (width, size)
+        // SwiftUI may only have wondered, and keep the frame as it is.
+        needsLayout = true
         return size
     }
 
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
-        // The last size asked about is not always the one given.
-        guard newSize.width > 0, let measured else { return }
-        let fits = measured.width.map { abs($0 - newSize.width) < 1 } ?? true
-        if !fits, abs(measured.size.width - newSize.width) >= 1 { _ = measure(width: newSize.width, hugging: true) }
+        fitFrame()
+    }
+
+    override func layout() {
+        super.layout()
+        fitFrame()
+    }
+
+    /// The last size asked about is not always the one given.
+    private func fitFrame() {
+        let width = frame.width
+        guard !isMeasuring, width > 0, let measured else { return }
+        let fits = measured.width.map { abs($0 - width) < 1 } ?? true
+        if !fits, abs(measured.size.width - width) >= 1 { _ = measure(width: width, hugging: true) }
     }
 
     // MARK: Selection

@@ -43,6 +43,8 @@ import Testing
         #expect(await eventually { w.annotations.first?.messages.count == 2 })
         await w.wait(0.5)
         w.snapshot("window-thread")
+        // The panel has just slid in, and text must not keep the width it had meanwhile.
+        for text in w.views(ChatTextView.self) { #expect((text.textContainer?.size.width ?? .infinity) < text.frame.width + 1) }
 
         // The page in the answer leads there.
         let text = try #require(w.views(NSTextView.self).first { $0.string.contains("See") })

@@ -167,7 +167,7 @@ final class ReaderWindow {
     /// Writes a picture when SCHOLARLENS_SNAPSHOTS names a folder.
     func snapshot(_ name: String) {
         guard let folder = ProcessInfo.processInfo.environment["SCHOLARLENS_SNAPSHOTS"], let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
-        host.cacheDisplay(in: host.bounds, to: bitmap)
+        window.effectiveAppearance.performAsCurrentDrawingAppearance { host.cacheDisplay(in: host.bounds, to: bitmap) }
         try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: folder).appendingPathComponent(name + ".png"))
     }
 }
