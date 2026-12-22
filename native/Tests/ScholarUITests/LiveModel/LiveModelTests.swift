@@ -147,12 +147,18 @@ import Testing
             let title = "Tutor, \(depth.rawValue), \(answersWell ? "good" : "bad") answers"
             var answers = 0, trail: [String] = []
             let bad = ["I don't know.", "It reads the whole book again at every token.", "No idea, sorry.", "I think the model averages everything it has seen."]
-            while driver.session?.isUnderWay == true, answers < (answersWell ? 30 : 12) {
+            while driver.session?.isUnderWay == true, answers < 30 {
                 try await lab.finish(driver.conversation.reply, "\(title): \(driver.session?.phase.rawValue ?? "") \(driver.session?.currentChunk ?? 0), after \(answers) answers")
                 guard let tutor = driver.session, tutor.isUnderWay else { break }
                 if case .failed = driver.conversation.reply.state { Issue.record("The tutor failed"); break }
                 Live.log("\n<details>\(tutor.messages.last { $0.role == .assistant }?.raw ?? "")</details>")
                 trail.append("\(tutor.phase == .diagnostic ? "D" : "S\(tutor.currentChunk + 1)")")
+                // A reader who has had enough of a section.
+                if tutor.canSkipSection, trail.suffix(8).count == 8, Set(trail.suffix(8)).count == 1 {
+                    trail.append("skipped")
+                    driver.skipSection()
+                    continue
+                }
                 let question = tutor.messages.last?.content ?? ""
                 let answer = answersWell ? try await student(lab, question, tutor) : bad[answers % bad.count]
                 Live.log("\n> STUDENT: \(answer)")
