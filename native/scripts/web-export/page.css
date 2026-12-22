@@ -1,0 +1,15 @@
+:root { color-scheme: light dark; font: 15px/1.5 system-ui, sans-serif; }
+body { margin: 0; }
+main { max-width: 40rem; margin: 3rem auto; padding: 0 1.5rem; }
+h1 { font-size: 1.5rem; }
+h2 { font-size: 1.1rem; margin-top: 2rem; }
+.quiet { opacity: .75; }
+code { overflow-wrap: anywhere; }
+table { border-collapse: collapse; }
+th { text-align: left; font-weight: normal; padding: .2rem 2rem .2rem 0; }
+td { text-align: right; font-variant-numeric: tabular-nums; }
+label { display: block; margin: 1rem 0; }
+button { font: inherit; padding: .3rem 1rem; }
+progress { display: block; width: 100%; margin-top: 1rem; }
+.problem { font-weight: 600; }
+[hidden] { display: none; }
