@@ -44,6 +44,7 @@ struct QuickOpenView: View {
         .frame(maxHeight: .infinity, alignment: .top)
         .background(Color.panel)
         .readableText()
+        .environment(model.app)
     }
 
     private var list: some View {
@@ -90,12 +91,15 @@ private struct QuickOpenRow: View {
     var body: some View {
         Button(action: action) {
             HStack(alignment: itemAlignment, spacing: 10) {
-                Image(systemName: symbol)
-                    .font(.system(size: 11))
-                    .foregroundStyle(tile == nil ? AnyShapeStyle(secondary) : AnyShapeStyle(.white))
-                    .frame(width: 22, height: 22)
-                    .background(tile ?? .primary.opacity(0.07), in: .rect(cornerRadius: 5, style: .continuous))
-                    .accessibilityHidden(true)
+                Group {
+                    if let document {
+                        DocumentCover(document: document, width: 20)
+                    } else {
+                        Image(systemName: symbol).foregroundStyle(secondary)
+                    }
+                }
+                .frame(width: 24, height: 26)
+                .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .firstTextBaseline, spacing: Space.s) {
                         // The project gives way to a long title.
@@ -121,17 +125,17 @@ private struct QuickOpenRow: View {
                 }
             }
             .foregroundStyle(primary)
-            .padding(.horizontal, 10).padding(.vertical, 7)
+            .padding(.horizontal, 10).padding(.vertical, 5)
             .contentShape(Rectangle())
-            .background(isSelected ? Color.brandFill : .clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .background(isSelected ? Color.brand.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
-    private var primary: Color { isSelected ? Color.white : .primary }
-    private var secondary: Color { isSelected ? Color.white.opacity(0.9) : .secondaryText }
+    private var primary: Color { .primary }
+    private var secondary: Color { .secondaryText }
 
     private var title: Text {
         item.matches.isEmpty ? Text(item.title) : Text(stressed(item.title, item.matches, plain: primary))
@@ -172,10 +176,9 @@ private struct QuickOpenRow: View {
         }
     }
 
-    /// The colour of the document's cover.
-    private var tile: Color? {
+    private var document: Document? {
         switch item.target {
-        case .document(let document), .passage(let document, _, _), .unsearchable(let document, _): document.kind.coverColor
+        case .document(let document), .passage(let document, _, _), .unsearchable(let document, _): document
         default: nil
         }
     }

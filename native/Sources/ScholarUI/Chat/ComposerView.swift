@@ -76,12 +76,12 @@ public struct ComposerView: View {
                     }
                     .padding(.vertical, 4)
                 if isAnswering {
-                    Button(action: onStop) { Label("Stop", systemImage: "stop.circle.fill").labelStyle(.iconOnly).font(.system(size: 24)) }
+                    Button(action: onStop) { Label("Stop", systemImage: "stop.circle.fill").labelStyle(.iconOnly).font(.system(size: 22)) }
                         .keyboardShortcut(".", modifiers: .command)
                         .help("Stop answering (⌘.)")
                         .menuAction(.stopAnswering, run: onStop)
                 } else {
-                    Button(action: send) { Label("Send", systemImage: "arrow.up.circle.fill").labelStyle(.iconOnly).font(.system(size: 24)) }
+                    Button(action: send) { Label("Send", systemImage: "arrow.up.circle.fill").labelStyle(.iconOnly).font(.system(size: 22)) }
                         .foregroundStyle(canSend ? AnyShapeStyle(Color.brand) : AnyShapeStyle(.tertiary))
                         .disabled(!canSend)
                         .help("Send (Return). Shift-Return adds a line.")
@@ -92,9 +92,8 @@ public struct ComposerView: View {
         .padding(.leading, Space.m)
         .padding(.trailing, 7)
         .padding(.vertical, 7)
-        .background(Color(nsColor: .textBackgroundColor), in: .rect(cornerRadius: 12, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(isFocused ? AnyShapeStyle(Color.brand.opacity(0.7)) : AnyShapeStyle(.primary.opacity(0.16))) }
-        .shadow(color: .black.opacity(0.06), radius: 4, y: 1)
+        .background(Color(nsColor: .textBackgroundColor), in: .rect(cornerRadius: 10, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(isFocused ? AnyShapeStyle(Color.brand.opacity(0.7)) : AnyShapeStyle(.primary.opacity(0.16))) }
         .padding(Space.m)
     }
 }

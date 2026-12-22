@@ -35,16 +35,18 @@ struct TutorSetupView: View {
             goal
             VStack(alignment: .leading, spacing: Space.s) {
                 if let problem { InlineError(message: problem) }
-                HStack(spacing: Space.s) {
-                    Button("Start session", action: start)
+                VStack(alignment: .leading, spacing: Space.s) {
+                    Button(action: start) { Text("Start session").frame(maxWidth: .infinity) }
                         .controlSize(.large)
                         .buttonStyle(PrimaryButtonStyle())
                         .keyboardShortcut(.return, modifiers: .command)
                         .help("Start session (⌘Return)")
                         .disabled(reader.text == nil)
                     if reader.text == nil {
-                        ProgressView().controlSize(.small)
-                        Text("Waiting for the document’s text…").font(.meta).foregroundStyle(.secondary)
+                        HStack(spacing: Space.s) {
+                            ProgressView().controlSize(.small)
+                            Text("Waiting for the document’s text…").font(.meta).foregroundStyle(.secondary)
+                        }
                     }
                 }
             }
@@ -92,25 +94,29 @@ struct TutorSetupView: View {
 
     private var sectionList: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: Space.xs) {
+            LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(reader.sections.enumerated()), id: \.offset) { index, section in
                     Toggle(isOn: isChosen(index)) {
                         HStack(spacing: Space.s) {
                             Text(section.title).lineLimit(1).help(section.title)
                             Spacer(minLength: 0)
                             Text(section.startPage == section.endPage ? "\(section.startPage)" : "\(section.startPage)-\(section.endPage)")
+                                .font(.meta)
                                 .foregroundStyle(.secondary)
                                 .monospacedDigit()
                                 .accessibilityLabel("Pages \(section.startPage) to \(section.endPage)")
                         }
                     }
-                    .padding(.leading, CGFloat(min(max(section.level, 0), 5)) * Space.m)
+                    .frame(height: 24)
+                    .padding(.leading, CGFloat(min(max(section.level, 0), 5)) * 14)
                 }
             }
             .toggleStyle(.checkbox)
-            .padding(Space.s)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
         }
-        .frame(height: min(CGFloat(reader.sections.count) * 20 + 2 * Space.s, 180))
+        // Whole rows, so that none is cut in half.
+        .frame(height: CGFloat(min(reader.sections.count, 8)) * 24 + (reader.sections.count > 8 ? 6 : 12))
         .clipShape(.rect(cornerRadius: 8, style: .continuous))
         .fieldFrame()
     }
@@ -124,8 +130,6 @@ struct TutorSetupView: View {
     private var depth: some View {
         Field("Depth", note: setup.depth.explanation) {
             PaneTabs(label: "Depth", items: TutorDepth.allCases.map { .init($0.rawValue, $0) }, selection: $setup.depth)
-                .padding(3)
-                .background(.primary.opacity(0.05), in: .rect(cornerRadius: 10, style: .continuous))
         }
     }
 

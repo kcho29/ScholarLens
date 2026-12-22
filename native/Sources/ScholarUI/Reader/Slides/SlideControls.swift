@@ -1,23 +1,12 @@
 import SwiftUI
 
-/// Shown as a bar above the slide and floating in full screen.
+/// One row, floating over the slide in full screen.
 struct SlideControls: View {
     let slides: SlidesController
 
     var body: some View {
         HStack(spacing: 2) {
-            HStack(spacing: 2) {
-                Button("Previous slide", systemImage: "chevron.left") { slides.previousSlide() }
-                    .help("Previous slide (← or ⌥⌘←)")
-                    .disabled(!slides.canGoBack)
-                Text(slides.slide == nil ? "No slides" : "Slide \(slides.number) of \(slides.slideCount)")
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .frame(minWidth: 110)
-                Button("Next slide", systemImage: "chevron.right") { slides.nextSlide() }
-                    .help("Next slide (→ or ⌥⌘→)")
-                    .disabled(!slides.canGoForward)
-            }
+            SlideNumberControls(slides: slides)
             Spacer(minLength: 0)
             Button("Find", systemImage: "magnifyingglass") { slides.find.isPresented ? slides.find.close() : slides.showFind() }
                 .help("Find in document (⌘F)")
@@ -26,6 +15,41 @@ struct SlideControls: View {
         }
         .labelStyle(.iconOnly)
         .buttonStyle(ToolButtonStyle())
+    }
+}
+
+/// The same controls in the title bar of the window.
+struct SlidesToolbar: ToolbarContent {
+    let slides: SlidesController
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .principal) { SlideNumberControls(slides: slides).labelStyle(.iconOnly).buttonStyle(ToolButtonStyle()) }
+        ToolbarItemGroup(placement: .primaryAction) {
+            Toggle("Find", systemImage: "magnifyingglass", isOn: Binding(get: { slides.find.isPresented }, set: { $0 ? slides.showFind() : slides.find.close() }))
+                .help("Find in document (⌘F)")
+            Button("Full screen", systemImage: "arrow.up.left.and.arrow.down.right") { slides.toggleFullScreen() }
+                .help("Full screen (F)")
+        }
+        ToolbarGap()
+    }
+}
+
+private struct SlideNumberControls: View {
+    let slides: SlidesController
+
+    var body: some View {
+        HStack(spacing: 2) {
+            Button("Previous slide", systemImage: "chevron.left") { slides.previousSlide() }
+                .help("Previous slide (← or ⌥⌘←)")
+                .disabled(!slides.canGoBack)
+            Text(slides.slide == nil ? "No slides" : "Slide \(slides.number) of \(slides.slideCount)")
+                .monospacedDigit()
+                .lineLimit(1)
+                .frame(minWidth: 110)
+            Button("Next slide", systemImage: "chevron.right") { slides.nextSlide() }
+                .help("Next slide (→ or ⌥⌘→)")
+                .disabled(!slides.canGoForward)
+        }
     }
 }
 
@@ -52,7 +76,7 @@ struct SlideStrip: View {
             .onChange(of: slides.number) { proxy.scrollTo(slides.number, anchor: .center) }
         }
         .frame(height: 82)
-        .background(.bar)
+        .background(Color.panel)
     }
 }
 

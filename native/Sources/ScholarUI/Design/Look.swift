@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-// The app's own look: library green for what can be acted on, a serif for the names and words of papers, and a desk
-// that is darker than the page, so that the page is always the brightest thing in the window.
+// The app's look: neutral greys, one ink blue for what can be acted on, and a serif only for words quoted from papers.
+// The desk is darker than the page, so the page is the brightest thing in the window and its figures bring the colour.
 
 extension NSColor {
     private static func adaptive(_ name: String, light: (CGFloat, CGFloat, CGFloat), dark: (CGFloat, CGFloat, CGFloat)) -> NSColor {
@@ -14,17 +14,17 @@ extension NSColor {
         }
     }
 
-    /// The green of old library bindings. Dark enough on white, and light enough on black, to be read as text.
-    static let brand = adaptive("brand", light: (24, 96, 80), dark: (116, 198, 172))
+    /// Ink blue. Dark enough on white, and light enough on black, to be read as text.
+    static let brand = adaptive("brand", light: (43, 87, 201), dark: (138, 171, 255))
     /// A filled button: white text stays readable on it in both looks.
-    static let brandFill = adaptive("brandFill", light: (24, 96, 80), dark: (36, 118, 98))
+    static let brandFill = adaptive("brandFill", light: (43, 87, 201), dark: (53, 99, 214))
     /// What pages lie on.
-    static let desk = adaptive("desk", light: (228, 231, 230), dark: (24, 27, 26))
+    static let desk = adaptive("desk", light: (226, 226, 230), dark: (20, 20, 21))
     /// The side panel and other surfaces beside the page.
-    static let panel = adaptive("panel", light: (250, 251, 251), dark: (33, 36, 35))
+    static let panel = adaptive("panel", light: (247, 247, 248), dark: (35, 35, 37))
     /// The list of documents: white, like the pages in it.
-    static let sheet = adaptive("sheet", light: (255, 255, 255), dark: (28, 31, 30))
-    static let sidebar = adaptive("sidebar", light: (240, 243, 242), dark: (38, 42, 41))
+    static let sheet = adaptive("sheet", light: (255, 255, 255), dark: (28, 28, 30))
+    static let sidebar = adaptive("sidebar", light: (239, 239, 241), dark: (40, 40, 42))
 }
 
 extension Color {
@@ -38,11 +38,11 @@ extension Color {
 
 extension Font {
     /// The name of a document.
-    static let documentTitle = Font.system(.body, design: .serif, weight: .medium)
+    static let documentTitle = Font.body.weight(.medium)
     /// Words quoted from a document.
     static let passage = Font.system(.body, design: .serif)
     /// Names a screen or an empty pane.
-    static let screenTitle = Font.system(.title2, design: .serif, weight: .medium)
+    static let screenTitle = Font.title3.weight(.semibold)
 }
 
 /// A small control in a bar: quiet until the pointer is over it, tinted while it is on.
@@ -63,7 +63,7 @@ struct ToolButtonStyle: ButtonStyle {
             configuration.label
                 .foregroundStyle(isOn ? AnyShapeStyle(Color.brand) : AnyShapeStyle(.primary.opacity(isEnabled ? 0.78 : 0.28)))
                 .frame(minWidth: minWidth, minHeight: 28)
-                .background(fill, in: .rect(cornerRadius: 7, style: .continuous))
+                .background(fill, in: .rect(cornerRadius: 6, style: .continuous))
                 .contentShape(.rect)
                 .onHover { isHovering = $0 }
         }
@@ -100,7 +100,7 @@ struct BarDivider: View {
     var body: some View { Divider().frame(height: 16).padding(.horizontal, Space.xs) }
 }
 
-/// Switches between the faces of a pane. All are the same width, so that none moves when another is chosen.
+/// Switches between the faces of a pane.
 struct PaneTabs<Value: Hashable>: View {
     struct Item {
         let value: Value
@@ -111,35 +111,14 @@ struct PaneTabs<Value: Hashable>: View {
     let label: String
     let items: [Item]
     @Binding var selection: Value
-    @Namespace private var space
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        HStack(spacing: 2) {
-            ForEach(items, id: \.value) { item in
-                let isChosen = item.value == selection
-                Button { selection = item.value } label: {
-                    Text(item.title)
-                        .font(.callout.weight(isChosen ? .semibold : .regular))
-                        .foregroundStyle(isChosen ? AnyShapeStyle(Color.brand) : AnyShapeStyle(SecondaryText()))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 28)
-                        .background {
-                            if isChosen {
-                                RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.brand.opacity(0.13))
-                                    .matchedGeometryEffect(id: "chosen", in: space)
-                            }
-                        }
-                        .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(isChosen ? .isSelected : [])
-            }
+        Picker(label, selection: $selection) {
+            ForEach(items, id: \.value) { Text($0.title).tag($0.value) }
         }
-        .animation(reduceMotion ? nil : .snappy(duration: 0.18), value: selection)
-        .accessibilityElement(children: .contain)
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .frame(maxWidth: .infinity)
         .accessibilityLabel(label)
     }
 }
@@ -161,10 +140,8 @@ struct EmptyPane<Actions: View>: View {
     var body: some View {
         VStack(spacing: Space.s) {
             Image(systemName: symbol)
-                .font(.system(size: 22, weight: .light))
-                .foregroundStyle(Color.brand)
-                .frame(width: 52, height: 52)
-                .background(Color.brand.opacity(0.1), in: .circle)
+                .font(.system(size: 28, weight: .light))
+                .foregroundStyle(.tertiary)
                 .padding(.bottom, Space.xs)
                 .accessibilityHidden(true)
             Text(title).font(.screenTitle)
@@ -172,60 +149,22 @@ struct EmptyPane<Actions: View>: View {
             actions.padding(.top, Space.s)
         }
         .multilineTextAlignment(.center)
-        .frame(maxWidth: 380)
+        .frame(maxWidth: 300)
         .padding(Space.l)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // A little above the middle, where the eye rests.
+        .padding(.bottom, 48)
     }
 }
 
 /// The one thing to do next.
-struct PrimaryButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View { Face(configuration: configuration) }
-
-    private struct Face: View {
-        let configuration: Configuration
-        @Environment(\.isEnabled) private var isEnabled
-        @Environment(\.controlSize) private var size
-        @State private var isHovering = false
-
-        var body: some View {
-            configuration.label
-                .fontWeight(.medium)
-                .foregroundStyle(.white)
-                .padding(.horizontal, size == .large ? 18 : 14)
-                .frame(minHeight: size == .large ? 34 : 28)
-                .background(Color.brandFill, in: shape)
-                .overlay { shape.fill(.white.opacity(configuration.isPressed ? 0 : isHovering ? 0.1 : 0)) }
-                .overlay { shape.fill(.black.opacity(configuration.isPressed ? 0.18 : 0)) }
-                .contentShape(shape)
-                .opacity(isEnabled ? 1 : 0.45)
-                .onHover { isHovering = $0 }
-        }
-
-        private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 8, style: .continuous) }
-    }
+struct PrimaryButtonStyle: PrimitiveButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { Button(configuration).buttonStyle(.borderedProminent).tint(.brandFill) }
 }
 
 /// Any other thing to do.
-struct SecondaryButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View { Face(configuration: configuration) }
-
-    private struct Face: View {
-        let configuration: Configuration
-        @Environment(\.isEnabled) private var isEnabled
-        @State private var isHovering = false
-
-        var body: some View {
-            configuration.label
-                .foregroundStyle(.primary)
-                .padding(.horizontal, Space.m)
-                .frame(minHeight: 28)
-                .background(.primary.opacity(configuration.isPressed ? 0.16 : isHovering ? 0.1 : 0.06), in: .rect(cornerRadius: 8, style: .continuous))
-                .contentShape(.rect)
-                .opacity(isEnabled ? 1 : 0.45)
-                .onHover { isHovering = $0 }
-        }
-    }
+struct SecondaryButtonStyle: PrimitiveButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { Button(configuration).buttonStyle(.bordered) }
 }
 
 extension View {

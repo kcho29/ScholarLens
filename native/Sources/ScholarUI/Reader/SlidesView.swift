@@ -60,9 +60,6 @@ struct SlidesContent: View {
             }
         case .ready:
             VStack(spacing: 0) {
-                if !slides.isFullScreen {
-                    ReaderBar { SlideControls(slides: slides) }
-                }
                 if slides.find.isPresented {
                     FindBar(find: slides.find, focusRequest: slides.findFieldFocus)
                     Hairline()
@@ -74,6 +71,7 @@ struct SlidesContent: View {
                     SlideStrip(slides: slides)
                 }
             }
+            .toolbar { if !slides.isFullScreen { SlidesToolbar(slides: slides) } }
             .onContinuousHover { _ in slides.idle.pointerMoved() }
         }
     }

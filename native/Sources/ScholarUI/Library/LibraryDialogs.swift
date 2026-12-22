@@ -176,8 +176,8 @@ struct LinkSheet: View {
                     .disabled(work != nil || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
-        .padding(24)
-        .frame(width: 460)
+        .padding(20)
+        .frame(width: 420)
         .background(Color.panel)
         .tint(.brand)
         .onAppear { isAddressFocused = true }

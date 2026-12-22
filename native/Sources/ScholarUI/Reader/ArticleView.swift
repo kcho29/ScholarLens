@@ -57,7 +57,7 @@ struct ArticleContentView: View {
         } else {
             let isReady = article.phase == .ready
             VStack(spacing: 0) {
-                ReaderBar { ArticleControls(article: article) }.disabled(!isReady)
+                if article.isFullScreen { ReaderBar { ArticleControls(article: article) }.disabled(!isReady) }
                 if article.find.isPresented {
                     FindBar(find: article.find, focusRequest: article.findFieldFocus)
                     Hairline()
@@ -67,6 +67,7 @@ struct ArticleContentView: View {
                     .opacity(isReady ? 1 : 0)
                     .overlay { if !isReady { ProgressView("Opening…").controlSize(.small) } }
             }
+            .toolbar { if isReady, !article.isFullScreen { ArticleToolbar(article: article) } }
         }
     }
 }

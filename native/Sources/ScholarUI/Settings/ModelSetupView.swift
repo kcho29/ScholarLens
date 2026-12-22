@@ -14,15 +14,7 @@ struct ModelSetupView: View {
         let manager = app.modelManager
         ScrollView {
             VStack(alignment: .leading, spacing: Space.m) {
-                HStack(spacing: Space.m) {
-                    Image(systemName: "sparkles")
-                        .font(.system(size: 17, weight: .light))
-                        .foregroundStyle(Color.brand)
-                        .frame(width: 38, height: 38)
-                        .background(Color.brand.opacity(0.1), in: .circle)
-                        .accessibilityHidden(true)
-                    Text("Set up the assistant").font(.screenTitle)
-                }
+                Text("Set up the assistant").font(.screenTitle)
                 content(manager)
             }
             .frame(maxWidth: 360, alignment: .leading)
@@ -89,11 +81,15 @@ struct ModelSetupView: View {
         } else {
             Caption("No models were found on this Mac.")
         }
+        // The only way on when there is no model to offer.
+        if current == nil { otherWays.buttonStyle(SecondaryButtonStyle()) } else { otherWays.linkStyle() }
+    }
+
+    private var otherWays: some View {
         Button("Use another server or Gemini…") {
             app.settingsEditor.tab = .models
             openSettings()
         }
-        .linkStyle()
     }
 
     private func options(_ choices: [ModelManager.SetupChoice]) -> some View {

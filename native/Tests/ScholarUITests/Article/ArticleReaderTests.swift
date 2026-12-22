@@ -492,7 +492,7 @@ import WebKit
         let f = try await ArticleFixture("words", .text)
         f.article.perform(.zoomIn)
         #expect(f.article.textSize == 1.0625)
-        try await f.until { await f.js("getComputedStyle(document.querySelector('pre')).fontSize") == "17px" }
+        try await f.until { await f.js("getComputedStyle(document.querySelector('pre')).fontSize") == "18.0625px" }
         // The reader was left, so the next article starts at 100%.
         f.close()
         #expect(ArticleController.sharedTextSize == 1)

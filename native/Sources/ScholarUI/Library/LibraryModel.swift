@@ -297,7 +297,7 @@ public final class LibraryModel {
         guard factsTask == nil else { return }
         let store = app.services.store
         let wanted = app.documents.compactMap { document -> (id: String, url: URL, countPages: Bool)? in
-            let needsPages = document.kind == .pdf && app.readingPositions[document.id] != nil
+            let needsPages = document.kind == .pdf
             if let known = facts[document.id], known.countedPages || !needsPages { return nil }
             return (document.id, store.fileURL(for: document), needsPages)
         }

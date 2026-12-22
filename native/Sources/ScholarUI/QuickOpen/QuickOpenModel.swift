@@ -37,7 +37,7 @@ final class QuickOpenModel {
 
 
     @ObservationIgnored let registry = CommandRegistry()
-    @ObservationIgnored private unowned let app: AppModel
+    @ObservationIgnored unowned let app: AppModel
     /// Set by `.quickOpen()`, because the library keeps these.
     @ObservationIgnored var recentDocuments: @MainActor () -> [Document] = { [] }
     @ObservationIgnored var openProject: @MainActor (Project) -> Void = { _ in }
@@ -188,17 +188,24 @@ final class QuickOpenModel {
     }
 
     private func item(for document: Document, matches: [Range<String.Index>]) -> Item {
-        Item(id: "document:" + document.id, title: document.name, matches: matches, target: .document(document))
+        // The ending of the file is searched but not shown.
+        let title = document.shortName
+        let shown = matches.compactMap { range -> Range<String.Index>? in
+            let start = document.name.distance(from: document.name.startIndex, to: range.lowerBound)
+            let end = min(document.name.distance(from: document.name.startIndex, to: range.upperBound), title.count)
+            return start < end ? title.index(title.startIndex, offsetBy: start)..<title.index(title.startIndex, offsetBy: end) : nil
+        }
+        return Item(id: "document:" + document.id, title: title, matches: shown, target: .document(document))
     }
 
     private func arrange(keepsSelection: Bool) {
         // Names come from the library, not the index, so a rename shows at once and a deleted document never does.
         let documents = Dictionary(app.documents.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let passages = results.hits.compactMap { hit in
-            documents[hit.documentID].map { Item(id: "passage:" + hit.id, title: $0.name, target: .passage($0, page: hit.page, hit.snippet)) }
+            documents[hit.documentID].map { Item(id: "passage:" + hit.id, title: $0.shortName, target: .passage($0, page: hit.page, hit.snippet)) }
         }
         let unsearchable = results.unsearchable.compactMap { entry in
-            documents[entry.documentID].map { Item(id: "unsearchable:" + $0.id, title: $0.name, target: .unsearchable($0, entry.reason)) }
+            documents[entry.documentID].map { Item(id: "unsearchable:" + $0.id, title: $0.shortName, target: .unsearchable($0, entry.reason)) }
         }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
         var shown = unsearchable
         if unsearchable.count > 3, !showsAllUnsearchable {

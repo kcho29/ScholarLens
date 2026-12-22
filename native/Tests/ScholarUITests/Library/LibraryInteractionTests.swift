@@ -85,6 +85,7 @@ struct LibraryInteractionTests {
 
     /// LIB-18, with real mouse events.
     @Test func aDoubleClickOpensAndASingleOneSelects() async throws {
+        await AnnotationHost.startApplication()
         let f = try filled()
         let window = try await show(f)
         defer { window.close() }
@@ -92,18 +93,19 @@ struct LibraryInteractionTests {
             let table = try table(columns: 4, in: window), frame = table.rect(ofRow: row)
             let point = table.convert(NSPoint(x: frame.minX + 150, y: frame.midY), to: nil)
             for number in 1...count {
-                // The table waits for the release inside its handler of the press.
-                for (type, atStart) in [(NSEvent.EventType.leftMouseUp, false), (.leftMouseDown, false)] {
-                    let event = try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: number, pressure: 1))
-                    if type == .leftMouseUp { NSApp.postEvent(event, atStart: atStart) } else { window.sendEvent(event) }
+                for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                    NSApp.postEvent(try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: number, pressure: 1)), atStart: false)
                 }
             }
             try await settle()
         }
         try await click(row: 1, count: 1)
-        #expect(f.library.selection == ["d1"] && f.app.reader == nil)
+        #expect(await eventually { f.library.selection == ["d1"] })
+        #expect(f.app.reader == nil)
+        // Later than the system would join it with the click before.
+        try await Task.sleep(for: .seconds(NSEvent.doubleClickInterval))
         try await click(row: 2, count: 2)
-        #expect(f.app.reader?.document.id == "d2")
+        #expect(await eventually { f.app.reader?.document.id == "d2" })
     }
 
     /// URL-01, URL-02, URL-04: the link sheet by keyboard alone.
@@ -182,7 +184,7 @@ struct LibraryInteractionTests {
             }
         }
         // The tabs above the sidebar need a little more than its smallest width.
-        for (wanted, limit) in [(CGFloat(900), CGFloat(500)...500), (190, 200...240)] {
+        for (wanted, limit) in [(CGFloat(900), CGFloat(500)...500), (190, 200...260)] {
             sidebar.setPosition(wanted, ofDividerAt: 0)
             try await settle()
             #expect(limit.contains(sidebar.arrangedSubviews[0].frame.width), "sidebar \(sidebar.arrangedSubviews[0].frame.width)")

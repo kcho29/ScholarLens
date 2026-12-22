@@ -42,7 +42,6 @@ struct ProjectChatContent: View {
             ) {
                 ChatInvitation(title: "Ask questions about your documents", detail: invitation)
             }
-            Hairline()
             if let reading = chat.reading, reply.state == .waiting {
                 ChatNotice(text: "Reading \(min(reading.done + 1, reading.total)) of \(reading.total) documents…", symbol: "doc.text.magnifyingglass")
             } else if !chat.unreadable.isEmpty {
@@ -105,7 +104,7 @@ struct ProjectChatContent: View {
 
     private var invitation: String {
         "Every document here is searched, also those you have not opened."
-            + (model.settings.spoilerGuardInProjectChat ? " Spoiler Guard is on, so the ones you have started count only up to the page you have reached." : "")
+            + (model.settings.spoilerGuardInProjectChat ? "\nSpoiler Guard is on: only the pages you have read count." : "")
     }
 
     private func open(_ documentID: String, page: Int) {

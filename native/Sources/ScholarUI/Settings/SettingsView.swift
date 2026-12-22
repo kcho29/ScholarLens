@@ -4,8 +4,16 @@ import SwiftUI
 
 struct SettingsView: View {
     /// Tests ask for more, to see a whole form at once.
-    var height: CGFloat = 600
+    var height: CGFloat?
     @Environment(AppModel.self) private var app
+
+    private static func height(of tab: SettingsEditor.Tab) -> CGFloat {
+        switch tab {
+        case .general: 280
+        case .models: 580
+        case .library: 440
+        }
+    }
 
     var body: some View {
         @Bindable var editor = app.settingsEditor
@@ -15,10 +23,9 @@ struct SettingsView: View {
             Tab("Library", systemImage: "books.vertical", value: SettingsEditor.Tab.library) { LibrarySettings() }
         }
         .scrollContentBackground(.hidden)
-        .background(Color.panel)
+        .background(Color.sheet)
         .tint(.brand)
-        .buttonStyle(SecondaryButtonStyle())
-        .frame(width: 600, height: height)
+        .frame(width: 560, height: height ?? Self.height(of: editor.tab))
         .background(WindowObserver(onActivate: refresh, onLeave: editor.commit, onClose: editor.windowClosed))
         // Changing defaults before the saved settings arrive would lose one or the other.
         .disabled(!app.isLoaded)

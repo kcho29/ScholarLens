@@ -49,10 +49,16 @@ private actor CoverArtist {
 
 /// A document as an object: its first page, or a cover set in type for what has none.
 struct DocumentCover: View {
-    @Environment(AppModel.self) private var app
+    /// Optional, because a table asks for cells before it gives them their surroundings while it scrolls fast.
+    @Environment(AppModel.self) private var app: AppModel?
     let document: Document
     let width: CGFloat
     @State private var image: CGImage?
+
+    private struct Request: Equatable {
+        var id: String
+        var isReady: Bool
+    }
 
     private var height: CGFloat { (width * 1.3).rounded() }
     private var isSmall: Bool { width < 60 }
@@ -70,7 +76,8 @@ struct DocumentCover: View {
         .overlay { shape.strokeBorder(.primary.opacity(0.14), lineWidth: isSmall ? 0.5 : 1) }
         .shadow(color: .black.opacity(isSmall ? 0.12 : 0.2), radius: isSmall ? 1 : 5, y: isSmall ? 0.5 : 2)
         .accessibilityHidden(true)
-        .task(id: document.id) {
+        .task(id: Request(id: document.id, isReady: app != nil)) {
+            guard let app else { return }
             let url = app.services.store.fileURL(for: document)
             let drawn = await CoverStore.shared.cover(of: document, at: url)
             if !Task.isCancelled { image = drawn }
@@ -89,12 +96,12 @@ struct DocumentCover: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 VStack(alignment: .leading, spacing: Space.s) {
-                    Text(document.shortName).font(.system(size: 12, weight: .medium, design: .serif)).lineLimit(6).multilineTextAlignment(.leading)
+                    Text(document.shortName).font(.system(size: 9, weight: .medium)).lineLimit(5).multilineTextAlignment(.leading)
                     Spacer(minLength: 0)
-                    Image(systemName: document.kind.symbol).font(.system(size: 13))
+                    Image(systemName: document.kind.symbol).font(.system(size: 10))
                 }
                 .foregroundStyle(.white)
-                .padding(10)
+                .padding(7)
             }
         }
     }
@@ -109,7 +116,7 @@ extension DocumentKind {
         case .markdown: Color(red: 0.23, green: 0.36, blue: 0.52)
         case .html: Color(red: 0.18, green: 0.42, blue: 0.47)
         case .pptx: Color(red: 0.62, green: 0.31, blue: 0.20)
-        case .web: Color(red: 0.09, green: 0.38, blue: 0.31)
+        case .web: Color(red: 0.15, green: 0.40, blue: 0.36)
         }
     }
 }

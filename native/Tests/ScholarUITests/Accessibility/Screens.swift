@@ -93,7 +93,11 @@ import SwiftUI
             reader.find.query = "page"
             await reader.find.finished()
         }
-        return Screen(name: name, view: AnyView(PDFReaderContent(reader: reader, session: session).environment(model)), width: 860, height: 600) { reader.close() }
+        return Screen(name: name, view: AnyView(VStack(spacing: 0) {
+            // In a window these are in its toolbar. This is their row for full screen.
+            ReaderBar { ReaderControls(reader: reader, showsCrop: .constant(false)) }
+            PDFReaderContent(reader: reader, session: session)
+        }.environment(model)), width: 860, height: 600) { reader.close() }
     }
 
     private static func slides() async throws -> Screen {
@@ -104,13 +108,19 @@ import SwiftUI
         let slides = SlidesController(session: session, model: model)
         await slides.open()
         await slides.picturesLoaded()
-        return Screen(name: "slides", view: AnyView(SlidesContent(slides: slides, session: session).environment(model)), width: 860, height: 640) { slides.close() }
+        return Screen(name: "slides", view: AnyView(VStack(spacing: 0) {
+            ReaderBar { SlideControls(slides: slides) }
+            SlidesContent(slides: slides, session: session)
+        }.environment(model)), width: 860, height: 640) { slides.close() }
     }
 
     private static func article() async throws -> Screen {
         let info = ArticleInfo(url: "https://distill.pub/2017/momentum", siteName: "Distill")
         let f = try await ArticleFixture("<h2>One</h2><p>Text</p><h2>Two</h2><p>More</p>", .web, info: info)
-        return Screen(name: "article", view: AnyView(ArticleContentView(article: f.article).environment(f.model)), width: 860, height: 500) { f.close() }
+        return Screen(name: "article", view: AnyView(VStack(spacing: 0) {
+            ReaderBar { ArticleControls(article: f.article) }
+            ArticleContentView(article: f.article)
+        }.environment(f.model)), width: 860, height: 500) { f.close() }
     }
 
     private static func notes(_ name: String) async -> Screen {

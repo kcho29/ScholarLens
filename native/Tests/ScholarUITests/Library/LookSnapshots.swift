@@ -43,7 +43,7 @@ struct LookSnapshots {
         return try LibraryFixture(services: services)
     }
 
-    private func save(_ name: String, _ make: () throws -> LibraryFixture, dark: Bool = true, prepare: @escaping (LibraryFixture) async throws -> Void = { _ in }) async throws {
+    private func save(_ name: String, _ make: () throws -> LibraryFixture, dark: Bool = true, size: CGSize = CGSize(width: 1360, height: 860), prepare: @escaping (LibraryFixture) async throws -> Void = { _ in }) async throws {
         _ = NSApplication.shared
         for look in dark ? [Appearance.light, .dark] : [.light] {
             let f = try make()
@@ -51,7 +51,6 @@ struct LookSnapshots {
             f.app.updateSettings { $0.appearance = look }
             let view = NSHostingView(rootView: RootView().environment(f.app).environment(f.library))
             view.sceneBridgingOptions = .all
-            let size = CGSize(width: 1360, height: 860)
             let window = FrontLookingWindow(contentRect: .init(origin: .init(x: -9000, y: -9000), size: size), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
             window.contentView = view
@@ -72,6 +71,8 @@ struct LookSnapshots {
     @Test func library() async throws { try await save("library", fixture) { $0.library.selection = ["d1"] } }
     @Test func empty() async throws { try await save("empty", { try LibraryFixture() }) }
     @Test func notes() async throws { try await save("notes", fixture) { $0.library.open("d0") } }
+    @Test func narrow() async throws { try await save("narrow", fixture, dark: false, size: CGSize(width: 900, height: 600)) { $0.library.open("d0") } }
+    @Test func slides() async throws { try await save("article", fixture, dark: false) { $0.library.open("d3") } }
     @Test func pages() async throws { try await save("pages", fixture, dark: false) { $0.library.open("d0"); $0.library.readerTab = .pages } }
     @Test func chat() async throws {
         try await save("chat", fixture) { f in

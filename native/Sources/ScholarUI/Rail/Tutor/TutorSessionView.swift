@@ -124,25 +124,20 @@ private struct TutorHeader: View {
         VStack(alignment: .leading, spacing: Space.xs) {
             HStack(spacing: Space.s) {
                 VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: Space.xs) {
-                        Text(tutor.scope.isEmpty ? "Whole document" : tutor.scope).font(.paneTitle).help(tutor.scope)
-                        Text(tutor.depth.rawValue)
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(Color.brand)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
-                            .background(Color.brand.opacity(0.12), in: .capsule)
-                            .layoutPriority(1)
+                    Text(tutor.scope.isEmpty ? "Whole document" : tutor.scope).font(.paneTitle).help(tutor.scope)
+                    HStack(spacing: 6) {
+                        Text(tutor.depth.rawValue).foregroundStyle(Color.brand)
+                        if let status { Text(status).foregroundStyle(.secondary).monospacedDigit() }
                     }
-                    if let status {
-                        Text(status).font(.meta).monospacedDigit().foregroundStyle(.secondary)
-                    }
+                    .font(.meta)
                 }
                 .lineLimit(1)
                 Spacer(minLength: 0)
                 if tutor.isUnderWay {
-                    Button("End session", action: onEnd)
+                    Button("End", action: onEnd)
                         .buttonStyle(SecondaryButtonStyle())
+                        .controlSize(.small)
+                        .accessibilityLabel("End session")
                         .keyboardShortcut(".", modifiers: [.command, .option])
                         .help("End this session and return to the form (⌥⌘.)")
                         .menuAction(.endTutorSession, run: onEnd)

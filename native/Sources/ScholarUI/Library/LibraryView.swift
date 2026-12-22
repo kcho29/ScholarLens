@@ -82,11 +82,11 @@ private struct LibraryTable: View {
                 HStack(spacing: Space.m) {
                     DocumentCover(document: row.document, width: 27)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(row.document.shortName).font(.documentTitle).lineLimit(1).truncationMode(.middle)
+                        Text(row.document.shortName).font(.documentTitle).lineLimit(1).truncationMode(.tail)
                         Text(row.origin).font(.meta).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
-                .padding(.vertical, 5)
+                .padding(.vertical, 3)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(row.name), \(row.document.kind.label)")
                 .help(row.name)
@@ -101,7 +101,7 @@ private struct LibraryTable: View {
             }
 
             TableColumn("Date", value: \.date) { row in
-                Text(row.date, format: .dateTime.day().month(.abbreviated).year()).foregroundStyle(.secondary)
+                Text(row.date.dayLabel).foregroundStyle(.secondary)
             }
             .width(min: 80, ideal: 100)
 

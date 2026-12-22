@@ -11,7 +11,7 @@ struct RailView: View {
                 selection: $session.railTab
             )
             .help("Notes, document chat, project chat or tutor (⌥⌘1 to ⌥⌘4)")
-            .padding(.horizontal, Space.s)
+            .padding(.horizontal, Space.m)
             // As tall as the bar over the document, so that their lines meet.
             .frame(height: 44)
             Hairline()

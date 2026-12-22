@@ -37,6 +37,7 @@ final class WholeWindowHost {
         app.updateSettings { $0.provider = .endpoint }
         host = NSHostingView(rootView: AnyView(RootView().environment(library.app).environment(library.library)))
         host.sizingOptions = []
+        host.sceneBridgingOptions = .all
         window = RootWindow(contentRect: CGRect(origin: CGPoint(x: -6000, y: -6000), size: size), styleMask: [.titled, .resizable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.animationBehavior = .none
@@ -83,7 +84,7 @@ final class WholeWindowHost {
 
     func views<V: NSView>(_ type: V.Type) -> [V] {
         func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
-        return all(host).compactMap { $0 as? V }
+        return ([host] + toolbarViews).flatMap(all).compactMap { $0 as? V }
     }
     var overlays: [PageOverlayView] { views(PageOverlayView.self) }
     var bar: SelectionActionsBar? { views(SelectionActionsBar.self).first { !$0.isHidden } }
@@ -108,7 +109,12 @@ final class WholeWindowHost {
             for child in (object as? NSTableView)?.subviews ?? value(object, "accessibilityChildren") as? [Any] ?? [] { if let found = find(child, depth + 1) { return found } }
             return nil
         }
-        return find(host, 0)
+        return find(host, 0) ?? toolbarViews.lazy.compactMap { find($0, 0) }.first
+    }
+
+    /// The reader's controls are in the title bar, outside the content of the window.
+    private var toolbarViews: [NSView] {
+        (window.toolbar?.items ?? []).flatMap { ($0 as? NSToolbarItemGroup)?.subitems ?? [$0] }.compactMap(\.view)
     }
 
     /// Every text SwiftUI shows, as assistive software reads it.
@@ -123,7 +129,7 @@ final class WholeWindowHost {
             if object is NSCell || String(describing: Swift.type(of: object)).hasPrefix("PDF") { return own }
             return own + ((object as? NSTableView)?.subviews ?? value(object, "accessibilityChildren") as? [Any] ?? []).flatMap { collect($0, depth + 1) }
         }
-        return collect(host, 0)
+        return collect(host, 0) + toolbarViews.flatMap { collect($0, 0) }
     }
     func shows(_ text: String) -> Bool { texts().contains { $0.contains(text) } }
 

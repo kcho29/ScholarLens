@@ -143,12 +143,12 @@ struct ReaderDocumentTests {
         await h.open(first)
         await h.key("=", 24, .command)
         await h.key("=", 24, .command)
-        await h.until { await size() == "18px" }
+        await h.until { await size() == "19.125px" }
         await h.open(second)
-        await h.until { await size() == "18px" }
+        await h.until { await size() == "19.125px" }
         await h.open(deck)
         await h.open(first)
-        await h.until { await size() == "16px" }
+        await h.until { await size() == "17px" }
         await h.close()
     }
 
@@ -186,12 +186,12 @@ struct ReaderDocumentTests {
                 await h.js("(() => { const m = document.querySelector('main').getBoundingClientRect(), s = getComputedStyle(document.querySelector('main p, main pre')); return [m.width, innerWidth, parseFloat(s.lineHeight) / parseFloat(s.fontSize), document.documentElement.scrollWidth]; })()").split(separator: ",").compactMap { Double($0) }
             }
             h.library.showsRail = false
-            await h.until { await measure().first == 720 }
+            await h.until { await measure().first == 760 }
             let wide = await measure()
-            #expect(wide[1] > 900 && abs(wide[2] - 1.7) < 0.01, "\(name) \(wide)")
+            #expect(wide[1] > 900 && abs(wide[2] - 1.6) < 0.01, "\(name) \(wide)")
             let size = h.window.frame.size
             h.window.setContentSize(CGSize(width: 900, height: 820))
-            await h.until { await measure()[1] < 720 }
+            await h.until { await measure()[1] < 760 }
             let narrow = await measure()
             #expect(narrow[0] <= narrow[1] && narrow[3] <= narrow[1], "nothing is cut off: \(name) \(narrow)")
             h.window.setContentSize(size)

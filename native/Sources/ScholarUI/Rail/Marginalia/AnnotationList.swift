@@ -15,14 +15,16 @@ struct AnnotationList: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("^[\(annotations.count) annotation](inflect: true)").font(.paneTitle)
+                Text("^[\(annotations.count) annotation](inflect: true)").font(.meta).foregroundStyle(.secondary)
                 Spacer()
-                Button { isConfirming = true } label: { Text("Clean up…").padding(.horizontal, Space.s) }
+                Button("Delete all annotations…", systemImage: "trash") { isConfirming = true }
+                    .labelStyle(.iconOnly)
                     .buttonStyle(ToolButtonStyle())
                     .help("Delete all annotations in this document")
             }
-            .padding(.horizontal, Space.m)
-            .padding(.vertical, Space.s)
+            .padding(.leading, Space.l)
+            .padding(.trailing, Space.s)
+            .frame(height: 36)
             Hairline()
             ScrollViewReader { scroll in
                 ScrollView {
@@ -33,7 +35,7 @@ struct AnnotationList: View {
                                 open: { open(annotation) }, delete: { delete(annotation.id) }
                             )
                             .id(annotation.id)
-                            Hairline().padding(.leading, Space.m)
+                            Hairline().padding(.leading, Space.l)
                         }
                     }
                 }
@@ -61,25 +63,25 @@ private struct AnnotationRow: View {
 
     var body: some View {
         Button(action: open) {
-            VStack(alignment: .leading, spacing: Space.xs) {
+            VStack(alignment: .leading, spacing: 6) {
+                if !annotation.passage.isEmpty {
+                    Text(annotation.passage).font(.passage).lineLimit(3).lineSpacing(1).padding(.leading, 11).padding(.trailing, 20).overlay(alignment: .leading) {
+                        if let color = annotation.markColor { RoundedRectangle(cornerRadius: 1).fill(color).frame(width: 3) }
+                    }
+                }
+                if !note.isEmpty { Text(note).lineLimit(3) }
                 HStack(spacing: Space.xs) {
                     Image(systemName: annotation.kind.symbol).accessibilityHidden(true)
                     Text(annotation.colorTitle)
                     Text("p. \(annotation.page)").foregroundStyle(.secondary).accessibilityLabel("page \(annotation.page)")
+                    if let status { Text(status).padding(.leading, Space.xs) }
                 }
                 .font(.meta)
                 .foregroundStyle(.secondary)
-                if !annotation.passage.isEmpty {
-                    Text(annotation.passage).font(.passage).lineLimit(3).lineSpacing(1).padding(.leading, 10).overlay(alignment: .leading) {
-                        if let color = annotation.markColor { RoundedRectangle(cornerRadius: 1).fill(color).frame(width: 3) }
-                    }
-                }
-                if !note.isEmpty { Text(note).lineLimit(2).foregroundStyle(annotation.passage.isEmpty ? .primary : .secondary) }
-                if let status { Text(status).font(.meta).foregroundStyle(.secondary) }
             }
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, Space.m)
+            .padding(.horizontal, Space.l)
             .padding(.vertical, Space.m)
             .background(isHovering ? AnyShapeStyle(.primary.opacity(0.045)) : AnyShapeStyle(.clear))
             .contentShape(.rect)

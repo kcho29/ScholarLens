@@ -37,6 +37,7 @@ struct PDFReaderContent: View {
     let session: ReaderSession
     @State private var showsCrop = false
     @State private var isOverControls = false
+    @State private var showsTools = false
 
     var body: some View {
         content
@@ -64,9 +65,6 @@ struct PDFReaderContent: View {
             }
         case .ready:
             VStack(spacing: 0) {
-                if !reader.isFullScreen {
-                    ReaderBar { ReaderControls(reader: reader, showsCrop: $showsCrop) }
-                }
                 if reader.find.isPresented {
                     FindBar(find: reader.find, focusRequest: reader.findFieldFocus)
                     Hairline()
@@ -74,7 +72,13 @@ struct PDFReaderContent: View {
                 PDFCanvas(view: reader.pdfView)
                     .overlay(alignment: .bottom) { if reader.isFullScreen { floatingControls } }
             }
+            .toolbar { if showsTools, !reader.isFullScreen { ReaderToolbar(reader: reader, showsCrop: $showsCrop) } }
             .onContinuousHover { _ in reader.idle.pointerMoved() }
+            .task {
+                // Making a toolbar takes longer than drawing a page, so the page goes first.
+                try? await Task.sleep(for: .milliseconds(20))
+                showsTools = true
+            }
         }
     }
 
@@ -105,10 +109,8 @@ private struct PasswordView: View {
     var body: some View {
         VStack(spacing: Space.m) {
             Image(systemName: "lock")
-                .font(.system(size: 22, weight: .light))
-                .foregroundStyle(Color.brand)
-                .frame(width: 52, height: 52)
-                .background(Color.brand.opacity(0.1), in: .circle)
+                .font(.system(size: 28, weight: .light))
+                .foregroundStyle(.tertiary)
                 .accessibilityHidden(true)
             Text("“\(name)” is protected").font(.screenTitle)
             Text("Enter its password to read it. The password is not saved.").foregroundStyle(.secondary)

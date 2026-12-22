@@ -48,7 +48,7 @@ import Testing
     }
 
     @Test func theCurrentSectionIsSelected() async throws {
-        #expect(try await nodes("reader-contents").filter { $0.role == "AXButton" && $0.isSelected }.map(\.label) == ["Contents", "Model architecture, page 2"], "the tab and the section")
+        #expect(try await nodes("reader-contents").filter { $0.role == "AXButton" && $0.isSelected }.map(\.label) == ["Model architecture, page 2"])
     }
 
     @Test func highlightsNameTheirColor() async throws {

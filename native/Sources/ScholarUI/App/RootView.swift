@@ -28,9 +28,14 @@ public struct RootView: View {
                             Button("Library", systemImage: "chevron.backward") { model.closeReader() }
                                 .help("Back to the library (⌘[)")
                         }
-                        ToolbarItem(placement: .primaryAction) {
-                            Button("Side panel", systemImage: "sidebar.trailing") { library.showsRail.toggle() }
-                                .help(library.showsRail ? "Hide notes and chat (⌃⌘I)" : "Show notes and chat (⌃⌘I)")
+                    }
+                    // From a view after the document's, so that this button comes after its tools.
+                    .overlay {
+                        Color.clear.allowsHitTesting(false).toolbar {
+                            ToolbarItem(placement: .primaryAction) {
+                                Button("Side panel", systemImage: "sidebar.trailing") { library.showsRail.toggle() }
+                                    .help(library.showsRail ? "Hide notes and chat (⌃⌘I)" : "Show notes and chat (⌃⌘I)")
+                            }
                         }
                     }
             } else {

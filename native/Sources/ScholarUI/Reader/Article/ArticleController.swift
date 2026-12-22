@@ -30,7 +30,7 @@ final class ArticleController {
     @ObservationIgnored let canvas: ArticleCanvas
     /// Opens a link outside the app.
     @ObservationIgnored var openLink: (URL) -> Void = { NSWorkspace.shared.open($0) }
-    @ObservationIgnored var isMouseDown: () -> Bool = { NSEvent.pressedMouseButtons & 1 != 0 }
+    @ObservationIgnored var isMouseDown: @MainActor () -> Bool = { MouseButtons.pressed() & 1 != 0 }
 
     @ObservationIgnored private let positions: ArticlePositions
     @ObservationIgnored private let bridge = ArticleBridge()

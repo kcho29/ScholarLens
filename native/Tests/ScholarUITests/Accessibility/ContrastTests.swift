@@ -17,14 +17,14 @@ import Testing
             try picture.bitmap.representation(using: .png, properties: [:])?.write(to: URL(filePath: folder).appending(path: "\(name)-\(dark ? "dark" : "light").png"))
         }
         var measured = 0
-        for node in AccessibleNode(hosted.host).all where node.isEnabled && node.subrole != "AXSwitch" && ["AXStaticText", "AXButton", "AXHeading", "AXLink", "AXCheckBox", "AXMenuButton"].contains(node.role) {
+        for node in AccessibleNode(hosted.host).all where node.isEnabled && node.subrole != "AXSwitch" && ["AXStaticText", "AXButton", "AXHeading", "AXLink", "AXCheckBox", "AXMenuButton", "AXRadioButton"].contains(node.role) {
             let frame = hosted.host.convert(hosted.window.convertFromScreen(node.frame), from: nil)
             // Nothing is drawn there: scrolled away, shown only under the pointer, or a selected sidebar row, which is a
             // material that an offscreen picture leaves black.
             guard let contrast = picture.contrast(in: frame), contrast > 1.05 else { continue }
             measured += 1
-// The send button is a symbol in the accent colour. Symbols need 3 to 1.
-            #expect(contrast >= (node.label == "Send" ? 3 : 4.5), "\(node.role) “\(node.label.isEmpty ? node.value : node.label)”")
+// The send button is a symbol in the accent colour, and a highlight colour is a dot. Symbols need 3 to 1.
+            #expect(contrast >= (node.label == "Send" || node.label.hasPrefix("Highlight in") ? 3 : 4.5), "\(node.role) “\(node.label.isEmpty ? node.value : node.label)”")
         }
         // The article's text is drawn by its web view, but its controls are not.
         #expect(measured > 0)

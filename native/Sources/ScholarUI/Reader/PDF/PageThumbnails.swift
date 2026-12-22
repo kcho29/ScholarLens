@@ -36,12 +36,18 @@ private struct PageThumbnail: View {
                 if let image { Image(decorative: image, scale: 2) } else { Color(nsColor: .textBackgroundColor).frame(width: 93, height: 120) }
             }
             .clipShape(.rect(cornerRadius: 3, style: .continuous))
-            .overlay { RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(isCurrent ? Color.brand : .primary.opacity(0.14), lineWidth: isCurrent ? 2.5 : 1) }
+            .overlay { RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(isCurrent ? Color.brand : .primary.opacity(0.14), lineWidth: isCurrent ? 3 : 1) }
             .shadow(color: .black.opacity(0.14), radius: 2, y: 1)
-            Text("\(page)").font(.caption).foregroundStyle(isCurrent ? .primary : .secondary).monospacedDigit()
+            Text("\(page)")
+                .font(.caption.weight(isCurrent ? .semibold : .regular))
+                .foregroundStyle(isCurrent ? AnyShapeStyle(.white) : AnyShapeStyle(SecondaryText()))
+                .monospacedDigit()
+                .padding(.horizontal, 7)
+                .padding(.vertical, 1)
+                .background(isCurrent ? Color.brandFill : .clear, in: .capsule)
         }
         .frame(maxWidth: .infinity)
-        .frame(height: 140)
+        .frame(height: 148)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Page \(page)")

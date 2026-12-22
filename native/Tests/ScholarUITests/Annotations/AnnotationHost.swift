@@ -73,6 +73,7 @@ final class AnnotationHost {
     }()
 
     static func startApplication() async {
+        MouseButtons.pressed = { 0 }
         _ = isRunning
         while !NSApp.isRunning { try? await Task.sleep(for: .milliseconds(5)) }
     }

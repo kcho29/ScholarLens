@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The reader's controls, shown as a bar above the page and floating in full screen.
+/// The reader's controls as one row, floating over the page in full screen.
 struct ReaderControls: View {
     @Bindable var reader: PDFReaderController
     @Binding var showsCrop: Bool
@@ -19,15 +19,7 @@ struct ReaderControls: View {
 
     private func controls(showsZoomSteps: Bool, showsSpacers: Bool) -> some View {
         HStack(spacing: 2) {
-            HStack(spacing: 2) {
-                Button("Previous page", systemImage: "chevron.left") { reader.previousPage() }
-                    .help("Previous page (← or ⌥⌘←)")
-                    .disabled(!reader.canGoBack)
-                PageField(reader: reader)
-                Button("Next page", systemImage: "chevron.right") { reader.nextPage() }
-                    .help("Next page (→ or ⌥⌘→)")
-                    .disabled(!reader.canGoForward)
-            }
+            PageControls(reader: reader)
             if showsSpacers { Spacer(minLength: 0) }
             HStack(spacing: 0) {
                 if showsZoomSteps {
@@ -35,7 +27,7 @@ struct ReaderControls: View {
                         .help("Zoom out (⌘−)")
                         .disabled(reader.scale <= PageZoom.smallestStep)
                 }
-                zoomMenu
+                ZoomMenu(reader: reader)
                 if showsZoomSteps {
                     Button("Zoom in", systemImage: "plus.magnifyingglass") { reader.zoomIn() }
                         .help("Zoom in (⌘+)")
@@ -43,7 +35,7 @@ struct ReaderControls: View {
                 }
             }
             BarDivider()
-            layoutMenu
+            LayoutMenu(reader: reader)
             Button("Crop margins", systemImage: "crop") { showsCrop.toggle() }
                 .help("Crop margins")
                 .popover(isPresented: $showsCrop) { CropSlider(reader: reader) }
@@ -62,8 +54,102 @@ struct ReaderControls: View {
                 .help(reader.isFullScreen ? "Exit full screen (F or Esc)" : "Full screen (F)")
         }
     }
+}
 
-    private var zoomMenu: some View {
+/// The same controls in the title bar of the window, where they share a row with the document's name.
+struct ReaderToolbar: ToolbarContent {
+    let reader: PDFReaderController
+    @Binding var showsCrop: Bool
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .principal) { PageControls(reader: reader).labelStyle(.iconOnly).buttonStyle(ToolButtonStyle()) }
+        ToolbarItem(placement: .primaryAction) {
+            HStack(spacing: 0) {
+                ZoomButton(reader: reader, isIn: false)
+                // A plain menu in a toolbar shows only the icon of its label, and this one has none.
+                ZoomMenu(reader: reader).menuStyle(.button).menuIndicator(.hidden)
+                ZoomButton(reader: reader, isIn: true)
+            }
+            .labelStyle(.iconOnly)
+            .buttonStyle(ToolButtonStyle())
+        }
+        ToolbarGap()
+        ToolbarItemGroup(placement: .primaryAction) {
+            LayoutMenu(reader: reader).menuIndicator(.hidden)
+            Button("Crop margins", systemImage: "crop") { showsCrop.toggle() }
+                .help("Crop margins")
+                .popover(isPresented: $showsCrop) { CropSlider(reader: reader) }
+        }
+        ToolbarGap()
+        ToolbarItemGroup(placement: .primaryAction) {
+            if let annotations = reader.annotations {
+                NoteToggle(annotations: annotations)
+                AnnotationExportButton(session: reader.session)
+            }
+            Toggle("Find", systemImage: "magnifyingglass", isOn: Binding(get: { reader.find.isPresented }, set: { $0 ? reader.showFind() : reader.find.close() }))
+                .help("Find in document (⌘F)")
+            Button("Full screen", systemImage: "arrow.up.left.and.arrow.down.right") { reader.toggleFullScreen() }
+                .help("Full screen (F)")
+        }
+        ToolbarGap()
+    }
+}
+
+/// Parts one group of toolbar buttons from the next, on systems that would join them.
+struct ToolbarGap: ToolbarContent {
+    var body: some ToolbarContent {
+        if #available(macOS 26, *) { ToolbarSpacer(.fixed, placement: .primaryAction) }
+    }
+}
+
+// Each control watches the reader by itself, so that turning a page does not lay out the whole toolbar.
+
+private struct NoteToggle: View {
+    @Bindable var annotations: PDFAnnotationController
+
+    var body: some View {
+        Toggle("Add note", systemImage: "note.text.badge.plus", isOn: $annotations.isPlacingNote)
+            .help("Add note: click where it should go (⌃⌘M adds one in the middle)")
+    }
+}
+
+private struct ZoomButton: View {
+    let reader: PDFReaderController
+    let isIn: Bool
+
+    var body: some View {
+        if isIn {
+            Button("Zoom in", systemImage: "plus.magnifyingglass") { reader.zoomIn() }
+                .help("Zoom in (⌘+)")
+                .disabled(reader.scale >= PageZoom.range.upperBound)
+        } else {
+            Button("Zoom out", systemImage: "minus.magnifyingglass") { reader.zoomOut() }
+                .help("Zoom out (⌘−)")
+                .disabled(reader.scale <= PageZoom.smallestStep)
+        }
+    }
+}
+
+private struct PageControls: View {
+    let reader: PDFReaderController
+
+    var body: some View {
+        HStack(spacing: 2) {
+            Button("Previous page", systemImage: "chevron.left") { reader.previousPage() }
+                .help("Previous page (← or ⌥⌘←)")
+                .disabled(!reader.canGoBack)
+            PageField(reader: reader)
+            Button("Next page", systemImage: "chevron.right") { reader.nextPage() }
+                .help("Next page (→ or ⌥⌘→)")
+                .disabled(!reader.canGoForward)
+        }
+    }
+}
+
+private struct ZoomMenu: View {
+    let reader: PDFReaderController
+
+    var body: some View {
         Menu {
             Button("Zoom in") { reader.zoomIn() }
             Button("Zoom out") { reader.zoomOut() }
@@ -78,8 +164,12 @@ struct ReaderControls: View {
         .help("Zoom level")
         .accessibilityLabel("Zoom")
     }
+}
 
-    private var layoutMenu: some View {
+private struct LayoutMenu: View {
+    let reader: PDFReaderController
+
+    var body: some View {
         Menu {
             Picker("Page layout", selection: Binding(get: { reader.layout }, set: { reader.setLayout($0) })) {
                 ForEach(PageLayout.allCases, id: \.self) { Label($0.title, systemImage: $0.symbol) }
@@ -130,7 +220,7 @@ private struct PageField: View {
                 .multilineTextAlignment(.center)
                 .monospacedDigit()
                 .accessibilityLabel("Page")
-                .frame(width: 76)
+                .frame(width: 60)
                 .focused($isFocused)
                 .onSubmit {
                     reader.go(toTyped: text)

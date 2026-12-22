@@ -56,6 +56,7 @@ struct LibraryRow: Identifiable, Equatable {
     /// 0 when never opened, 1 when finished.
     let progress: Double
     let progressLabel: String
+    let pageCount: Int?
     let lastActivity: Date
 
     var id: String { document.id }
@@ -66,6 +67,7 @@ struct LibraryRow: Identifiable, Equatable {
         self.document = document
         self.projectName = projectName
         bytes = facts?.bytes ?? -1
+        pageCount = facts?.pageCount
         sizeLabel = facts.map { $0.bytes?.formatted(.byteCount(style: .file)) ?? "Unknown" } ?? ""
         lastActivity = max(lastOpened ?? .distantPast, document.addedAt)
         guard let page else {
@@ -84,8 +86,11 @@ struct LibraryRow: Identifiable, Equatable {
         }
     }
 
-    /// Where an article came from, or what kind of file this is.
-    var origin: String { [document.article?.byline, document.article?.siteName].compactMap(\.self).first { !$0.isEmpty } ?? document.kind.label }
+    /// Where an article came from, how long a PDF is, or what kind of file this is.
+    var origin: String {
+        if let source = [document.article?.byline, document.article?.siteName].compactMap(\.self).first(where: { !$0.isEmpty }) { return source }
+        return pageCount.map { "\($0) \($0 == 1 ? "page" : "pages")" } ?? document.kind.label
+    }
 
     /// Every word must appear in the name, the project, or an article's author or site.
     func matches(_ words: [Substring]) -> Bool {
@@ -93,5 +98,16 @@ struct LibraryRow: Identifiable, Equatable {
             [document.name, projectName, document.article?.byline, document.article?.siteName]
                 .contains { $0?.localizedStandardContains(word) == true }
         }
+    }
+}
+
+extension Date {
+    /// "Today", "Dec 17", or with its year when that is another one.
+    var dayLabel: String {
+        let calendar = Calendar.current
+        if calendar.isDateInToday(self) { return "Today" }
+        if calendar.isDateInYesterday(self) { return "Yesterday" }
+        let day = Date.FormatStyle.dateTime.day().month(.abbreviated)
+        return formatted(calendar.isDate(self, equalTo: .now, toGranularity: .year) ? day : day.year())
     }
 }

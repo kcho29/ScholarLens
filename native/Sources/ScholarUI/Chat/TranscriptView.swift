@@ -78,9 +78,9 @@ public struct TranscriptView<Empty: View>: View {
             // A lazy stack guesses the height of rows it has not shown. After one long answer the guess for a new
             // question was so far off that the end of the chat was empty space, so only older messages are lazy.
             let rows = rows, split = rows.firstIndex { $0.id == firstRecent } ?? 0
-            VStack(alignment: .leading, spacing: Space.l) {
+            VStack(alignment: .leading, spacing: 20) {
                 if split > 0 {
-                    LazyVStack(alignment: .leading, spacing: Space.l) { ForEach(rows[..<split]) { view(of: $0) } }
+                    LazyVStack(alignment: .leading, spacing: 20) { ForEach(rows[..<split]) { view(of: $0) } }
                 }
                 ForEach(rows[split...]) { view(of: $0) }
             }
@@ -232,7 +232,7 @@ private struct UserRow: View {
         .environment(\.messageWidth, available)
         .padding(.horizontal, Space.m)
         .padding(.vertical, Space.s)
-        .background(Color.brand.opacity(0.11), in: .rect(cornerRadius: 14, style: .continuous))
+        .background(.primary.opacity(0.07), in: .rect(cornerRadius: 12, style: .continuous))
         .contextMenu { CopyMessageButton(text: message.content) }
         .frame(maxWidth: .infinity, alignment: .trailing)
         .accessibilityElement(children: .contain)
@@ -274,19 +274,8 @@ private struct AnswerRow: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-                HStack(spacing: Space.xs) {
-                    CopyButton(text: message.content, label: "Copy answer")
-                    if let onRetry {
-                        Button { onRetry(message) } label: {
-                            Label("Answer again", systemImage: "arrow.clockwise").labelStyle(.iconOnly).frame(width: 20, height: 20).contentShape(.rect)
-                        }
-                        .buttonStyle(.borderless)
-                        .help("Answer again")
-                    }
-                }
-                .focused($isButtonFocused)
-                .foregroundStyle(.secondary)
-                .opacity(isHovering || isButtonFocused || onRetry != nil ? 1 : 0.001)
+                // Earlier answers show theirs in the gap below them, so that nothing is set aside for it.
+                if onRetry != nil { actions(message) }
             } else if let reply {
                 progress(reply)
             }
@@ -294,6 +283,14 @@ private struct AnswerRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(.rect)
         .onHover { isHovering = $0 }
+        .overlay(alignment: .bottomLeading) {
+            if let message, onRetry == nil {
+                actions(message)
+                    .onHover { isHovering = $0 }
+                    .opacity(isHovering || isButtonFocused ? 1 : 0.001)
+                    .offset(y: 20)
+            }
+        }
         .contextMenu {
             if let message {
                 CopyMessageButton(text: message.content)
@@ -302,6 +299,21 @@ private struct AnswerRow: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Assistant")
+    }
+
+    private func actions(_ message: ChatMessage) -> some View {
+        HStack(spacing: Space.xs) {
+            CopyButton(text: message.content, label: "Copy answer")
+            if let onRetry {
+                Button { onRetry(message) } label: {
+                    Label("Answer again", systemImage: "arrow.clockwise").labelStyle(.iconOnly).frame(width: 20, height: 20).contentShape(.rect)
+                }
+                .buttonStyle(.borderless)
+                .help("Answer again")
+            }
+        }
+        .focused($isButtonFocused)
+        .foregroundStyle(.secondary)
     }
 
     @ViewBuilder private func progress(_ reply: StreamingReply) -> some View {

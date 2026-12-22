@@ -12,7 +12,7 @@ struct SlideStage: View {
                     let width = cardWidth(in: area.size)
                     if let slide = slides.slide, let layout = slides.layout(width: width) {
                         let highlights = slides.highlights
-                        SlideCard(slide: slide, count: slides.slideCount, layout: layout, pictures: slides.pictures[slide.number] ?? [:], highlights: highlights.text)
+                        SlideCard(slide: slide, count: slides.slideCount, showsNumber: slides.isFullScreen, layout: layout, pictures: slides.pictures[slide.number] ?? [:], highlights: highlights.text)
                         // In full screen notes stay out of the way, unless find has stopped at one.
                         if !slide.notes.isEmpty, !slides.isFullScreen || highlights.notes.current != nil {
                             SlideNotes(notes: slide.notes, highlights: highlights.notes).frame(width: width)
@@ -31,7 +31,7 @@ struct SlideStage: View {
             // Each slide starts at its top.
             .id(slides.number)
         }
-        .background(Color(nsColor: .underPageBackgroundColor))
+        .background(Color.desk)
     }
 
     /// As wide as the web app's card, but never so wide that a slide is taller than the window.
@@ -46,6 +46,8 @@ struct SlideStage: View {
 private struct SlideCard: View {
     let slide: Presentation.Slide
     let count: Int
+    /// The bar above says it otherwise.
+    let showsNumber: Bool
     let layout: SlideLayout
     let pictures: [Int: SlidePicture]
     let highlights: SlidesController.Highlights
@@ -66,13 +68,15 @@ private struct SlideCard: View {
         }
         .frame(width: layout.size.width, height: layout.size.height)
         .overlay(alignment: .bottomTrailing) {
-            Text("\(slide.number) / \(count)")
-                .font(.system(size: 11))
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
-                .padding(.trailing, 14)
-                .padding(.bottom, 10)
-                .accessibilityHidden(true)
+            if showsNumber {
+                Text("\(slide.number) / \(count)")
+                    .font(.system(size: 11))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .padding(.trailing, 14)
+                    .padding(.bottom, 10)
+                    .accessibilityHidden(true)
+            }
         }
         .slidePaper()
         .accessibilityElement(children: .contain)
@@ -117,6 +121,8 @@ private struct SlideNotes: View {
 private extension View {
     func slidePaper() -> some View {
         background(Color(nsColor: .textBackgroundColor))
-            .border(Color(nsColor: .separatorColor))
+            .overlay { Rectangle().strokeBorder(.primary.opacity(0.08)) }
+            .compositingGroup()
+            .shadow(color: .black.opacity(0.18), radius: 8, y: 2)
     }
 }

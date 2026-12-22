@@ -136,8 +136,8 @@ private struct ReaderSidebar: View {
                     HStack(spacing: 10) {
                         DocumentCover(document: document, width: 27)
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(document.shortName).font(.documentTitle).lineLimit(1).truncationMode(.middle).accessibilityLabel("\(document.name), \(document.kind.label)")
-                            Text(document.addedAt, format: .dateTime.day().month(.abbreviated).year())
+                            Text(document.shortName).lineLimit(1).truncationMode(.tail).accessibilityLabel("\(document.name), \(document.kind.label)")
+                            Text(document.addedAt.dayLabel)
                                 .font(.meta)
                                 .foregroundStyle(.secondary)
                         }
@@ -161,7 +161,7 @@ private struct ReaderSidebar: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             HStack {
-                AddMenu().menuStyle(.borderlessButton).fixedSize()
+                AddMenu().menuStyle(.borderlessButton).tint(.secondaryText).fixedSize()
                 Spacer()
                 if let progress = library.progress {
                     Text(progress.label).font(.meta).foregroundStyle(.secondary).monospacedDigit()
@@ -191,12 +191,16 @@ private struct ContentsList: View {
                     Button { session.go(to: section.startPage) } label: {
                         HStack(alignment: .firstTextBaseline) {
                             Text(section.title)
-                                .fontWeight(index == current ? .semibold : .regular)
+                                .fontWeight(index == current ? .semibold : section.level <= 0 ? .medium : .regular)
+                                .foregroundStyle(index == current || section.level <= 0 ? AnyShapeStyle(.primary) : AnyShapeStyle(SecondaryText()))
                                 .lineLimit(2)
                             Spacer(minLength: Space.s)
                             Text("\(section.startPage)").font(.meta).foregroundStyle(.secondary).monospacedDigit()
                         }
-                        .padding(.leading, CGFloat(min(max(section.level, 0), 5)) * Space.m)
+                        .padding(.leading, CGFloat(min(max(section.level, 0), 5)) * 14)
+                        .padding(.vertical, 3)
+                        .padding(.horizontal, 6)
+                        .background(index == current ? AnyShapeStyle(.primary.opacity(0.09)) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 6, style: .continuous))
                         .contentShape(.rect)
                     }
                     .buttonStyle(.plain)
