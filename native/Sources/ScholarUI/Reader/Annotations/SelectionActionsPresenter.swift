@@ -119,6 +119,13 @@ enum SelectionActionsPlacement {
     }
 }
 
+extension NSApplication {
+    /// True while an input method holds text that is not final.
+    var isComposingText: Bool {
+        ((currentEvent?.window ?? keyWindow)?.firstResponder as? NSTextView)?.hasMarkedText() == true
+    }
+}
+
 final class SelectionActionsBar: NSHostingView<SelectionActionsView> {
     var sizeChanged: () -> Void = {}
     private var isUpdateScheduled = false
@@ -144,6 +151,11 @@ final class SelectionActionsBar: NSHostingView<SelectionActionsView> {
     // The viewer underneath must not see clicks on the bar's padding: they would clear the selection.
     override func mouseDown(with event: NSEvent) {}
     override func menu(for event: NSEvent) -> NSMenu? { nil }
+
+    // Shortcuts, Escape above all, belong to the input method until the syllable is finished.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        NSApp.isComposingText ? false : super.performKeyEquivalent(with: event)
+    }
 
     override func resetCursorRects() { addCursorRect(bounds, cursor: .arrow) }
 

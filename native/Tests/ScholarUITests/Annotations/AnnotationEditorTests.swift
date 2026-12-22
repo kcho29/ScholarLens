@@ -94,13 +94,17 @@ import Testing
         #expect(undo.undoActionName == "Move Note")
     }
 
-    @Test func deletingEverythingIsOneStep() {
+    @Test func deletingEverythingIsOneStepAndIsSaved() async throws {
         for color in HighlightColor.allCases { step { editor.perform(.highlight(color), on: passage) } }
         let before = saved
         step { editor.deleteAll() }
         #expect(saved.isEmpty && session.activeAnnotationID == nil)
+        await model.flush()
+        #expect(try await model.services.store.load().annotations[session.document.id, default: []].isEmpty)
         undo.undo()
         #expect(saved == before)
+        await model.flush()
+        #expect(try await model.services.store.load().annotations[session.document.id]?.count == before.count)
     }
 
     @Test func undoCannotReviveADeletedDocument() {

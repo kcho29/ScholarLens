@@ -10,6 +10,7 @@ public final class AnnotationEditor {
     private weak var session: ReaderSession?
     private let undoManager: @MainActor () -> UndoManager?
     private weak var usedUndoManager: UndoManager?
+    private var isInvalidated = false
 
     public init(model: AppModel, session: ReaderSession, undoManager: @escaping @MainActor () -> UndoManager?) {
         self.model = model
@@ -19,7 +20,11 @@ public final class AnnotationEditor {
     }
 
     /// Call when the document closes, so Undo cannot change a document nobody can see.
-    public func invalidate() { usedUndoManager?.removeAllActions(withTarget: self) }
+    /// Later changes are still saved, only not undoable.
+    public func invalidate() {
+        isInvalidated = true
+        usedUndoManager?.removeAllActions(withTarget: self)
+    }
 
     public func annotation(_ id: String) -> Annotation? {
         model.annotations(for: documentID).first { $0.id == id }
@@ -123,7 +128,7 @@ public final class AnnotationEditor {
     }
 
     private func register(_ actionName: String, _ inverse: @escaping @MainActor (AnnotationEditor) -> Void) {
-        guard let manager = undoManager() else { return }
+        guard !isInvalidated, let manager = undoManager() else { return }
         usedUndoManager = manager
         // The undo manager does not retain its target. Capturing self keeps it valid until `invalidate`.
         manager.registerUndo(withTarget: self) { [self] _ in

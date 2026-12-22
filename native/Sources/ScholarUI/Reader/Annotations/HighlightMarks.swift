@@ -16,8 +16,7 @@ enum HighlightPalette {
         case (.blue, false): rgb(100, 181, 246)
         case (.blue, true): rgb(66, 165, 245)
         case (.pink, false): rgb(244, 143, 177)
-        // The web app's rgb(233, 30, 99) leaves black text hard to read.
-        case (.pink, true): rgb(240, 98, 146)
+        case (.pink, true): rgb(233, 30, 99)
         }
     }
 
@@ -40,6 +39,7 @@ struct HighlightMark: Equatable {
     /// Set on the page where the passage starts.
     var showsNoteBadge: Bool
     var label: String
+    var passage: String
 
     func fill(active: Bool) -> NSColor {
         color.map { HighlightPalette.fill($0, active: active) } ?? HighlightPalette.threadFill(active: active)
@@ -67,7 +67,8 @@ struct PageAnnotations: Equatable {
                     color: annotation.kind.isAssistant ? nil : annotation.color,
                     rects: rects,
                     showsNoteBadge: offset == 0 && !annotation.note.isEmpty,
-                    label: annotation.accessibilityLabel
+                    label: annotation.accessibilityLabel,
+                    passage: annotation.text
                 ))
             }
         }

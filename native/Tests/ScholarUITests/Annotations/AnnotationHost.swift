@@ -18,9 +18,7 @@ final class AnnotationHost {
     var undo: UndoManager { window.undoManager! }
 
     init(pages: Int = 4, size: CGSize = CGSize(width: 900, height: 1000), saved: [Annotation] = [], controllerFirst: Bool = true, prepare: (PDFDocument) -> Void = { _ in }) async {
-        atexit { print(Thread.callStackSymbols.joined(separator: "\n")) }
-        let app = NSApplication.shared
-        app.setActivationPolicy(.prohibited)
+        await Self.startApplication()
         document = Self.makePDF(pages: pages)
         prepare(document)
         model = AppModel(services: .stub())
@@ -31,8 +29,9 @@ final class AnnotationHost {
         model.setAnnotations(saved, for: record.id)
         session = ReaderSession(document: record, fileURL: URL(filePath: "/dev/null"), page: 1)
 
-        window = NSWindow(contentRect: CGRect(origin: CGPoint(x: -6000, y: -6000), size: size), styleMask: [.titled], backing: .buffered, defer: false)
+        window = KeyWindow(contentRect: CGRect(origin: CGPoint(x: -6000, y: -6000), size: size), styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
+        window.animationBehavior = .none
         pdfView.frame = window.contentView!.bounds
         pdfView.autoresizingMask = [.width, .height]
         pdfView.displayMode = .singlePageContinuous
@@ -45,6 +44,12 @@ final class AnnotationHost {
         window.orderBack(nil)
         window.makeFirstResponder(pdfView)
         await wait()
+        await until { self.controller.overlays[0] != nil }
+    }
+
+    /// Waits for something slow, so a busy machine does not fail the test.
+    func until(_ condition: () -> Bool) async {
+        for _ in 0..<100 where !condition() { await wait(0.03) }
     }
 
     func close() {
@@ -53,18 +58,26 @@ final class AnnotationHost {
         window.close()
     }
 
-    /// Lets PDFKit, SwiftUI and the settle timer run, handling queued events.
-    func wait(_ seconds: Double = 0.25) async {
-        let end = Date.now + seconds
-        while Date.now < end {
-            pump()
-            try? await Task.sleep(for: .milliseconds(10))
+    /// Runs the real event loop under the tests. Without it AppKit can stop the test runner's own
+    /// loop at the end of an animation, which ends the process with success and no results.
+    private static let isRunning: Void = {
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        // Otherwise AppKit drops clicks as the "first click" on a background app. The app cannot be
+        // activated for real: that would take focus from the person using this Mac.
+        let accepts: @convention(block) (AnyObject, NSEvent?) -> Bool = { _, _ in true }
+        if let method = class_getInstanceMethod(NSView.self, #selector(NSView.acceptsFirstMouse(for:))) {
+            method_setImplementation(method, imp_implementationWithBlock(accepts))
         }
+        RunLoop.main.perform { MainActor.assumeIsolated { NSApp.run() } }
+    }()
+
+    private static func startApplication() async {
+        _ = isRunning
+        while !NSApp.isRunning { try? await Task.sleep(for: .milliseconds(5)) }
     }
 
-    func pump() {
-        while let event = NSApp.nextEvent(matching: .any, until: .distantPast, inMode: .default, dequeue: true) { NSApp.sendEvent(event) }
-    }
+    /// Lets PDFKit, SwiftUI and the settle timer run, and queued events arrive.
+    func wait(_ seconds: Double = 0.25) async { try? await Task.sleep(for: .seconds(seconds)) }
 
     func page(_ number: Int) -> PDFPage { document.page(at: number - 1)! }
 
@@ -99,9 +112,23 @@ final class AnnotationHost {
     func key(_ characters: String, code: UInt16, modifiers: NSEvent.ModifierFlags = []) async {
         for type in [NSEvent.EventType.keyDown, .keyUp] {
             let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)!
+            // As the application does for the key window.
+            if type == .keyDown, !modifiers.isDisjoint(with: [.command, .control]) || code == 53, window.performKeyEquivalent(with: event) { break }
+            if type == .keyDown, code == 36, let editor = window.firstResponder as? NSTextView {
+                // Input methods ignore a background app, so give the editor the command they would send.
+                makeCurrent(event)
+                editor.doCommand(by: #selector(NSResponder.insertNewline))
+                break
+            }
             NSApp.postEvent(event, atStart: false)
         }
         await wait()
+    }
+
+    /// Makes an event `NSApp.currentEvent` without delivering it.
+    func makeCurrent(_ event: NSEvent) {
+        NSApp.postEvent(event, atStart: true)
+        _ = NSApp.nextEvent(matching: .init(type: event.type), until: .distantPast, inMode: .default, dequeue: true)
     }
 
     func select(_ text: String) async {
@@ -129,4 +156,11 @@ final class AnnotationHost {
         context.closePDF()
         return PDFDocument(data: data as Data)!
     }
+}
+
+/// Behaves as the key window without taking focus from the person using this Mac.
+private final class KeyWindow: NSWindow {
+    override var isKeyWindow: Bool { true }
+    override var isMainWindow: Bool { true }
+    override var canBecomeKey: Bool { true }
 }

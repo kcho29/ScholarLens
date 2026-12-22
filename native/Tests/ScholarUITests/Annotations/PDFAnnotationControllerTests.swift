@@ -187,9 +187,8 @@ import Testing
         await host.select("Page 1 line 3 the")
         let point = host.point(20, 11)
         let event = try #require(NSEvent.mouseEvent(with: .rightMouseDown, location: point, modifierFlags: [], timestamp: 0, windowNumber: host.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
-        // Dequeued so it becomes the current event, but not sent: that would open a real menu.
-        NSApp.postEvent(event, atStart: true)
-        _ = NSApp.nextEvent(matching: .rightMouseDown, until: .distantPast, inMode: .default, dequeue: true)
+        // Not sent: that would open a real menu.
+        host.makeCurrent(event)
         let hit = try #require(host.window.contentView?.superview?.hitTest(point) as? PageOverlayView)
         let menu = try #require(hit.menu(for: event))
         let titles = menu.items.map(\.title)
@@ -360,6 +359,7 @@ import Testing
         let undo = host.undo
         host.close()
         #expect(host.annotations.map(\.note) == ["unsaved"])
+        await host.wait()
         #expect(!undo.canUndo)
     }
 
@@ -371,6 +371,57 @@ import Testing
         host.pdfView.go(to: host.page(38))
         await host.wait(0.5)
         #expect(host.annotations.map(\.note) == ["kept"])
+    }
+
+    @Test func eachNoteKeepsItsOwnText() async throws {
+        let one = note("one", x: 10, y: 10), two = note("two", x: 10, y: 50)
+        let host = await AnnotationHost(saved: [one, two])
+        defer { host.close() }
+        func type(_ text: String) throws {
+            try #require(host.window.firstResponder as? NSTextView).insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
+        }
+        await host.click(host.point(14, 14.2))
+        try type("!")
+        // Straight to the other note, without saving first.
+        await host.click(host.point(14, 54.2))
+        #expect(host.annotations.map(\.note) == ["one!", "two"])
+        try type("?")
+        await host.click(host.point(80, 90))
+        #expect(host.annotations.map(\.note) == ["one!", "two?"])
+        host.undo.undo()
+        await host.wait()
+        #expect(host.annotations.map(\.note) == ["one!", "two"] && host.note(two.id)?.text == "two")
+    }
+
+    @Test func aNoteEditedInTheRailChangesOnThePage() async {
+        let saved = note("before", x: 20, y: 20)
+        let host = await AnnotationHost(saved: [saved])
+        defer { host.close() }
+        host.controller.editor.setNote("after", of: saved.id)
+        await host.wait()
+        #expect(host.note(saved.id)?.text == "after")
+    }
+
+    @Test func clearingANoteRemovesItsMarker() async {
+        var saved = highlight(line)
+        saved.note = "why"
+        let host = await AnnotationHost(saved: [saved])
+        defer { host.close() }
+        #expect(host.controller.overlays[0]?.content.marks.first?.showsNoteBadge == true)
+        host.controller.editor.setNote("", of: saved.id)
+        await host.wait()
+        #expect(host.controller.overlays[0]?.content.marks.first?.showsNoteBadge == false && host.annotations.count == 1)
+    }
+
+    @Test func openingAnAnnotationFromTheRailShowsThePassage() async throws {
+        let low = highlight(PercentRect(x: 12, y: 92, width: 30, height: 2), page: 30)
+        let host = await AnnotationHost(pages: 40, size: CGSize(width: 900, height: 500), saved: [low])
+        defer { host.close() }
+        host.session.showAnnotation(low)
+        host.pdfView.go(to: host.page(30)) // As the reader does when it sees the navigation.
+        await host.wait(0.5)
+        let rect = AnnotationGeometry(page: host.page(30)).pageRect(from: low.rects[0])
+        #expect(host.pdfView.bounds.contains(host.pdfView.convert(rect, from: host.page(30))))
     }
 
     // MARK: Drawing cost
@@ -385,7 +436,7 @@ import Testing
         // Only pages near the window have a view at all.
         #expect(host.controller.overlays.count < 15)
         host.pdfView.go(to: host.page(45))
-        await host.wait(0.5)
+        await host.until { host.controller.overlays[44] != nil }
         #expect(host.controller.overlays[44]?.content.marks.count == 10)
         #expect(host.controller.overlays.count < 15)
     }

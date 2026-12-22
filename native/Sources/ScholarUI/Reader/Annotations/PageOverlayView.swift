@@ -21,6 +21,7 @@ final class PageOverlayView: NSView {
     private let noteLayer = NSView()
     private var noteActions: NoteView.Actions
     private var zoom: CGFloat
+    private var toolTips: [NSView.ToolTipTag: String] = [:]
 
     init(page: PDFPage, displayBox: PDFDisplayBox, zoom: CGFloat, noteActions: NoteView.Actions) {
         self.page = page
@@ -146,6 +147,12 @@ final class PageOverlayView: NSView {
             )
         }
         marks.shapes = shapes
+        // Hovering shows the whole passage, as in the web app.
+        removeAllToolTips()
+        toolTips = [:]
+        for (shape, mark) in zip(shapes, content.marks) where !mark.passage.isEmpty {
+            for rect in shape.rects { toolTips[addToolTip(rect, owner: self, userData: nil)] = mark.passage }
+        }
         badges.shapes = shapes.filter { $0.badge != nil || $0.isActive }
         badges.pageRotation = CGFloat(geometry.rotation)
     }
@@ -193,10 +200,17 @@ final class PageOverlayView: NSView {
         placeNote(AnnotationGeometry(page: page).percentPoint(from: CGPoint(x: point.x + shownBox.minX, y: point.y + shownBox.minY)))
     }
 
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { isPlacingNote }
+
     override func menu(for event: NSEvent) -> NSMenu? { contextMenu(event) }
 
     override func resetCursorRects() {
         if isPlacingNote { addCursorRect(bounds, cursor: .crosshair) }
+    }
+
+    /// AppKit asks the owner for a tooltip's text by this selector.
+    @objc func view(_ view: NSView, stringForToolTip tag: NSView.ToolTipTag, point: NSPoint, userData data: UnsafeMutableRawPointer?) -> String {
+        toolTips[tag] ?? ""
     }
 
     // MARK: Accessibility

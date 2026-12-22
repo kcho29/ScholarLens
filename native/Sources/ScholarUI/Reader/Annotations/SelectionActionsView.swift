@@ -17,7 +17,6 @@ public struct SelectionActionsView: View {
     @Bindable private var state: SelectionActionsState
     private let perform: (SelectionAction) -> Void
     private let dismiss: () -> Void
-    @FocusState private var isTyping: Bool
 
     public init(state: SelectionActionsState, perform: @escaping (SelectionAction) -> Void, dismiss: @escaping () -> Void) {
         self.state = state
@@ -77,24 +76,14 @@ public struct SelectionActionsView: View {
 
     private func inputRow(_ input: SelectionInput) -> some View {
         VStack(alignment: .leading, spacing: Space.s) {
-            TextField(
-                input == .comment ? "Comment" : "Question",
+            SubmitField(
                 text: $state.text,
-                prompt: Text(input == .comment ? "Write a comment" : "In simple terms, for a beginner…"),
-                axis: .vertical
+                placeholder: input == .comment ? "Write a comment" : "In simple terms, for a beginner…",
+                label: input == .comment ? "Comment" : "Question",
+                lines: input == .comment ? 2...6 : 1...4,
+                submit: submit,
+                cancel: cancel
             )
-            .lineLimit(input == .comment ? 2...6 : 1...4)
-            .textFieldStyle(.roundedBorder)
-            .focused($isTyping)
-            .onKeyPress(keys: [.return], phases: .down) { press in
-                if press.modifiers.contains(.shift) {
-                    // The field ends editing on Return, so ask its editor for the line break directly.
-                    NSApp.sendAction(#selector(NSTextView.insertNewlineIgnoringFieldEditor(_:)), to: nil, from: nil)
-                } else {
-                    submit()
-                }
-                return .handled
-            }
             HStack(spacing: Space.s) {
                 if input == .explain {
                     Text("Leave empty for a general explanation.").font(.caption).foregroundStyle(.secondary)
@@ -109,7 +98,6 @@ public struct SelectionActionsView: View {
         }
         .padding(Space.m)
         .frame(width: state.isCompact ? 280 : 360)
-        .onAppear { isTyping = true }
     }
 
     private var isBlank: Bool { state.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -160,6 +148,89 @@ private struct BarButtonStyle: ButtonStyle {
                 .background(.primary.opacity(configuration.isPressed ? 0.14 : isHovering ? 0.07 : 0), in: .rect(cornerRadius: 5))
                 .contentShape(.rect)
                 .onHover { isHovering = $0 }
+        }
+    }
+}
+
+/// A wrapping field that grows with its text. Return submits and Shift-Return adds a line.
+///
+/// AppKit's command hook is used rather than SwiftUI's key presses because it stays quiet while
+/// an input method is composing: Return then finishes the syllable instead of the comment.
+private struct SubmitField: NSViewRepresentable {
+    @Binding var text: String
+    let placeholder: String
+    let label: String
+    let lines: ClosedRange<Int>
+    let submit: () -> Void
+    let cancel: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeNSView(context: Context) -> NSTextField {
+        let field = FocusedField(wrappingLabelWithString: "")
+        field.isEditable = true
+        field.isSelectable = true
+        field.isBezeled = true
+        field.bezelStyle = .roundedBezel
+        field.drawsBackground = true
+        field.backgroundColor = .textBackgroundColor
+        field.font = .systemFont(ofSize: NSFont.systemFontSize)
+        field.delegate = context.coordinator
+        field.setAccessibilityLabel(label)
+        return field
+    }
+
+    func updateNSView(_ field: NSTextField, context: Context) {
+        context.coordinator.parent = self
+        field.placeholderString = placeholder
+        if field.stringValue != text { field.stringValue = text }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView field: NSTextField, context: Context) -> CGSize? {
+        guard let cell = field.cell, let width = proposal.width, width.isFinite else { return nil }
+        let line = ceil(NSLayoutManager().defaultLineHeight(for: field.font ?? .systemFont(ofSize: NSFont.systemFontSize)))
+        let padding = cell.cellSize(forBounds: CGRect(x: 0, y: 0, width: 10_000, height: 10_000)).height - line * CGFloat(max(1, field.stringValue.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).count))
+        let wanted = cell.cellSize(forBounds: CGRect(x: 0, y: 0, width: width, height: 10_000)).height
+        return CGSize(width: width, height: max(line * CGFloat(lines.lowerBound) + padding, min(wanted, line * CGFloat(lines.upperBound) + padding)))
+    }
+
+    final class Coordinator: NSObject, NSTextFieldDelegate {
+        var parent: SubmitField
+        init(_ parent: SubmitField) { self.parent = parent }
+
+        func controlTextDidChange(_ notification: Notification) {
+            guard let field = notification.object as? NSTextField else { return }
+            parent.text = field.stringValue
+            field.invalidateIntrinsicContentSize()
+        }
+
+        func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
+            switch command {
+            case #selector(NSResponder.insertNewline):
+                if NSApp.currentEvent?.modifierFlags.contains(.shift) == true {
+                    textView.insertNewlineIgnoringFieldEditor(nil)
+                } else {
+                    parent.text = textView.string
+                    parent.submit()
+                }
+                return true
+            case #selector(NSResponder.cancelOperation):
+                parent.cancel()
+                return true
+            default:
+                return false
+            }
+        }
+    }
+
+    private final class FocusedField: NSTextField {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            // Not during SwiftUI's update.
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                window?.makeFirstResponder(self)
+            }
         }
     }
 }

@@ -31,6 +31,7 @@ public final class PDFAnnotationController {
     /// The settled selection.
     @ObservationIgnored private var selection: CapturedSelection?
     @ObservationIgnored private var settling: Task<Void, Never>?
+    @ObservationIgnored private var handledNavigation: Int
     @ObservationIgnored private var isMenuOpen = false
     @ObservationIgnored private var escapeMonitor: Any?
     @ObservationIgnored var isMouseDown: @MainActor () -> Bool = { NSEvent.pressedMouseButtons != 0 }
@@ -41,6 +42,7 @@ public final class PDFAnnotationController {
         self.pdfView = pdfView
         self.session = session
         self.model = model
+        handledNavigation = session.navigation?.token ?? 0
         editor = AnnotationEditor(model: model, session: session) { [weak pdfView] in pdfView?.window?.undoManager }
         actions = SelectionActionsPresenter(host: pdfView) { [weak self] in self?.perform($0) }
 
@@ -61,11 +63,11 @@ public final class PDFAnnotationController {
 
     /// Saves an open note and lets go of the PDF view and the undo history.
     public func invalidate() {
+        editor.invalidate()
         overlays.values.forEach { $0.commitEditing() }
         isPlacingNote = false
         settling?.cancel()
         actions?.remove()
-        editor.invalidate()
         bridge.detach()
         overlays = [:]
         pdfView = nil
@@ -105,6 +107,7 @@ public final class PDFAnnotationController {
         withObservationTracking {
             _ = model.annotations[session.document.id]
             _ = session.activeAnnotationID
+            _ = session.navigation?.token
         } onChange: { [weak self] in
             // Fires before the change lands, so read the new values on the next turn.
             Task { @MainActor in
@@ -115,11 +118,34 @@ public final class PDFAnnotationController {
     }
 
     func refresh() {
+        defer { revealIfRequested() }
         let annotations = model.annotations(for: session.document.id), activeID = session.activeAnnotationID
         guard annotations != shown.annotations || activeID != shown.activeID else { return }
         if annotations != shown.annotations { pages = PageAnnotations.index(annotations) }
         shown = (annotations, activeID)
         for (index, overlay) in overlays { overlay.show(pages[index + 1] ?? .init(), activeID: activeID) }
+    }
+
+    /// Opening an annotation from the rail navigates to its page. Go on to the passage itself.
+    private func revealIfRequested() {
+        guard let navigation = session.navigation, navigation.token != handledNavigation else { return }
+        handledNavigation = navigation.token
+        guard let id = session.activeAnnotationID, let annotation = editor.annotation(id), annotation.page == navigation.page else { return }
+        Task { [weak self] in
+            // After the reader has handled the page change.
+            try? await Task.sleep(for: .milliseconds(50))
+            self?.reveal(annotation)
+        }
+    }
+
+    /// Scrolls until the annotation can be seen. Does nothing when it already can.
+    public func reveal(_ annotation: Annotation) {
+        guard let pdfView, let page = pdfView.document?.page(at: annotation.page - 1),
+              let rect = annotation.rects.first ?? annotation.frame
+        else { return }
+        let inPage = AnnotationGeometry(page: page).pageRect(from: rect)
+        let isShown = pdfView.visiblePages.contains(page) && pdfView.bounds.insetBy(dx: 0, dy: 20).contains(pdfView.convert(inPage, from: page))
+        if !isShown { pdfView.go(to: inPage.insetBy(dx: 0, dy: -60), on: page) }
     }
 
     fileprivate func overlay(for page: PDFPage) -> NSView? {
@@ -356,19 +382,20 @@ struct CapturedSelection {
 
 /// Receives PDFKit's Objective-C callbacks for the controller.
 @MainActor
-private final class PDFViewBridge: NSObject, @preconcurrency PDFPageOverlayViewProvider, NSGestureRecognizerDelegate {
+private final class PDFViewBridge: NSObject, @preconcurrency PDFPageOverlayViewProvider {
     weak var controller: PDFAnnotationController?
     private weak var pdfView: PDFView?
-    private var click: NSClickGestureRecognizer?
+    private var clickMonitor: Any?
+    private var clickStart: CGPoint?
 
     func attach(to pdfView: PDFView) {
         self.pdfView = pdfView
         pdfView.pageOverlayViewProvider = self
-        let click = NSClickGestureRecognizer(target: self, action: #selector(clicked))
-        click.delaysPrimaryMouseButtonEvents = false
-        click.delegate = self
-        pdfView.addGestureRecognizer(click)
-        self.click = click
+        // Watched rather than handled: PDFKit resets click recognizers added to its view.
+        clickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { [weak self] event in
+            MainActor.assumeIsolated { self?.watch(event) }
+            return event
+        }
 
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(selectionChanged), name: .PDFViewSelectionChanged, object: pdfView)
@@ -381,7 +408,8 @@ private final class PDFViewBridge: NSObject, @preconcurrency PDFPageOverlayViewP
 
     func detach() {
         NotificationCenter.default.removeObserver(self)
-        if let click { pdfView?.removeGestureRecognizer(click) }
+        if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
+        clickMonitor = nil
         if pdfView?.pageOverlayViewProvider === self { pdfView?.pageOverlayViewProvider = nil }
     }
 
@@ -393,16 +421,29 @@ private final class PDFViewBridge: NSObject, @preconcurrency PDFPageOverlayViewP
         NotificationCenter.default.addObserver(self, selector: #selector(viewChanged), name: NSView.boundsDidChangeNotification, object: clip)
     }
 
+    /// Reports a press and release in one place. A drag selects text and is left to PDFKit.
+    private func watch(_ event: NSEvent) {
+        guard event.window === pdfView?.window else { return }
+        if event.type == .leftMouseDown {
+            let isPlain = event.clickCount == 1 && event.modifierFlags.isDisjoint(with: [.control, .command, .shift, .option])
+            clickStart = isPlain && controller?.shouldHandleClick(event) == true ? event.locationInWindow : nil
+        } else if let start = clickStart {
+            clickStart = nil
+            let end = event.locationInWindow
+            guard hypot(end.x - start.x, end.y - start.y) < 3 else { return }
+            // After PDFKit has had the event and dropped any old selection.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let pdfView else { return }
+                controller?.click(at: pdfView.convert(end, from: nil))
+            }
+        }
+    }
+
     @objc private func selectionChanged() { controller?.selectionChanged() }
     @objc private func scaleChanged() { controller?.scaleChanged() }
     @objc private func documentChanged() { controller?.documentChanged() }
     @objc private func viewChanged() { controller?.followSelection() }
     @objc private func menuClosed() { controller?.menuClosed() }
-    @objc private func clicked(_ recognizer: NSClickGestureRecognizer) { controller?.click(at: recognizer.location(in: pdfView)) }
-
-    func gestureRecognizer(_ recognizer: NSGestureRecognizer, shouldAttemptToRecognizeWith event: NSEvent) -> Bool {
-        controller?.shouldHandleClick(event) ?? false
-    }
 
     func pdfView(_ view: PDFView, overlayViewFor page: PDFPage) -> NSView? {
         observeScrolling()
