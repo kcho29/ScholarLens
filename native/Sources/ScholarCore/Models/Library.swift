@@ -53,13 +53,17 @@ public struct Document: Identifiable, Codable, Sendable, Hashable {
     public var projectID: String?
     public var addedAt: Date
     public var article: ArticleInfo?
+    /// The file's name in the project's folder. nil when the document was added another way, so that rescanning
+    /// the folder never removes it.
+    public var sourceName: String?
 
-    public init(id: String = "doc-" + UUID().uuidString, name: String, kind: DocumentKind, projectID: String? = nil, addedAt: Date = .now, article: ArticleInfo? = nil) {
+    public init(id: String = "doc-" + UUID().uuidString, name: String, kind: DocumentKind, projectID: String? = nil, addedAt: Date = .now, article: ArticleInfo? = nil, sourceName: String? = nil) {
         self.id = id
         self.name = name
         self.kind = kind
         self.projectID = projectID
         self.addedAt = addedAt
         self.article = article
+        self.sourceName = sourceName
     }
 }

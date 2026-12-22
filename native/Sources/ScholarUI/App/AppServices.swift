@@ -21,15 +21,15 @@ public struct AppServices: Sendable {
     }
 
     public static func live() -> AppServices {
-        let memory = InMemoryStore()
+        let secrets = KeychainSecretStore()
         // Chat starts the engine on demand, so both must be the same instance.
         let engine = StubEngine()
         return AppServices(
-            store: memory,
-            secrets: memory,
+            store: FileLibraryStore(),
+            secrets: secrets,
             extractor: StubExtractor(),
             importer: StubImporter(),
-            chat: LiveChatService(engine: engine, secrets: memory),
+            chat: LiveChatService(engine: engine, secrets: secrets),
             engine: engine,
             tunnel: StubTunnel()
         )
