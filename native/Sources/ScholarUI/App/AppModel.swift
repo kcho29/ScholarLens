@@ -17,11 +17,17 @@ public final class AppModel {
     public private(set) var readingPositions: [String: Int] = [:]
     public private(set) var settings = AppSettings()
     public private(set) var isLoaded = false
+    /// Files the last load could not read and set aside.
+    public private(set) var damagedRecords: [String] = []
 
     /// nil means every document.
     public var selectedProjectID: String?
     /// The open document. nil shows the library.
-    public private(set) var reader: ReaderSession?
+    public private(set) var reader: ReaderSession? {
+        didSet { if let oldValue { railTab = oldValue.railTab } }
+    }
+    /// The chosen tab carries over from one document to the next.
+    @ObservationIgnored private var railTab = RailTab.marginalia
     /// Shown as an alert by the root view.
     public var errorMessage: String?
 
@@ -52,6 +58,7 @@ public final class AppModel {
             tutorSessions = saved.tutorSessions
             readingPositions = saved.readingPositions
             settings = saved.settings
+            damagedRecords = saved.damagedRecords
             isLoaded = true
         } catch {
             // Leave isLoaded false: writing now could replace a library we failed to read.
@@ -138,13 +145,36 @@ public final class AppModel {
         return documents.filter { $0.projectID == projectID }
     }
 
+    /// Like `addDocument`, for callers that report failures themselves.
+    public func importDocument(_ document: Document, data: Data) async throws {
+        try await services.store.save(document, data: data)
+        // A load may have picked it up already, or may be about to finish without it.
+        writeCount += 1
+        if !documents.contains(where: { $0.id == document.id }) { documents.append(document) }
+    }
+
+    /// Swaps a document's file for a newer version. Its notes, chats and position are kept.
+    public func replaceContents(of document: Document, with data: Data) async throws {
+        guard let index = documents.firstIndex(where: { $0.id == document.id }) else { return }
+        let old = documents[index]
+        documents[index] = document
+        do {
+            // In the queue, so that renaming or deleting the document meanwhile has the last word.
+            try await enqueue { try await $0.save(document, data: data) }.value
+        } catch {
+            if let index = documents.firstIndex(of: document) { documents[index] = old }
+            throw error
+        }
+        if reader?.document.id == document.id {
+            reader = nil
+            open(documents.first { $0.id == document.id } ?? document)
+        }
+    }
+
     @discardableResult
     public func addDocument(_ document: Document, data: Data) async -> Bool {
         do {
-            try await services.store.save(document, data: data)
-            // A load may have picked it up already, or may be about to finish without it.
-            writeCount += 1
-            if !documents.contains(where: { $0.id == document.id }) { documents.append(document) }
+            try await importDocument(document, data: data)
             return true
         } catch {
             errorMessage = "“\(document.name)” could not be added. \(error.localizedDescription)"
@@ -171,6 +201,7 @@ public final class AppModel {
     public func open(_ document: Document) {
         guard reader?.document.id != document.id else { return }
         let session = ReaderSession(document: document, fileURL: services.store.fileURL(for: document), page: readingPositions[document.id] ?? 1)
+        session.railTab = reader?.railTab ?? railTab
         reader = session
         let extractor = services.extractor
         Task {

@@ -121,6 +121,21 @@ struct LiveChatServiceTests {
         }
     }
 
+    @Test func secretsAreNeverSentUnencrypted() async throws {
+        for address in ["http://me:pw@lab.example.org:8000/v1", "http://me@10.0.0.5/v1", "http://lab.example.org/v1?key=abc"] {
+            let failure = await error { try await LiveChatService.test().answer(.endpoint(#require(URL(string: address)))) } as? ChatError
+            guard case .insecureEndpoint(let name) = failure else { Issue.record("\(address): \(String(describing: failure))"); continue }
+            #expect(!name.contains("pw") && !name.contains("abc"))
+        }
+        let elsewhere = try #require(URL(string: "http://models.example.org/v1beta"))
+        #expect(throws: ChatError.insecureEndpoint("Gemini")) { try ChatTarget.gemini(baseURL: elsewhere, model: "m", key: "secret").testRequest() }
+        #expect(throws: ChatError.insecureEndpoint("The built-in model")) { try ChatTarget.builtIn(baseURL: elsewhere, modelPath: "/m", key: "secret").testRequest() }
+        // Plain http is fine without a secret, and with one when it stays on this Mac or is encrypted.
+        for address in ["http://lab.example.org:8000/v1", "http://me:pw@127.0.0.1:8000/v1", "https://me:pw@lab.example.org/v1"] {
+            #expect(throws: Never.self) { try ChatTarget.endpoint(address, model: "m").testRequest() }
+        }
+    }
+
     // MARK: Cancellation
 
     @Test func cancellingClosesTheConnection() async throws {

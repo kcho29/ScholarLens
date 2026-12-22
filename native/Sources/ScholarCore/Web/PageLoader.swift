@@ -54,36 +54,73 @@ final class PageLoader: Sendable {
 
     deinit { session.invalidateAndCancel() }
 
+    /// Plain http addresses, also those reached by a redirect, are tried over https first.
     func load(_ url: URL) async throws -> LoadedPage {
-        do { return try await transfer(url) } catch let error as URLError where error.code == .appTransportSecurityRequiresSecureConnection {
-            // The system blocks plain http in the app, and nearly every site also answers on https.
-            let blocked = error.failingURL ?? url
-            guard blocked.scheme?.lowercased() == "http", let secure = blocked.withHTTPS else { throw error }
-            return try await transfer(secure)
+        var next = url
+        var triedSecurely: Set<URL> = []
+        for _ in 0..<20 {
+            guard next.isWebAddress else { throw ImportError.unsupportedLink }
+            let result: Result
+            if next.scheme?.lowercased() == "http", let secure = next.withHTTPS, triedSecurely.insert(next).inserted {
+                do { result = try await transfer(secure) } catch is NoSecureConnection {
+                    result = try await transferPlainly(next)
+                }
+            } else {
+                // Either https, or the https version sent us back here.
+                result = try await transferPlainly(next)
+            }
+            switch result {
+            case .page(let page): return page
+            case .movedToHTTP(let url): next = url
+            }
         }
+        throw URLError(.httpTooManyRedirects)
     }
 
-    private func transfer(_ url: URL) async throws -> LoadedPage {
-        guard url.isWebAddress else { throw ImportError.unsupportedLink }
+    private func transferPlainly(_ url: URL) async throws -> Result {
+        if url.exposesPassword { throw ImportError.passwordOverHTTP(url.host() ?? "The site") }
+        do { return try await transfer(url) } catch let error as NoSecureConnection { throw error.reason }
+    }
+
+    private func transfer(_ url: URL) async throws -> Result {
         let task = session.dataTask(with: url)
         let transfer = Transfer(limits: limits)
         task.delegate = transfer
-        let page = try await withTaskCancellationHandler {
+        return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 transfer.start(continuation)
                 task.resume()
             }
         } onCancel: { task.cancel() }
-        return page
+    }
+
+    fileprivate enum Result {
+        case page(LoadedPage)
+        /// Left to `load`, so that https is tried first there too.
+        case movedToHTTP(URL)
+    }
+
+    /// The server did not answer in https at all. Never thrown once it has shown a certificate, good or bad.
+    fileprivate struct NoSecureConnection: Error {
+        var reason: URLError
+
+        init?(_ error: URLError, wasConnected: Bool) {
+            let sawCertificate = error.userInfo[NSURLErrorFailingURLPeerTrustErrorKey] != nil || error.userInfo["NSErrorPeerCertificateChainKey"] != nil
+            guard !wasConnected, !sawCertificate,
+                  [.cannotConnectToHost, .networkConnectionLost, .secureConnectionFailed, .timedOut].contains(error.code) else { return nil }
+            reason = error
+        }
     }
 }
 
 private final class Transfer: NSObject, URLSessionDataDelegate, Sendable {
     private struct State {
-        var continuation: CheckedContinuation<LoadedPage, Error>?
+        var continuation: CheckedContinuation<PageLoader.Result, Error>?
         var data = Data()
         var limit = 0
         var failure: ImportError?
+        var redirect: URL?
+        var wasConnected = false
     }
 
     private let state = Mutex(State())
@@ -91,7 +128,7 @@ private final class Transfer: NSObject, URLSessionDataDelegate, Sendable {
 
     init(limits: PageLoader.Limits) { self.limits = limits }
 
-    func start(_ continuation: CheckedContinuation<LoadedPage, Error>) {
+    func start(_ continuation: CheckedContinuation<PageLoader.Result, Error>) {
         state.withLock { $0.continuation = continuation }
     }
 
@@ -101,7 +138,17 @@ private final class Transfer: NSObject, URLSessionDataDelegate, Sendable {
             task.cancel()
             return nil
         }
+        if let url = request.url, url.scheme?.lowercased() == "http" {
+            state.withLock { $0.redirect = url }
+            task.cancel()
+            return nil
+        }
         return request
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
+        let wasConnected = metrics.transactionMetrics.contains { $0.secureConnectionEndDate != nil || $0.responseStartDate != nil }
+        state.withLock { $0.wasConnected = wasConnected }
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse) async -> URLSession.ResponseDisposition {
@@ -137,16 +184,25 @@ private final class Transfer: NSObject, URLSessionDataDelegate, Sendable {
             defer { state = State() }
             return state
         }
-        if let failure = finished.failure {
+        if let redirect = finished.redirect {
+            finished.continuation?.resume(returning: .movedToHTTP(redirect))
+        } else if let failure = finished.failure {
             finished.continuation?.resume(throwing: failure)
         } else if let error {
-            finished.continuation?.resume(throwing: (error as? URLError)?.code == .cancelled ? CancellationError() : error)
+            let error = error as? URLError ?? URLError(.unknown)
+            if error.code == .cancelled {
+                finished.continuation?.resume(throwing: CancellationError())
+            } else if let refusal = PageLoader.NoSecureConnection(error, wasConnected: finished.wasConnected) {
+                finished.continuation?.resume(throwing: refusal)
+            } else {
+                finished.continuation?.resume(throwing: error)
+            }
         } else if let response = task.response, let url = response.url {
             let disposition = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Disposition")
-            finished.continuation?.resume(returning: LoadedPage(
+            finished.continuation?.resume(returning: .page(LoadedPage(
                 data: finished.data, url: url, mimeType: response.mimeType?.lowercased() ?? "",
                 charset: response.textEncodingName, suggestedFilename: disposition?.lowercased().contains("filename") == true ? response.suggestedFilename : nil
-            ))
+            )))
         } else {
             finished.continuation?.resume(throwing: URLError(.badServerResponse))
         }

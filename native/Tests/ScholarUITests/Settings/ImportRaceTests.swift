@@ -7,13 +7,14 @@ import Testing
 private actor HookedStore: LibraryStore {
     typealias Hook = @MainActor @Sendable () async -> Void
     let inner: FileLibraryStore
-    private var beforeMerge: Hook?, afterMerge: Hook?, beforeRead: Hook?, afterRead: Hook?, beforeSavingNotes: Hook?
+    private var beforeMerge: Hook?, afterMerge: Hook?, beforeRead: Hook?, afterRead: Hook?, beforeSavingNotes: Hook?, beforeSavingFile: Hook?
     private var failsMerging = false
 
     init(root: URL) { inner = FileLibraryStore(root: root) }
     func onMerge(before: Hook? = nil, after: Hook? = nil) { beforeMerge = before; afterMerge = after }
     /// `after` runs once the library was read, before the caller gets it.
     func onRead(before: Hook? = nil, after: Hook? = nil) { beforeRead = before; afterRead = after }
+    func onSaveFile(_ hook: Hook?) { beforeSavingFile = hook }
     func onSaveNotes(_ hook: Hook?) { beforeSavingNotes = hook }
     func failMerging(_ fails: Bool) { failsMerging = fails }
 
@@ -32,7 +33,10 @@ private actor HookedStore: LibraryStore {
     }
     func save(_ project: Project) async throws { try await inner.save(project) }
     func deleteProject(_ id: String) async throws { try await inner.deleteProject(id) }
-    func save(_ document: Document, data: Data?) async throws { try await inner.save(document, data: data) }
+    func save(_ document: Document, data: Data?) async throws {
+        if data != nil { await beforeSavingFile?() }
+        try await inner.save(document, data: data)
+    }
     func deleteDocument(_ id: String) async throws { try await inner.deleteDocument(id) }
     nonisolated func fileURL(for document: Document) -> URL { inner.fileURL(for: document) }
     func save(_ annotations: [Annotation], for documentID: String) async throws {
@@ -202,6 +206,27 @@ private struct Generator: RandomNumberGenerator {
             await store.onMerge()
             _ = try await merge(.project(project))
         }
+    }
+
+    @Test func aFileReplacedDuringARenameOrDeleteDoesNotUndoIt() async throws {
+        defer { remove() }
+        await addDocument()
+        var document = app.documents[0]
+        document.addedAt = .distantPast
+        await store.onSaveFile {
+            var renamed = app.documents[0]
+            renamed.name = "renamed"
+            app.update(renamed)
+        }
+        try await app.replaceContents(of: document, with: Data("new".utf8))
+        #expect(app.documents.map(\.name) == ["renamed"] && app.documents[0].addedAt == .distantPast)
+        #expect(try Data(contentsOf: store.fileURL(for: document)) == Data("new".utf8))
+        try await expectMemoryMatchesDisk()
+
+        await store.onSaveFile { app.deleteDocument("d1") }
+        try await app.replaceContents(of: document, with: Data("newer".utf8))
+        #expect(app.documents.isEmpty)
+        try await expectMemoryMatchesDisk()
     }
 
     // MARK: Loading

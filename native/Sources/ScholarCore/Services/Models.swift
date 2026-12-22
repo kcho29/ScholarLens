@@ -101,7 +101,8 @@ public protocol ModelEngine: Sendable {
     func install() async throws
     /// Starts the server if needed and returns its OpenAI-compatible base URL (ending in /v1).
     func ensureRunning(modelPath: String) async throws -> URL
-    /// Key the running server expects as a bearer token. Changes when the server restarts.
+    /// Bearer token the running server requires, or nil if it needs none. Changes when the server restarts,
+    /// so ask after each `ensureRunning`.
     func apiKey() async -> String?
     func stop() async
     func installedModels() async -> [LocalModel]
