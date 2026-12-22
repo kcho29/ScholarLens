@@ -285,5 +285,9 @@ import Testing
         try secrets.setGeminiKey(" ")
         #expect(KeychainSecretStore(service: service).geminiKey() == nil)
         try secrets.setGeminiKey(nil)
+        #expect(try secrets.mergeGeminiKey("web") == .added(1))
+        #expect(try secrets.mergeGeminiKey("web") == .unchanged)
+        #expect(try secrets.mergeGeminiKey("other") == .conflict)
+        #expect(KeychainSecretStore(service: service).geminiKey() == "web")
     }
 }

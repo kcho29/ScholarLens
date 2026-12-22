@@ -201,6 +201,7 @@ actor CountingStore: LibraryStore {
     func save(_ session: TutorSession?, for documentID: String) async throws { await inner.save(session, for: documentID) }
     func save(readingPositions: [String: Int]) async throws { await inner.save(readingPositions: readingPositions) }
     func save(_ settings: AppSettings) async throws { settingsWrites += 1; await inner.save(settings) }
+    func merge(_ record: ImportedRecord) async throws -> MergeResult { try await inner.merge(record) }
 }
 
 @MainActor func makeApp(
