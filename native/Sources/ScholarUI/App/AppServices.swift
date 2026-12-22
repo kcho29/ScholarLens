@@ -1,0 +1,35 @@
+import ScholarCore
+
+/// The one place concrete services are chosen. Replace a stub here when its service lands.
+public struct AppServices: Sendable {
+    public var store: any LibraryStore
+    public var secrets: any SecretStore
+    public var extractor: any TextExtracting
+    public var importer: any URLImporting
+    public var chat: any ChatService
+    public var engine: any ModelEngine
+    public var tunnel: any TunnelService
+
+    public init(store: any LibraryStore, secrets: any SecretStore, extractor: any TextExtracting, importer: any URLImporting, chat: any ChatService, engine: any ModelEngine, tunnel: any TunnelService) {
+        self.store = store
+        self.secrets = secrets
+        self.extractor = extractor
+        self.importer = importer
+        self.chat = chat
+        self.engine = engine
+        self.tunnel = tunnel
+    }
+
+    public static func live() -> AppServices {
+        let memory = InMemoryStore()
+        return AppServices(
+            store: memory,
+            secrets: memory,
+            extractor: StubExtractor(),
+            importer: StubImporter(),
+            chat: StubChat(),
+            engine: StubEngine(),
+            tunnel: StubTunnel()
+        )
+    }
+}

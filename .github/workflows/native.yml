@@ -1,0 +1,22 @@
+name: Native app
+on:
+  pull_request:
+    paths: ["native/**", ".github/workflows/native.yml"]
+  push:
+    branches: [main]
+    paths: ["native/**", ".github/workflows/native.yml"]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-26
+    timeout-minutes: 30
+    defaults: { run: { working-directory: native } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: native/.build
+          key: swift-${{ runner.os }}-${{ hashFiles('native/Package.resolved') }}
+      - run: swift test
+      - run: scripts/bundle.sh release
