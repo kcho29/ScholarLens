@@ -34,6 +34,7 @@ final class SlidesController {
     @ObservationIgnored private var windowObservers: [any NSObjectProtocol] = []
     @ObservationIgnored private var keyMonitor: Any?
     @ObservationIgnored private var pendingPage: Int?
+    @ObservationIgnored private var pendingPassage: SearchSnippet?
     @ObservationIgnored private var positionTask: Task<Void, Never>?
     @ObservationIgnored private var pictureTask: Task<Void, Never>?
     @ObservationIgnored private var lastLayout: (slide: Int, width: CGFloat, layout: SlideLayout)?
@@ -76,6 +77,8 @@ final class SlidesController {
         }
         session.thumbnail = { await thumbnailArtist.thumbnail(ofSlide: $0, pixelWidth: 240, isDark: false) }
         find.attach(worker: SlideSearch(slides: deck.slides), pageCount: deck.slides.count)
+        pointOut(pendingPassage)
+        pendingPassage = nil
         loadPictures()
     }
 
@@ -113,6 +116,16 @@ final class SlidesController {
 
     func previousSlide() { if canGoBack { go(to: number - 1) } }
     func nextSlide() { if canGoForward { go(to: number + 1) } }
+
+    func go(to page: Int, showing passage: SearchSnippet?) {
+        go(to: page)
+        if phase == .ready { pointOut(passage) } else { pendingPassage = passage }
+    }
+
+    private func pointOut(_ passage: SearchSnippet?) {
+        guard let passage, let slide else { return }
+        find.pointOut(PassageFinder.matches(of: passage, on: number, in: SlideSearch.text(of: slide)))
+    }
 
     /// Before the deck is open the request is kept and becomes the opening slide.
     func go(to page: Int) {
@@ -200,8 +213,9 @@ final class SlidesController {
     // MARK: Window and keys
 
     func attach(to window: NSWindow?) {
-        detach()
+        // SwiftUI can put a new view in the window before it takes the old one out, so leaving is not news: `close` detaches.
         guard let window, !isClosed else { return }
+        detach()
         self.window = window
         func on(_ name: Notification.Name, _ value: Bool) {
             windowObservers.append(NotificationCenter.default.addObserver(forName: name, object: window, queue: nil) { [weak self] _ in
@@ -240,7 +254,7 @@ final class SlidesController {
     func handle(_ event: NSEvent) -> Bool {
         guard let window, event.window === window, window.attachedSheet == nil else { return false }
         guard let shortcut = ReaderShortcut.resolve(
-            characters: event.charactersIgnoringModifiers ?? "", modifiers: event.modifierFlags,
+            characters: event.shortcutCharacters, modifiers: event.modifierFlags,
             isTyping: ReaderShortcut.isTyping(in: window.firstResponder)) else { return false }
         return perform(shortcut)
     }

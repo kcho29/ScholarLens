@@ -66,6 +66,7 @@ final class ArticleController {
     @ObservationIgnored private var observers: [any NSObjectProtocol] = []
     @ObservationIgnored private var windowObservers: [any NSObjectProtocol] = []
     @ObservationIgnored private var keyMonitor: Any?
+    @ObservationIgnored private weak var window: NSWindow?
 
     /// Text size carries over from one article to the next until the reader is left or shows something else.
     static var sharedTextSize = 1.0
@@ -91,7 +92,7 @@ final class ArticleController {
         bridge.onLink = { [weak self] in if LinkOpener.allows($0) { self?.openLink($0) } }
         bridge.onLoad = { [weak self] in self?.pageLoaded($0) }
         bridge.onStop = { [weak self] in self?.pageStopped() }
-        canvas.onWindowChange = { [weak self] in self?.windowChanged($0) }
+        canvas.onWindowChange = { [weak self] in self?.attach(to: $0) }
         find.onSelect = { [weak self] in self?.show($0) }
         find.onChange = { [weak self] in self?.paintMatches() }
 
@@ -166,7 +167,7 @@ final class ArticleController {
         refresh()
         observe()
         find.attach(worker: index, pageCount: 1)
-        focusText()
+        focusTextIfIdle()
     }
 
     /// Web articles start with where they come from.
@@ -390,6 +391,12 @@ final class ArticleController {
         }
     }
 
+    /// Opening a document must not take the keyboard from a chat or from the list it was picked in.
+    private func focusTextIfIdle() {
+        guard let window = webView.window, window.firstResponder == nil || window.firstResponder === window else { return }
+        focusText()
+    }
+
     private func focusText() {
         guard let window = webView.window, !find.isPresented, window.firstResponder !== webView else { return }
         window.makeFirstResponder(webView)
@@ -465,6 +472,14 @@ final class ArticleController {
     private func revealIfRequested() {
         guard let navigation = session.navigation, navigation.token != handledNavigation else { return }
         handledNavigation = navigation.token
+        if let passage = session.passage, let index {
+            Task { [weak self] in
+                let found = await index.matches(of: passage)
+                guard let self, !isClosed, handledNavigation == navigation.token else { return }
+                find.pointOut(found)
+            }
+            return
+        }
         guard let range = session.activeAnnotationID.flatMap({ passages[$0] }) else { return }
         run("reader.reveal(start, end, 0.3, false)", ["start": range.lowerBound, "end": range.upperBound])
     }
@@ -568,12 +583,13 @@ final class ArticleController {
 
     // MARK: Window and keys
 
-    private func windowChanged(_ window: NSWindow?) {
+    /// The page is not in the window while a message shows in its place, but keys and full screen still matter then.
+    func attach(to window: NSWindow?) {
+        guard let window, window !== self.window, !isClosed else { return }
+        self.window = window
         windowObservers.forEach(NotificationCenter.default.removeObserver)
         windowObservers = []
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
-        keyMonitor = nil
-        guard let window, !isClosed else { return }
 
         func on(_ name: Notification.Name, _ value: Bool) {
             windowObservers.append(NotificationCenter.default.addObserver(forName: name, object: window, queue: nil) { [weak self] _ in
@@ -586,7 +602,7 @@ final class ArticleController {
         Task { [weak self, weak window] in
             guard let self, let window else { return }
             fullScreenChanged(window.styleMask.contains(.fullScreen))
-            if phase == .ready { focusText() }
+            if phase == .ready { focusTextIfIdle() }
         }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             MainActor.assumeIsolated { self?.handle(event) == true } ? nil : event
@@ -599,20 +615,21 @@ final class ArticleController {
         session.isFullScreen = value
     }
 
-    func toggleFullScreen() { webView.window?.toggleFullScreen(nil) }
+    func toggleFullScreen() { window?.toggleFullScreen(nil) }
 
     private func handle(_ event: NSEvent) -> Bool {
-        guard let window = webView.window, event.window === window, window.attachedSheet == nil else { return false }
+        guard let window, event.window === window, window.attachedSheet == nil else { return false }
         // The web view can take text input, but nothing in the page does.
         let isTyping = window.firstResponder !== webView && ReaderShortcut.isTyping(in: window.firstResponder)
-        guard let shortcut = ReaderShortcut.resolve(characters: event.charactersIgnoringModifiers ?? "", modifiers: event.modifierFlags, isTyping: isTyping) else { return false }
+        guard let shortcut = ReaderShortcut.resolve(characters: event.shortcutCharacters, modifiers: event.modifierFlags, isTyping: isTyping) else { return false }
         return perform(shortcut)
     }
 
     /// Returns false when the key should go on to whoever else wants it.
     @discardableResult
     func perform(_ shortcut: ReaderShortcut) -> Bool {
-        guard phase == .ready else { return false }
+        // A document that did not open must not hold the window in full screen.
+        guard phase == .ready || shortcut == .toggleFullScreen || shortcut == .escape else { return false }
         switch shortcut {
         case .toggleFullScreen: toggleFullScreen()
         case .escape:

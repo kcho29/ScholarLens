@@ -73,11 +73,12 @@ struct SlideSearch: PageSearching {
     func matches(of pattern: NSRegularExpression, in pages: ClosedRange<Int>) async -> [TextMatch] {
         pages.flatMap { number -> [TextMatch] in
             guard !Task.isCancelled, slides.indices.contains(number - 1) else { return [] }
-            let slide = slides[number - 1]
-            let text = slide.paragraphs.joined(separator: "\n") + Self.separator + slide.notes
+            let text = Self.text(of: slides[number - 1])
             return pattern.matches(in: text, range: NSRange(location: 0, length: text.utf16.count)).map { TextMatch(page: number, range: $0.range) }
         }
     }
+
+    static func text(of slide: Presentation.Slide) -> String { slide.paragraphs.joined(separator: "\n") + separator + slide.notes }
 
     /// Splits matches on one slide into ranges of its text and ranges of its notes.
     static func split(_ matches: some Sequence<TextMatch>, on slide: Presentation.Slide) -> (text: [NSRange], notes: [NSRange]) {

@@ -6,7 +6,8 @@ import Foundation
 struct ArticlePositions {
     var defaults: UserDefaults?
 
-    static let standard = ArticlePositions(defaults: .standard)
+    /// Tests replace this, so that they write no preferences.
+    static var standard = ArticlePositions(defaults: .standard)
     private static let key = "reader.articlePositions"
 
     private var all: [String: Int] { defaults?.dictionary(forKey: Self.key) as? [String: Int] ?? [:] }

@@ -42,7 +42,7 @@ struct SlidesContent: View {
             .background(SlidesWindowReader { [weak slides] in slides?.attach(to: $0) })
             .task { await slides.open() }
             .onChange(of: session.navigation?.token, initial: true) {
-                if let page = session.navigation?.page { slides.go(to: page) }
+                if let page = session.navigation?.page { slides.go(to: page, showing: session.passage) }
             }
             .windowToolbarFullScreenVisibility(.onHover)
     }

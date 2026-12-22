@@ -43,6 +43,7 @@ final class PDFReaderController {
 
     @ObservationIgnored private let preferences: ReaderPreferences
     @ObservationIgnored private var pendingPage: Int?
+    @ObservationIgnored private var pendingPassage: SearchSnippet?
     @ObservationIgnored private var observers: [any NSObjectProtocol] = []
     @ObservationIgnored private var windowObservers: [any NSObjectProtocol] = []
     @ObservationIgnored private var keyMonitor: Any?
@@ -147,6 +148,8 @@ final class PDFReaderController {
             return await worker.pngOfPage(page, side: 1600)
         }
         find.attach(worker: worker, pageCount: count)
+        pointOut(pendingPassage)
+        pendingPassage = nil
         session.thumbnail = { await worker.image(ofPage: $0, side: 240) }
     }
 
@@ -225,6 +228,17 @@ final class PDFReaderController {
         setCurrentPage(page)
         pdfView.go(to: target)
         refreshHighlights()
+    }
+
+    func go(to page: Int, showing passage: SearchSnippet?) {
+        go(to: page)
+        if phase == .ready { pointOut(passage) } else { pendingPassage = passage }
+    }
+
+    private func pointOut(_ passage: SearchSnippet?) {
+        let number = session.currentPage
+        guard let passage, let text = pdfView.document?.page(at: number - 1)?.string else { return }
+        find.pointOut(PassageFinder.matches(of: passage, on: number, in: text))
     }
 
     /// Accepts what the page field shows, such as “3–4”.
