@@ -119,6 +119,9 @@ public struct TranscriptView<Empty: View>: View {
             selection.hide()
             // Any step up lets go; coming within reach of the end takes hold again.
             isFollowing = new.distance < 150 && (new.offset > old.offset || new.distance < 2)
+        } else if isFollowing, new.distance > 1 {
+            // Rows are measured only once they show, so the end can turn out to be further down than the anchor put it.
+            goToEnd()
         }
         let isAway = !isFollowing && new.distance > 150
         if isAway != self.isAway { self.isAway = isAway }

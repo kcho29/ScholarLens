@@ -59,6 +59,8 @@ final class ScriptedExtractor: TextExtracting {
         self.store = store
         app = AppModel(services: Self.services(store, chat, extractor))
         await app.load()
+        // The composer shows once a model is ready.
+        app.updateSettings { $0.provider = .endpoint }
     }
 
     private static func services(_ store: InMemoryStore, _ chat: ScriptedChat, _ extractor: ScriptedExtractor) -> AppServices {

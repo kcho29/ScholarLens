@@ -55,10 +55,12 @@ struct ProjectChatContent: View {
 
     private var composer: some View {
         @Bindable var conversation = chat.conversation
-        return ComposerView(
-            text: $conversation.draft, quote: $session.pendingQuote, placeholder: "Ask about your documents…", isAnswering: reply.isActive,
-            onSend: chat.ask, onStop: reply.stop
-        )
+        return RequiresModel {
+            ComposerView(
+                text: $conversation.draft, quote: $session.pendingQuote, placeholder: "Ask about your documents…", isAnswering: reply.isActive,
+                onSend: chat.ask, onStop: reply.stop
+            )
+        }
     }
 
     @ViewBuilder private func header(count: Int) -> some View {
