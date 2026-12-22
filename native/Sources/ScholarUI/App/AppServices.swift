@@ -27,8 +27,8 @@ public struct AppServices: Sendable {
         return AppServices(
             store: FileLibraryStore(),
             secrets: secrets,
-            extractor: StubExtractor(),
-            importer: StubImporter(),
+            extractor: DocumentExtractor(readPresentation: { try PPTXParser().documentText(from: $0) }),
+            importer: WebImporter(),
             chat: LiveChatService(engine: engine, secrets: secrets),
             engine: engine,
             tunnel: StubTunnel()

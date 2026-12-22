@@ -14,11 +14,17 @@ public final class AppModel {
     public private(set) var readingPositions: [String: Int] = [:]
     public private(set) var settings = AppSettings()
     public private(set) var isLoaded = false
+    /// Files the last load could not read and set aside.
+    public private(set) var damagedRecords: [String] = []
 
     /// nil means every document.
     public var selectedProjectID: String?
     /// The open document. nil shows the library.
-    public private(set) var reader: ReaderSession?
+    public private(set) var reader: ReaderSession? {
+        didSet { if let oldValue { railTab = oldValue.railTab } }
+    }
+    /// The chosen tab carries over from one document to the next.
+    @ObservationIgnored private var railTab = RailTab.marginalia
     /// Shown as an alert by the root view.
     public var errorMessage: String?
 
@@ -26,6 +32,9 @@ public final class AppModel {
     @ObservationIgnored public let conversations = Conversations()
     @ObservationIgnored public let services: AppServices
     @ObservationIgnored private var lastWrite: Task<Void, Never>?
+    @ObservationIgnored private var writeCount = 0
+    @ObservationIgnored private(set) lazy var settingsEditor = SettingsEditor(app: self)
+    @ObservationIgnored private(set) lazy var modelManager = ModelManager(app: self)
 
     public init(services: AppServices) { self.services = services }
 
@@ -39,11 +48,23 @@ public final class AppModel {
             tutorSessions = saved.tutorSessions
             readingPositions = saved.readingPositions
             settings = saved.settings
+            damagedRecords = saved.damagedRecords
             isLoaded = true
         } catch {
             // Leave isLoaded false: writing now could replace a library we failed to read.
             errorMessage = "Your library could not be opened. \(error.localizedDescription)"
         }
+    }
+
+    /// Reads the library again after something else, such as an import, has written to the store.
+    /// Repeats when a change was made meanwhile, so what was read never replaces it.
+    func reload() async {
+        var seen: Int
+        repeat {
+            await flush()
+            seen = writeCount
+            await load()
+        } while writeCount != seen
     }
 
     // MARK: Projects
@@ -83,11 +104,29 @@ public final class AppModel {
         return documents.filter { $0.projectID == projectID }
     }
 
+    /// Like `addDocument`, for callers that report failures themselves.
+    public func importDocument(_ document: Document, data: Data) async throws {
+        try await services.store.save(document, data: data)
+        writeCount += 1
+        documents.append(document)
+    }
+
+    /// Swaps a document's file for a newer version. Its notes, chats and position are kept.
+    public func replaceContents(of document: Document, with data: Data) async throws {
+        try await services.store.save(document, data: data)
+        writeCount += 1
+        guard let index = documents.firstIndex(where: { $0.id == document.id }) else { return }
+        documents[index] = document
+        if reader?.document.id == document.id {
+            reader = nil
+            open(document)
+        }
+    }
+
     @discardableResult
     public func addDocument(_ document: Document, data: Data) async -> Bool {
         do {
-            try await services.store.save(document, data: data)
-            documents.append(document)
+            try await importDocument(document, data: data)
             return true
         } catch {
             errorMessage = "“\(document.name)” could not be added. \(error.localizedDescription)"
@@ -115,6 +154,7 @@ public final class AppModel {
     public func open(_ document: Document) {
         guard reader?.document.id != document.id else { return }
         let session = ReaderSession(document: document, fileURL: services.store.fileURL(for: document), page: readingPositions[document.id] ?? 1)
+        session.railTab = reader?.railTab ?? railTab
         reader = session
         let extractor = services.extractor
         Task {
@@ -180,10 +220,14 @@ public final class AppModel {
     }
 
     /// Waits for queued writes. Call before quitting.
-    public func flush() async { await lastWrite?.value }
+    public func flush() async {
+        await settingsEditor.finishSaving()
+        await lastWrite?.value
+    }
 
     private func persist(_ write: @escaping @Sendable (any LibraryStore) async throws -> Void) {
         guard isLoaded else { return }
+        writeCount += 1
         let store = services.store
         let previous = lastWrite
         lastWrite = Task { [weak self] in
