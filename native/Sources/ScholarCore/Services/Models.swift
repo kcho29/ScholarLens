@@ -98,6 +98,9 @@ public protocol ModelEngine: Sendable {
     func install() async throws
     /// Starts the server if needed and returns its OpenAI-compatible base URL (ending in /v1).
     func ensureRunning(modelPath: String) async throws -> URL
+    /// Bearer token the running server requires, or nil if it needs none. Changes when the server restarts,
+    /// so ask after each `ensureRunning`.
+    func apiKey() async -> String?
     func stop() async
     func installedModels() async -> [LocalModel]
     func catalog() -> [DownloadableModel]
@@ -105,6 +108,10 @@ public protocol ModelEngine: Sendable {
     func download(_ model: DownloadableModel) -> AsyncThrowingStream<Double, Error>
     /// Only removes models ScholarLens downloaded.
     func delete(_ model: LocalModel) async throws
+}
+
+extension ModelEngine {
+    public func apiKey() async -> String? { nil }
 }
 
 public enum TunnelState: Sendable, Hashable {

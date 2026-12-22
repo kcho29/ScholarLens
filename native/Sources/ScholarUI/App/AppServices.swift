@@ -28,8 +28,8 @@ public struct AppServices: Sendable {
             extractor: StubExtractor(),
             importer: StubImporter(),
             chat: StubChat(),
-            engine: StubEngine(),
-            tunnel: StubTunnel()
+            engine: LlamaEngine(),
+            tunnel: SSHTunnel()
         )
     }
 }
