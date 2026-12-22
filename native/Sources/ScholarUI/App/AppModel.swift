@@ -10,7 +10,10 @@ import ScholarCore
 @MainActor @Observable
 public final class AppModel {
     public private(set) var projects: [Project] = []
-    public private(set) var documents: [Document] = []
+    public private(set) var documents: [Document] = [] {
+        // The one place the search index learns about changes. It compares, so repeated calls cost little.
+        didSet { services.index?.follow(documents, in: services.store, using: services.extractor) }
+    }
     public private(set) var annotations: [String: [Annotation]] = [:]
     public private(set) var chats: [ChatKey: [ChatMessage]] = [:]
     public private(set) var tutorSessions: [String: TutorSession] = [:]
@@ -37,6 +40,7 @@ public final class AppModel {
     @ObservationIgnored private var lastWrite: Task<Void, Never>?
     @ObservationIgnored private var writeCount = 0
     @ObservationIgnored private(set) lazy var settingsEditor = SettingsEditor(app: self)
+    @ObservationIgnored private(set) lazy var quickOpen = QuickOpenModel(app: self)
     @ObservationIgnored private(set) lazy var modelManager = ModelManager(app: self)
 
     public init(services: AppServices) { self.services = services }

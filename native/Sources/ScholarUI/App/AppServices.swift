@@ -9,8 +9,10 @@ public struct AppServices: Sendable {
     public var chat: any ChatService
     public var engine: any ModelEngine
     public var tunnel: any TunnelService
+    /// Searches the text of the library. nil leaves that out.
+    public var index: LibraryIndex?
 
-    public init(store: any LibraryStore, secrets: any SecretStore, extractor: any TextExtracting, importer: any URLImporting, chat: any ChatService, engine: any ModelEngine, tunnel: any TunnelService) {
+    public init(store: any LibraryStore, secrets: any SecretStore, extractor: any TextExtracting, importer: any URLImporting, chat: any ChatService, engine: any ModelEngine, tunnel: any TunnelService, index: LibraryIndex? = nil) {
         self.store = store
         self.secrets = secrets
         self.extractor = extractor
@@ -18,6 +20,7 @@ public struct AppServices: Sendable {
         self.chat = chat
         self.engine = engine
         self.tunnel = tunnel
+        self.index = index
     }
 
     public static func live() -> AppServices {
@@ -31,7 +34,8 @@ public struct AppServices: Sendable {
             importer: WebImporter(),
             chat: LiveChatService(engine: engine, secrets: secrets),
             engine: engine,
-            tunnel: SSHTunnel()
+            tunnel: SSHTunnel(),
+            index: LibraryIndex()
         )
     }
 }
