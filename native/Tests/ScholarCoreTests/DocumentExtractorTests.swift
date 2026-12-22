@@ -172,6 +172,12 @@ struct DocumentExtractorTests {
         await #expect(throws: NotImplemented.self) { try await extract(.pptx, url) }
     }
 
+    @Test func realPresentationsAreRead() async throws {
+        let url = try Deck.write(single: Deck.slide(Deck.shape("Attention")))
+        let extractor = DocumentExtractor(readPresentation: { try PPTXParser().documentText(from: $0) })
+        #expect(try await extractor.extract(Document(name: "a", kind: .pptx), at: url).text.fullText.contains("Attention"))
+    }
+
     @Test func everyDocumentInAProjectIsRead() async throws {
         let good = try write(Data("Some notes".utf8), "txt"), bad = try write(Data("junk".utf8), "pdf")
         let documents = (0..<9).map { Document(id: "\($0)", name: "Doc \($0)", kind: $0 == 4 ? .pdf : .text) }
