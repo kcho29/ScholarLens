@@ -1,11 +1,104 @@
 import ScholarCore
 import SwiftUI
 
+/// Questions about all documents in the open document's project, or in the whole library.
 struct ProjectChatPane: View {
     @Environment(AppModel.self) private var model
     let session: ReaderSession
 
     var body: some View {
-        ContentUnavailableView("Project chat", systemImage: "hammer")
+        let scope = ProjectChatScope.of(model)
+        let project = model.documents.first { $0.id == session.document.id }?.projectID.flatMap { id in model.projects.first { $0.id == id } }
+        let chat = ProjectChat.of(scope.coversLibrary ? nil : project?.id, in: model)
+        ProjectChatContent(session: session, chat: chat, project: project, scope: scope).id(chat.key)
+    }
+}
+
+private struct ProjectChatContent: View {
+    @Environment(AppModel.self) private var model
+    @Bindable var session: ReaderSession
+    let chat: ProjectChat
+    /// The project of the open document, which is not what the chat covers when the reader chose everything.
+    let project: Project?
+    let scope: ProjectChatScope
+
+    private var reply: StreamingReply { chat.conversation.reply }
+    private var messages: [ChatMessage] { model.chats[chat.key] ?? [] }
+
+    /// What page links depend on.
+    private struct LinkInputs: Equatable {
+        var documents: [Document]
+        var hasMessages: Bool
+    }
+
+    var body: some View {
+        let documents = model.documents(in: chat.projectID)
+        VStack(spacing: 0) {
+            ChatHeader(canClear: !messages.isEmpty, onClear: chat.clear) { header(count: documents.count) }
+            Divider()
+            TranscriptView(
+                messages: messages, reply: reply, documents: chat.links, onDocumentPage: open,
+                onQuote: { session.pendingQuote = $0 }, onRetry: chat.answerAgain
+            ) {
+                ChatInvitation(title: "Ask questions about your documents", detail: invitation)
+            }
+            Divider()
+            if let reading = chat.reading, reply.state == .waiting {
+                ChatNotice(text: "Reading \(min(reading.done + 1, reading.total)) of \(reading.total) documents…", symbol: "doc.text.magnifyingglass")
+            } else if !chat.unreadable.isEmpty {
+                ChatNotice(text: Self.unreadable(chat.unreadable), symbol: "exclamationmark.triangle").help(chat.unreadable.joined(separator: "\n"))
+            }
+            composer
+        }
+        .task(id: LinkInputs(documents: documents, hasMessages: !messages.isEmpty)) { await chat.updateLinks() }
+    }
+
+    private var composer: some View {
+        @Bindable var conversation = chat.conversation
+        return ComposerView(
+            text: $conversation.draft, quote: $session.pendingQuote, placeholder: "Ask about your documents…", isAnswering: reply.isActive,
+            onSend: chat.ask, onStop: reply.stop
+        )
+    }
+
+    @ViewBuilder private func header(count: Int) -> some View {
+        let title = Self.title(project: chat.projectID == nil ? nil : project?.name, count: count)
+        if let project {
+            Menu(title) {
+                Picker("Search in", selection: Binding(get: { scope.coversLibrary }, set: { scope.coversLibrary = $0 })) {
+                    Text("“\(project.name)”").tag(false)
+                    Text("All documents").tag(true)
+                }
+                .pickerStyle(.inline)
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize(horizontal: false, vertical: true)
+            .help("Choose which documents to search")
+        } else {
+            Text(title)
+        }
+    }
+
+    static func title(project: String?, count: Int) -> String {
+        project.map { "Searching in “\($0)” (\(count))" } ?? "Searching across all documents (\(count))"
+    }
+
+    static func unreadable(_ names: [String]) -> String {
+        let shown = names.count > 3 ? Array(names.prefix(2)) : names
+        let rest = names.count - shown.count
+        return "Not used, because no text could be read: " + shown.joined(separator: ", ") + (rest > 0 ? " and \(rest) more" : "")
+    }
+
+    private var invitation: String {
+        "Every document here is searched, also those you have not opened."
+            + (model.settings.spoilerGuardInProjectChat ? " Spoiler Guard is on, so the ones you have started count only up to the page you have reached." : "")
+    }
+
+    private func open(_ documentID: String, page: Int) {
+        guard let document = model.documents.first(where: { $0.id == documentID }) else { return }
+        // Otherwise a document from a project would swap this chat for that project's.
+        if chat.projectID == nil { scope.coversLibrary = true }
+        model.open(document)
+        model.reader?.go(to: page)
     }
 }
