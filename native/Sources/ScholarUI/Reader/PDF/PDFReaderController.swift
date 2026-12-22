@@ -47,6 +47,7 @@ final class PDFReaderController {
     @ObservationIgnored private var observers: [any NSObjectProtocol] = []
     @ObservationIgnored private var windowObservers: [any NSObjectProtocol] = []
     @ObservationIgnored private var keyMonitor: Any?
+    @ObservationIgnored private weak var window: NSWindow?
     @ObservationIgnored private var isApplyingScale = false
     /// PDFKit reports page changes of its own while a document or layout is being set.
     @ObservationIgnored private var isSettingUp = false
@@ -81,12 +82,17 @@ final class PDFReaderController {
         pdfView.maxScaleFactor = PageZoom.range.upperBound
         pdfView.setAccessibilityLabel("Page")
         pdfView.onResize = { [weak self] in self?.applyZoom() }
-        pdfView.onWindowChange = { [weak self] in self?.windowChanged($0) }
+        pdfView.onWindowChange = { [weak self] in self?.attach(to: $0) }
         pdfView.onLink = { [weak self] in self?.peek(link: $0, to: $1, on: $2) }
         pdfView.onClick = { [weak self] in self?.peekCitation(at: $0, on: $1) }
         pdfView.delegate = linkOpener
         find.onSelect = { [weak self] in self?.show($0) }
         find.onChange = { [weak self] in self?.refreshHighlights() }
+        // So that the page can be scrolled from the keyboard again.
+        find.onClose = { [weak self] in
+            guard let self else { return }
+            pdfView.window?.makeFirstResponder(pdfView)
+        }
     }
 
     @ObservationIgnored private let linkOpener = LinkOpener()
@@ -148,6 +154,10 @@ final class PDFReaderController {
             guard let page = self?.session.currentPage else { return nil }
             return await worker.pngOfPage(page, side: 1600)
         }
+        session.saveOpenWork = { [weak self] in
+            self?.annotations?.commitNotes()
+            self?.savePosition()
+        }
         find.attach(worker: worker, pageCount: count)
         pointOut(pendingPassage)
         pendingPassage = nil
@@ -177,6 +187,7 @@ final class PDFReaderController {
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
         session.renderCurrentPage = nil
+        session.saveOpenWork = nil
         session.thumbnail = nil
         if session.commands === self { session.commands = nil }
         session.selection = nil
@@ -408,6 +419,7 @@ final class PDFReaderController {
     // MARK: Find
 
     func showFind() {
+        _ = annotations?.dismiss()
         find.isPresented = true
         findFieldFocus += 1
         // Command-F again selects what is there, once the field has focus.
@@ -525,12 +537,14 @@ final class PDFReaderController {
 
     // MARK: Window and keys
 
-    private func windowChanged(_ window: NSWindow?) {
+    /// The page is not in the window while a message shows in its place, but keys and full screen still matter then.
+    func attach(to window: NSWindow?) {
+        guard let window, window !== self.window, !isClosed else { return }
+        self.window = window
         windowObservers.forEach(NotificationCenter.default.removeObserver)
         windowObservers = []
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
-        guard let window, !isClosed else { return }
 
         func on(_ name: Notification.Name, _ value: Bool) {
             windowObservers.append(NotificationCenter.default.addObserver(forName: name, object: window, queue: nil) { [weak self] _ in
@@ -540,7 +554,9 @@ final class PDFReaderController {
         on(NSWindow.willEnterFullScreenNotification, true)
         on(NSWindow.willExitFullScreenNotification, false)
         // Set after the view update that attached us.
-        Task { [weak self] in self?.fullScreenChanged(window.styleMask.contains(.fullScreen)) }
+        Task { [weak self, weak window] in
+            if let window { self?.fullScreenChanged(window.styleMask.contains(.fullScreen)) }
+        }
 
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             MainActor.assumeIsolated { self?.handle(event) == true } ? nil : event
@@ -554,12 +570,12 @@ final class PDFReaderController {
         value ? idle.start() : idle.finish()
     }
 
-    func toggleFullScreen() { pdfView.window?.toggleFullScreen(nil) }
+    func toggleFullScreen() { window?.toggleFullScreen(nil) }
 
     private func handle(_ event: NSEvent) -> Bool {
-        guard let window = pdfView.window, event.window === window, window.attachedSheet == nil else { return false }
+        guard let window, event.window === window, window.attachedSheet == nil else { return false }
         guard let shortcut = ReaderShortcut.resolve(
-            characters: event.charactersIgnoringModifiers ?? "", modifiers: event.modifierFlags,
+            characters: event.shortcutCharacters, modifiers: event.modifierFlags,
             isTyping: ReaderShortcut.isTyping(in: window.firstResponder)) else { return false }
         return perform(shortcut)
     }
@@ -567,13 +583,15 @@ final class PDFReaderController {
     /// Returns false when the key should go on to whoever else wants it.
     @discardableResult
     func perform(_ shortcut: ReaderShortcut) -> Bool {
-        guard phase == .ready else { return false }
+        // A PDF that did not open must not hold the window in full screen.
+        guard phase == .ready || shortcut == .toggleFullScreen || shortcut == .escape else { return false }
         switch shortcut {
         case .previousPage: previousPage()
         case .nextPage: nextPage()
         case .toggleFullScreen: toggleFullScreen()
         case .escape:
-            if find.isPresented { find.close() }
+            if annotations?.dismiss() == true {}
+            else if find.isPresented { find.close() }
             else if isFullScreen { toggleFullScreen() }
             else { return false }
         case .find: showFind()

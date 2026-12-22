@@ -1,4 +1,4 @@
-import CoreGraphics
+import AppKit
 import ScholarCore
 import Testing
 @testable import ScholarUI
@@ -9,6 +9,18 @@ import Testing
 
     private func place(_ lines: [CGRect], in bounds: CGRect? = nil) -> CGRect {
         SelectionActionsPlacement.frame(size: size, selection: lines, bounds: bounds ?? self.bounds)
+    }
+
+    @Test func coloursAreTheWebApps() throws {
+        func rgb(_ color: NSColor) throws -> [Int] {
+            let color = try #require(color.usingColorSpace(.sRGB))
+            return [color.redComponent, color.greenComponent, color.blueComponent].map { Int(($0 * 255).rounded()) }
+        }
+        let colours: [HighlightColor] = [.yellow, .green, .blue, .pink]
+        #expect(try colours.map { try rgb(HighlightPalette.fill($0)) } == [[255, 235, 59], [129, 199, 132], [100, 181, 246], [244, 143, 177]])
+        #expect(try colours.map { try rgb(HighlightPalette.fill($0, active: true)) } == [[255, 215, 0], [76, 175, 80], [66, 165, 245], [233, 30, 99]])
+        #expect(try rgb(HighlightPalette.threadFill(active: false)) == [255, 215, 150])
+        #expect(try rgb(HighlightPalette.threadFill(active: true)) == [255, 200, 120])
     }
 
     @Test func theBarGoesBelowThenAboveThenBeside() {

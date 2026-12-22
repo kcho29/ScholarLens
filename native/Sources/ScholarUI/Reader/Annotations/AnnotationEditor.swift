@@ -104,7 +104,8 @@ public final class AnnotationEditor {
 
     private func insert(_ annotation: Annotation, at index: Int, actionName: String) {
         var list = model.annotations(for: documentID)
-        guard !list.contains(where: { $0.id == annotation.id }) else { return }
+        // A note can still be open when its document is deleted.
+        guard model.documents.contains(where: { $0.id == documentID }), !list.contains(where: { $0.id == annotation.id }) else { return }
         list.insert(annotation, at: min(index, list.count))
         model.setAnnotations(list, for: documentID)
         register(actionName) { $0.remove(annotation.id, actionName: actionName) }

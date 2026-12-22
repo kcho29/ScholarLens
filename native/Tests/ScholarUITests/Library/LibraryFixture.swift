@@ -40,14 +40,14 @@ actor FailingStore: LibraryStore {
     let app: AppModel
     let library: LibraryModel
 
-    init(store: (any LibraryStore)? = nil, importer: (any URLImporting)? = nil) throws {
+    init(services given: AppServices? = nil, store: (any LibraryStore)? = nil, importer: (any URLImporting)? = nil) throws {
         folder = FileManager.default.temporaryDirectory.appending(path: "ScholarLensTests-" + UUID().uuidString, directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         // A path keeps the preferences file out of ~/Library/Preferences, where clearing a suite leaves it behind.
         preferences = FileManager.default.temporaryDirectory.appending(path: "ScholarLensTests-" + UUID().uuidString, directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: preferences, withIntermediateDirectories: true)
         defaults = UserDefaults(suiteName: preferences.appending(path: "preferences").path)!
-        var services = AppServices.stub()
+        var services = given ?? .stub()
         if let store { services.store = store }
         if let importer { services.importer = importer }
         app = AppModel(services: services)

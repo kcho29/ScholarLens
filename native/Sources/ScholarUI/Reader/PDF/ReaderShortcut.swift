@@ -30,6 +30,7 @@ enum ReaderShortcut: Equatable {
             case "f" where held == .command: return .find
             case "0" where held == .command: return .actualSize
             case "9" where held == .command: return .fitWidth
+            // Not with Control, which colours the selection.
             case "1" where held == .command: return .layout(.single)
             case "2" where held == .command: return .layout(.paired)
             case "3" where held == .command: return .layout(.book)

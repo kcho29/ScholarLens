@@ -98,11 +98,13 @@ final class MarginaliaThreads {
         guard let document = app.documents.first(where: { $0.id == documentID }), let thread = annotation(id, in: documentID) else { throw CancellationError() }
         let store = app.services.store, extractor = app.services.extractor
         // Waits when the document has only just been opened. A document without readable text still has its passage.
-        let text: DocumentText
+        var text: DocumentText
         do { text = try await extractor.extract(document, at: store.fileURL(for: document)).text } catch {
             try Task.checkCancellation()
             text = DocumentText(pages: [])
         }
+        // The viewer may have unlocked a PDF that cannot be read without its password.
+        if !text.hasText, let open = app.reader, open.document.id == documentID, let unlocked = open.text { text = unlocked }
         var others: [DocumentSearch.Source]?
         if thread.kind == .assistant(.crossReference) {
             others = try await extractor.sources(for: app.documents.filter { $0.projectID == document.projectID && $0.id != documentID }, at: { store.fileURL(for: $0) })

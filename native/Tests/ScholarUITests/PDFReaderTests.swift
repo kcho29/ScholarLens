@@ -5,7 +5,7 @@ import SwiftUI
 import Testing
 @testable import ScholarUI
 
-@MainActor @Suite(.serialized) struct PDFReaderTests {
+extension WholeWindow { @MainActor @Suite(.serialized) struct PDFReaderTests {
     /// A reader in an offscreen window, opened and ready unless the file prevents it.
     struct Fixture {
         let model: AppModel
@@ -42,6 +42,23 @@ import Testing
         let reader = PDFReaderController(session: session, model: AppModel(services: .stub()), preferences: .none)
         #expect(reader.layout == .paired)
         #expect(reader.crop == 0)
+    }
+
+    @Test func cropAndLayoutAreRemembered() throws {
+        // A path keeps the file out of the user's own preferences.
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ScholarLensTests-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let path = folder.appending(path: "preferences").path
+        func reader() throws -> PDFReaderController {
+            let session = ReaderSession(document: Document(name: "a.pdf", kind: .pdf), fileURL: try TestPDF.numbered(3), page: 1)
+            return PDFReaderController(session: session, model: AppModel(services: .stub()), preferences: ReaderPreferences(defaults: UserDefaults(suiteName: path)))
+        }
+        let first = try reader()
+        first.setCrop(8)
+        first.setLayout(.book)
+        let second = try reader()
+        #expect(second.crop == 8 && second.layout == .book)
     }
 
     @Test func theReaderDrawsAndMakesAnnotations() async throws {
@@ -415,7 +432,8 @@ import Testing
             let f = try await open(url)
             #expect(f.reader.phase == .failed(error))
             f.reader.nextPage()
-            #expect(!f.reader.perform(.toggleFullScreen))
+            // Full screen can still be left, but there is no page to turn.
+            #expect(!f.reader.perform(.nextPage))
         }
     }
 
@@ -477,7 +495,9 @@ import Testing
             f.window.close()
         }
         try await wait("The reader is still in memory") { reader == nil }
-        try await wait("The document is still in memory") { document == nil }
+        // PDFKit's own work in the background can hold it for a while on a busy Mac.
+        for _ in 0..<600 where document != nil { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(document == nil, "The document is still in memory")
     }
 
     @Test func picturesTheCurrentPage() async throws {
@@ -491,4 +511,4 @@ import Testing
         f.reader.close()
         #expect(f.session.renderCurrentPage == nil)
     }
-}
+} }

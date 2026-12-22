@@ -151,6 +151,8 @@ import Testing
         #expect(resolve("+", [.command, .shift]) == .zoomIn)
         #expect(resolve("=", .command) == .zoomIn)
         #expect(resolve("2", .command) == .layout(.paired))
+        // These colour the selection.
+        #expect(resolve("2", [.command, .control]) == nil)
         #expect(resolve("f", [.command, .control]) == nil)
         #expect(resolve(left, .command) == nil)
     }

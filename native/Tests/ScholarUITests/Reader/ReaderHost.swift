@@ -149,11 +149,17 @@ final class ReaderWindow: NSWindow {
     override var canBecomeKey: Bool { true }
     override func toggleFullScreen(_ sender: Any?) { fullScreenRequests += 1 }
     /// The application offers shortcuts to the key window, which this one only claims to be. Input methods ignore a
-    /// background app, so a text field gets the command that Escape would send.
+    /// background app, so a text field gets the command that Escape or Return would send.
     override func sendEvent(_ event: NSEvent) {
         if event.type == .keyDown {
             if !event.modifierFlags.isDisjoint(with: [.command, .control]) || event.keyCode == 53, performKeyEquivalent(with: event) { return }
             if event.keyCode == 53, let text = firstResponder as? NSTextView { return text.doCommand(by: #selector(cancelOperation)) }
+            if event.keyCode == 36, let field = firstResponder as? NSTextView, field.isFieldEditor {
+                // The field asks the application whether Shift was down.
+                NSApp.postEvent(event, atStart: true)
+                _ = NSApp.nextEvent(matching: .keyDown, until: .distantPast, inMode: .default, dequeue: true)
+                return field.doCommand(by: #selector(insertNewline))
+            }
         }
         super.sendEvent(event)
     }
