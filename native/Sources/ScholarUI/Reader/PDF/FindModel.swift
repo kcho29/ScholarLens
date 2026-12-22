@@ -47,6 +47,20 @@ final class FindModel {
         query = ""
     }
 
+    /// Marks places for a moment, the first one as the current match, without opening the find bar.
+    func pointOut(_ places: [TextMatch], for duration: Duration = .seconds(4)) {
+        close()
+        guard !places.isEmpty else { return }
+        task?.cancel()
+        matches = places
+        select(0)
+        onChange?()
+        task = Task { [weak self] in
+            try? await Task.sleep(for: duration)
+            if !Task.isCancelled { self?.search() }
+        }
+    }
+
     /// Matches are in page order, so this can stop early.
     func matches(on pages: ClosedRange<Int>) -> ArraySlice<TextMatch> {
         let start = firstIndex(atOrAfter: pages.lowerBound), end = firstIndex(atOrAfter: pages.upperBound + 1)

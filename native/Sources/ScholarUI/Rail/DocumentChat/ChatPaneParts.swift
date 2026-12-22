@@ -157,7 +157,7 @@ struct ChatNotice: View {
             .font(.meta)
             .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .fixedSize(horizontal: false, vertical: true)
+            // No `fixedSize` here: in a window its height never settles, and AppKit ends the app.
             .padding(.horizontal, Space.m)
             .padding(.top, Space.s)
     }

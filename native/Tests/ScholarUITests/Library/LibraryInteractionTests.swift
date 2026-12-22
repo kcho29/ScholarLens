@@ -141,7 +141,23 @@ struct LibraryInteractionTests {
 
         func splits() -> [NSSplitView] { all(window.contentView!).compactMap { $0 as? NSSplitView } }
         let sidebar = try #require(splits().first { $0.arrangedSubviews[0].frame.width < 520 })
-        let rail = try #require(splits().first { $0 !== sidebar && $0.arrangedSubviews.count == 2 })
+        func divider() -> RailDividerView? { all(window.contentView!).compactMap { $0 as? RailDividerView }.first }
+        func drag(to width: CGFloat) throws {
+            let handle = try #require(divider())
+            for x in [1.0, 8] {
+                let point = window.contentView!.superview!.convert(handle.convert(NSPoint(x: x, y: 50), to: nil), from: nil)
+                #expect(window.contentView!.hitTest(point) === handle, "can be caught \(x) points in")
+            }
+            let start = handle.convert(NSPoint(x: 4, y: 50), to: nil), end = NSPoint(x: start.x + handle.railWidth - width, y: start.y)
+            for (type, point) in [(NSEvent.EventType.leftMouseDown, start), (.leftMouseDragged, end), (.leftMouseUp, end)] {
+                let event = try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+                switch type {
+                case .leftMouseDown: handle.mouseDown(with: event)
+                case .leftMouseDragged: handle.mouseDragged(with: event)
+                default: handle.mouseUp(with: event)
+                }
+            }
+        }
         // The tabs above the sidebar need a little more than its smallest width.
         for (wanted, limit) in [(CGFloat(900), CGFloat(500)...500), (190, 200...240)] {
             sidebar.setPosition(wanted, ofDividerAt: 0)
@@ -149,9 +165,11 @@ struct LibraryInteractionTests {
             #expect(limit.contains(sidebar.arrangedSubviews[0].frame.width), "sidebar \(sidebar.arrangedSubviews[0].frame.width)")
         }
         for (wanted, limit) in [(CGFloat(900), CGFloat(600)), (290, 300)] {
-            rail.setPosition(rail.bounds.width - wanted, ofDividerAt: 0)
+            try drag(to: wanted)
             try await settle()
-            #expect(abs(rail.arrangedSubviews[1].frame.width - limit) < 2, "side panel \(rail.arrangedSubviews[1].frame.width)")
+            let shown = try #require(divider())
+            #expect(shown.railWidth == limit && f.library.railWidth == limit, "side panel \(shown.railWidth)")
+            #expect(abs(shown.convert(shown.bounds, to: nil).midX - (window.contentView!.bounds.width - limit)) < 2)
         }
         for shown in [false, true] {
             f.library.showsRail = shown

@@ -25,6 +25,8 @@ actor PassageIndex: PageSearching {
         return found
     }
 
+    func matches(of snippet: SearchSnippet) -> [TextMatch] { PassageFinder.matches(of: snippet, on: 1, in: text) }
+
     /// Where an annotation's passage is: of several like it, the one that follows `before` most closely.
     func locate(_ passage: String, before: String?) -> Range<Int>? {
         let passage = Array(passage.utf16), before = before.map { Array($0.utf16) }

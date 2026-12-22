@@ -53,6 +53,8 @@ public final class ReaderSession {
 
     /// Viewers observe this and scroll. The token makes repeat requests for one page distinct.
     public private(set) var navigation: (page: Int, token: Int)?
+    /// A search result to point out on the page asked for.
+    public private(set) var passage: SearchSnippet?
 
     /// Set by viewers that can picture the current page, for vision models.
     @ObservationIgnored public var renderCurrentPage: (@MainActor () async -> Data?)?
@@ -65,13 +67,25 @@ public final class ReaderSession {
         self.currentPage = page
     }
 
-    public func go(to page: Int) {
+    public func go(to page: Int) { go(to: page, showing: nil) }
+
+    public func go(to page: Int, showing passage: SearchSnippet?) {
+        self.passage = passage
         navigation = (max(1, page), (navigation?.token ?? 0) + 1)
     }
 
-    public func showAnnotation(_ annotation: Annotation) {
-        activeAnnotationID = annotation.id
+    /// Bumped whenever the side panel has something to show, also when it is the same as before.
+    private(set) var railRequests = 0
+
+    /// Opens an annotation's note or thread in the side panel.
+    func activate(_ id: String) {
+        activeAnnotationID = id
         railTab = .marginalia
+        railRequests += 1
+    }
+
+    public func showAnnotation(_ annotation: Annotation) {
+        activate(annotation.id)
         go(to: annotation.page)
     }
 
