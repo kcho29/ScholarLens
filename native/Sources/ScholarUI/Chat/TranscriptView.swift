@@ -50,11 +50,16 @@ public struct TranscriptView<Empty: View>: View {
         var id: String
         /// Nil for the answer that is not saved yet.
         var message: ChatMessage?
+        /// Space above it. An answer belongs to the question before it, and stays closer to that than to the next one.
+        var gap = ChatMetrics.questionGap
     }
 
     private var rows: [Row] {
         var rows = messages.map { Row(id: $0.id, message: $0) }
         if showsReply { rows.append(Row(id: reply.messageID, message: nil)) }
+        for index in rows.indices {
+            if index == 0 { rows[index].gap = 0 } else if rows[index].message?.role != .user, rows[index - 1].message?.role == .user { rows[index].gap = ChatMetrics.answerGap }
+        }
         return rows
     }
 
@@ -78,14 +83,17 @@ public struct TranscriptView<Empty: View>: View {
             // A lazy stack guesses the height of rows it has not shown. After one long answer the guess for a new
             // question was so far off that the end of the chat was empty space, so only older messages are lazy.
             let rows = rows, split = rows.firstIndex { $0.id == firstRecent } ?? 0
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 0) {
                 if split > 0 {
-                    LazyVStack(alignment: .leading, spacing: 20) { ForEach(rows[..<split]) { view(of: $0) } }
+                    LazyVStack(alignment: .leading, spacing: 0) { ForEach(rows[..<split]) { view(of: $0) } }
                 }
                 ForEach(rows[split...]) { view(of: $0) }
             }
-            .padding(Space.m)
-            .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 - 2 * Space.m }
+            .chatColumn()
+            .padding(.top, Space.m)
+            // Room for the buttons under the last answer.
+            .padding(.bottom, Space.xl)
+            .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = min($0 - 2 * Space.m, ChatMetrics.measure) }
         }
         .scrollPosition($position)
         .defaultScrollAnchor(.bottom, for: .initialOffset)
@@ -103,18 +111,18 @@ public struct TranscriptView<Empty: View>: View {
         .overlay(alignment: .bottom) {
             if isAway {
                 Button { goToEnd() } label: {
-                    Label("Go to latest message", systemImage: "arrow.down").labelStyle(.iconOnly).frame(width: 14, height: 14)
+                    Label("Go to latest message", systemImage: "arrow.down").labelStyle(.iconOnly)
                 }
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.circle)
-                .background(.background, in: .circle)
+                .buttonStyle(FloatingButtonStyle())
                 .help("Go to latest message")
                 .padding(Space.s)
             }
         }
     }
 
-    @ViewBuilder private func view(of row: Row) -> some View {
+    private func view(of row: Row) -> some View { content(of: row).padding(.top, row.gap) }
+
+    @ViewBuilder private func content(of row: Row) -> some View {
         if let message = row.message, message.role == .user {
             UserRow(message: message, pageCount: pageCount, documents: documents)
         } else {
@@ -168,15 +176,14 @@ private struct QuoteButton: View {
         GeometryReader { geometry in
             SelectionAnchor(selection: selection)
             if let onQuote, let text = selection.text {
-                let above = selection.rect.minY - 18
-                Button("Quote", systemImage: "text.quote") {
+                let above = selection.rect.minY - 20
+                Button {
                     onQuote(text)
                     selection.clear()
+                } label: {
+                    Label("Quote", systemImage: "text.quote").padding(.horizontal, Space.m)
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .background(.background, in: .rect(cornerRadius: 6))
-                .shadow(color: .black.opacity(0.15), radius: 3, y: 1)
+                .buttonStyle(FloatingButtonStyle())
                 .keyboardShortcut("'", modifiers: .command)
                 .help("Quote in your reply (⌘')")
                 .menuAction(.quoteInReply) {
@@ -186,7 +193,7 @@ private struct QuoteButton: View {
                 .fixedSize()
                 .position(
                     x: min(max(selection.rect.midX, 44), max(44, geometry.size.width - 44)),
-                    y: above > 14 ? above : min(selection.rect.maxY + 18, geometry.size.height - 18)
+                    y: above > 16 ? above : min(selection.rect.maxY + 20, geometry.size.height - 20)
                 )
             }
         }
@@ -225,14 +232,14 @@ private struct UserRow: View {
     @Environment(\.messageWidth) private var width
 
     var body: some View {
-        let available = max(80, (width ?? 320) * 0.9 - 2 * Space.m)
+        let available = max(80, (width ?? 320) * 0.86 - 2 * Space.m)
         CappedWidth(maximum: available) {
             MarkdownView(document: .parsed(message.content, pageCount: pageCount, documents: documents), hugsWidth: true)
         }
         .environment(\.messageWidth, available)
         .padding(.horizontal, Space.m)
         .padding(.vertical, Space.s)
-        .background(.primary.opacity(0.07), in: .rect(cornerRadius: 12, style: .continuous))
+        .background(Color.quietFill, in: .rect(cornerRadius: Radius.container, style: .continuous))
         .contextMenu { CopyMessageButton(text: message.content) }
         .frame(maxWidth: .infinity, alignment: .trailing)
         .accessibilityElement(children: .contain)
@@ -244,7 +251,7 @@ private struct CopyMessageButton: View {
     let text: String
 
     var body: some View {
-        Button("Copy Message") {
+        Button("Copy message") {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(text, forType: .string)
         }
@@ -270,12 +277,12 @@ private struct AnswerRow: View {
             MarkdownView(document: document)
             if let message {
                 if reply?.isCutOff == true {
-                    Label("This answer reached the model’s length limit and is incomplete.", systemImage: "scissors")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    ending("This answer reached the model’s length limit and is incomplete.", symbol: "scissors")
+                } else if reply?.state == .stopped {
+                    ending("You stopped this answer.", symbol: "stop.circle")
                 }
                 // Earlier answers show theirs in the gap below them, so that nothing is set aside for it.
-                if onRetry != nil { actions(message) }
+                if onRetry != nil { actions(message).padding(.leading, -Space.xs) }
             } else if let reply {
                 progress(reply)
             }
@@ -288,32 +295,34 @@ private struct AnswerRow: View {
                 actions(message)
                     .onHover { isHovering = $0 }
                     .opacity(isHovering || isButtonFocused ? 1 : 0.001)
-                    .offset(y: 20)
+                    .offset(x: -Space.xs, y: ControlHeight.small + Space.xxs)
             }
         }
         .contextMenu {
             if let message {
                 CopyMessageButton(text: message.content)
-                if let onRetry { Button("Answer Again") { onRetry(message) } }
+                if let onRetry { Button("Answer again") { onRetry(message) } }
             }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Assistant")
     }
 
+    /// Says why the text ends where it does.
+    private func ending(_ words: String, symbol: String) -> some View {
+        Label(words, systemImage: symbol).font(.meta).foregroundStyle(.secondary).padding(.top, Space.xs)
+    }
+
     private func actions(_ message: ChatMessage) -> some View {
-        HStack(spacing: Space.xs) {
+        HStack(spacing: Space.xxs) {
             CopyButton(text: message.content, label: "Copy answer")
             if let onRetry {
-                Button { onRetry(message) } label: {
-                    Label("Answer again", systemImage: "arrow.clockwise").labelStyle(.iconOnly).frame(width: 20, height: 20).contentShape(.rect)
-                }
-                .buttonStyle(.borderless)
+                Button { onRetry(message) } label: { Label("Answer again", systemImage: "arrow.clockwise") }
+                .buttonStyle(QuietIconStyle())
                 .help("Answer again")
             }
         }
         .focused($isButtonFocused)
-        .foregroundStyle(.secondary)
     }
 
     @ViewBuilder private func progress(_ reply: StreamingReply) -> some View {
@@ -327,13 +336,18 @@ private struct AnswerRow: View {
             .accessibilityElement(children: .combine)
             .accessibilityLabel("Answering")
         case .failed(let reason):
-            VStack(alignment: .leading, spacing: Space.s) {
-                Label(reason, systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button("Try Again") { reply.retry() }.buttonStyle(SecondaryButtonStyle())
+            HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+                Image(systemName: "exclamationmark.triangle").foregroundStyle(ErrorText()).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: Space.m) {
+                    Text(reason).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    Button("Try again") { reply.retry() }.buttonStyle(SecondaryButtonStyle()).controlSize(.small)
+                }
+                Spacer(minLength: 0)
             }
+            .padding(Space.m)
+            .contentBlock()
+            // Some of the answer may have come before the failure.
+            .padding(.top, document.segments.isEmpty ? 0 : Space.s)
         case .idle, .finished, .stopped:
             EmptyView()
         }

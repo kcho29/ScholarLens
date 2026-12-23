@@ -16,12 +16,7 @@ import Testing
     private static let allowances: [String: Allowance] = [
         "App/AppCommand.swift": .init(content: 4, reason: "names of highlight pens"),
         "App/ReaderSplit.swift": .init(left: 1),
-        "Chat/ComposerView.swift": .init(left: 6),
-        "Chat/MarkdownBuilder.swift": .init(left: 2),
-        "Chat/MarkdownView.swift": .init(left: 5),
-        "Chat/MathRenderer.swift": .init(content: 3, reason: "a formula is measured in black, and black stands in for a colour that cannot be converted", left: 1),
-        "Chat/SelectableText.swift": .init(left: 2),
-        "Chat/TranscriptView.swift": .init(left: 7),
+        "Chat/MathRenderer.swift": .init(content: 3, reason: "a formula is measured in black, and black stands in for a colour that cannot be converted"),
         "Library/DocumentCover.swift": .init(content: 9, reason: "a paper's own white, and the cover drawn for a file that has none"),
         "QuickOpen/QuickOpenView.swift": .init(left: 1),
         "Rail/Marginalia/AnnotationList.swift": .init(left: 2),

@@ -31,7 +31,7 @@ public struct MarkdownView: View {
                     .padding(.leading, segment.indent)
                     .background(alignment: .leading) {
                         ForEach(segment.quoteBars, id: \.self) { bar in
-                            Rectangle().fill(.tertiary).frame(width: 2.5).offset(x: bar)
+                            QuoteBar().offset(x: bar)
                         }
                     }
             }
@@ -53,7 +53,7 @@ private struct SegmentView: View {
         case .code(let code): CodeBlockView(content: code, width: width)
         case .table(let table): TableView(table: table, width: width)
         case .math(let formula, let rendered): FormulaView(formula: formula, rendered: rendered, width: width)
-        case .rule: Divider().frame(width: hugsWidth ? 80 : nil).padding(.vertical, Space.xs)
+        case .rule: Hairline().frame(width: hugsWidth ? 80 : nil).padding(.vertical, Space.xs)
         }
     }
 }
@@ -82,29 +82,30 @@ struct CodeBlockView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text(content.language ?? "Code").font(.caption).foregroundStyle(.secondary)
+                Text(content.language ?? "Code").font(.meta).foregroundStyle(.secondary)
                 Spacer()
                 CopyButton(text: content.code, label: "Copy code")
             }
-            .padding(.horizontal, Space.s)
-            .padding(.top, Space.xs)
-            SidewaysScroll(contentWidth: longestLine + 2 * Space.s, width: width) {
+            .padding(.leading, TableContent.padding)
+            .padding(.trailing, Space.xs)
+            .frame(height: ControlHeight.regular)
+            .background(Color.quietFill)
+            SidewaysScroll(contentWidth: longestLine + 2 * TableContent.padding, width: width) {
                 SelectableText(parts: [text], wraps: false)
-                    .padding(.horizontal, Space.s)
-                    .padding(.top, Space.xs)
-                    .padding(.bottom, Space.s)
+                    .padding(.horizontal, TableContent.padding)
+                    .padding(.vertical, Space.s)
             }
         }
         .frame(width: width, alignment: .leading)
-        .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 6))
+        .contentBlock()
     }
 
     private var text: NSAttributedString {
         let style = NSMutableParagraphStyle()
-        style.lineSpacing = 1
+        style.lineSpacing = 2
         style.tabStops = []
         style.defaultTabInterval = 4 * MarkdownStyle.code.maximumAdvancement.width
-        return NSAttributedString(string: content.code, attributes: [.font: MarkdownStyle.code, .foregroundColor: NSColor.labelColor, .paragraphStyle: style])
+        return NSAttributedString(string: content.code, attributes: [.font: MarkdownStyle.code, .foregroundColor: NSColor.primaryText, .paragraphStyle: style])
     }
 
     private var longestLine: CGFloat {
@@ -134,12 +135,9 @@ struct CopyButton: View {
             hasCopied = true
         } label: {
             Label(hasCopied ? "Copied" : label, systemImage: hasCopied ? "checkmark" : "doc.on.doc")
-                .labelStyle(.iconOnly)
                 .contentTransition(.symbolEffect(.replace))
-                .frame(width: 20, height: 20)
-                .contentShape(.rect)
         }
-        .buttonStyle(.borderless)
+        .buttonStyle(QuietIconStyle())
         .help(label)
         .task(id: hasCopied) {
             guard hasCopied else { return }
@@ -161,9 +159,10 @@ struct FormulaView: View {
             Image(nsImage: rendered.image(for: NSAppearance(named: colorScheme == .dark ? .darkAqua : .aqua) ?? .currentDrawing()))
                 .accessibilityLabel(formula.latex)
         }
+        .padding(.vertical, Space.xs)
         .contentShape(.rect)
         .contextMenu {
-            if let quote = actions.quote { Button("Quote in Reply") { quote(formula.source) } }
+            if let quote = actions.quote { Button("Quote in reply") { quote(formula.source) } }
             Button("Copy LaTeX") {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(formula.latex, forType: .string)
@@ -183,8 +182,9 @@ struct TableView: View {
             SelectableText(parts: [table.text(columns: columns)], wraps: true)
                 .frame(width: total)
         }
+        .contentBlock()
         .contextMenu {
-            Button("Copy Table") {
+            Button("Copy table") {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(table.source, forType: .string)
             }
@@ -193,7 +193,7 @@ struct TableView: View {
 }
 
 extension TableContent {
-    private static let padding: CGFloat = 6
+    fileprivate static let padding: CGFloat = 10
 
     /// Natural widths when they fit; otherwise wide columns give way first, down to a readable minimum.
     func columnWidths(fitting available: CGFloat) -> [CGFloat] {
@@ -226,11 +226,12 @@ extension TableContent {
                 block.setContentWidth(columns[column] - 2 * Self.padding, type: .absoluteValueType)
                 block.setWidth(Self.padding, type: .absoluteValueType, for: .padding, edge: .minX)
                 block.setWidth(Self.padding, type: .absoluteValueType, for: .padding, edge: .maxX)
-                block.setWidth(4, type: .absoluteValueType, for: .padding, edge: .minY)
-                block.setWidth(4, type: .absoluteValueType, for: .padding, edge: .maxY)
-                if rowIndex < rows.count {
-                    block.setWidth(rowIndex == 0 ? 1 : 0.5, type: .absoluteValueType, for: .border, edge: .maxY)
-                    block.setBorderColor(rowIndex == 0 ? .tertiaryLabelColor : .separatorColor)
+                block.setWidth(6, type: .absoluteValueType, for: .padding, edge: .minY)
+                block.setWidth(6, type: .absoluteValueType, for: .padding, edge: .maxY)
+                if rowIndex == 0 { block.backgroundColor = .quietFill }
+                if rowIndex > 0, rowIndex < rows.count {
+                    block.setWidth(1, type: .absoluteValueType, for: .border, edge: .maxY)
+                    block.setBorderColor(.border)
                 }
                 let style = NSMutableParagraphStyle()
                 style.textBlocks = [block]

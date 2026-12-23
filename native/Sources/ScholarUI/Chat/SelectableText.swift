@@ -99,7 +99,7 @@ final class ChatTextView: NSTextView, NSTextViewDelegate {
         view.isHorizontallyResizable = false
         view.delegate = view
         view.displaysLinkToolTips = false
-        view.linkTextAttributes = [.foregroundColor: NSColor.brand, .cursor: NSCursor.pointingHand]
+        view.linkTextAttributes = [.foregroundColor: NSColor.linkText, .cursor: NSCursor.pointingHand]
         view.setContentHuggingPriority(.required, for: .vertical)
         return view
     }
@@ -224,11 +224,11 @@ final class ChatTextView: NSTextView, NSTextViewDelegate {
         let menu = NSMenu()
         if selectedRange().length > 0 {
             if actions.quote != nil {
-                menu.addItem(withTitle: "Quote in Reply", action: #selector(quoteSelection), keyEquivalent: "").target = self
+                menu.addItem(withTitle: "Quote in reply", action: #selector(quoteSelection), keyEquivalent: "").target = self
             }
             menu.addItem(withTitle: "Copy", action: #selector(copy(_:)), keyEquivalent: "").target = self
         } else if let url = link(at: event), LinkFinder.page(url) == nil {
-            let item = menu.addItem(withTitle: "Copy Link", action: #selector(copyLink), keyEquivalent: "")
+            let item = menu.addItem(withTitle: "Copy link", action: #selector(copyLink), keyEquivalent: "")
             item.target = self
             item.representedObject = url.absoluteString
         }
@@ -266,27 +266,22 @@ final class ChatTextView: NSTextView, NSTextViewDelegate {
     }
 }
 
-/// Draws quotation bars and the background of inline code.
+/// Draws quotation bars, and what lies behind inline code and page links.
 final class ChatLayoutManager: NSLayoutManager {
     override func drawBackground(forGlyphRange glyphs: NSRange, at origin: NSPoint) {
         if let textStorage, let container = textContainers.first {
             let characters = characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
-            NSColor.quaternaryLabelColor.setFill()
-            textStorage.enumerateAttribute(.inlineCode, in: characters) { value, range, _ in
-                guard value != nil else { return }
-                let font = textStorage.attribute(.font, at: range.location, effectiveRange: nil) as? NSFont ?? MarkdownStyle.code
-                let code = glyphRange(forCharacterRange: range, actualCharacterRange: nil)
-                enumerateLineFragments(forGlyphRange: code) { line, _, _, lineGlyphs, _ in
-                    let part = NSIntersectionRange(code, lineGlyphs)
-                    guard part.length > 0 else { return }
-                    var rect = self.boundingRect(forGlyphRange: part, in: container)
-                    let baseline = line.minY + self.location(forGlyphAt: part.location).y
-                    rect.origin.y = baseline - font.ascender - 1
-                    rect.size.height = font.ascender - font.descender + 2
-                    NSBezierPath(roundedRect: rect.insetBy(dx: -2, dy: 0).offsetBy(dx: origin.x, dy: origin.y), xRadius: 3, yRadius: 3).fill()
-                }
+            // A page link is a way into the paper, so it looks like something to press.
+            NSColor.selectionTint.setFill()
+            textStorage.enumerateAttribute(.link, in: characters) { value, range, _ in
+                guard let url = value as? URL, url.scheme == LinkFinder.pageScheme else { return }
+                fill(range, of: textStorage, in: container, at: origin)
             }
-            NSColor.tertiaryLabelColor.setFill()
+            NSColor.quietFill.setFill()
+            textStorage.enumerateAttribute(.inlineCode, in: characters) { value, range, _ in
+                if value != nil { fill(range, of: textStorage, in: container, at: origin) }
+            }
+            NSColor.faintMark.setFill()
             textStorage.enumerateAttribute(.quoteBars, in: characters) { value, range, _ in
                 guard let bars = value as? [CGFloat] else { return }
                 enumerateLineFragments(forGlyphRange: glyphRange(forCharacterRange: range, actualCharacterRange: nil)) { line, used, _, lineGlyphs, _ in
@@ -295,11 +290,26 @@ final class ChatLayoutManager: NSLayoutManager {
                     for bar in bars {
                         // Bridge the gap above a paragraph only when the quotation was already open.
                         let top = before?.contains(bar) == true ? line.minY : used.minY
-                        NSRect(x: origin.x + bar, y: origin.y + top, width: 2.5, height: line.maxY - top).fill()
+                        NSRect(x: origin.x + bar, y: origin.y + top, width: QuoteBar.width, height: line.maxY - top).fill()
                     }
                 }
             }
         }
         super.drawBackground(forGlyphRange: glyphs, at: origin)
+    }
+
+    /// Rounded boxes behind some characters, one for each line they are on.
+    private func fill(_ range: NSRange, of textStorage: NSTextStorage, in container: NSTextContainer, at origin: NSPoint) {
+        let font = textStorage.attribute(.font, at: range.location, effectiveRange: nil) as? NSFont ?? MarkdownStyle.code
+        let glyphs = glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+        enumerateLineFragments(forGlyphRange: glyphs) { line, _, _, lineGlyphs, _ in
+            let part = NSIntersectionRange(glyphs, lineGlyphs)
+            guard part.length > 0 else { return }
+            var rect = self.boundingRect(forGlyphRange: part, in: container)
+            let baseline = line.minY + self.location(forGlyphAt: part.location).y
+            rect.origin.y = baseline - font.ascender - 1
+            rect.size.height = font.ascender - font.descender + 2
+            NSBezierPath(roundedRect: rect.insetBy(dx: -2, dy: 0).offsetBy(dx: origin.x, dy: origin.y), xRadius: Radius.inner, yRadius: Radius.inner).fill()
+        }
     }
 }

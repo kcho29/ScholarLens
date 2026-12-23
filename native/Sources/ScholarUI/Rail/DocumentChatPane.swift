@@ -29,15 +29,22 @@ private struct DocumentChatContent: View {
                 messages: messages, reply: reply, pageCount: DocumentChat.pageCount(of: session), onPage: { session.go(to: $0) },
                 onQuote: { session.pendingQuote = $0 }, onRetry: session.text == nil ? nil : { chat.answerAgain($0, in: session) }
             ) {
-                ChatInvitation(title: "Ask questions about this document", detail: "Answers use the pages that best match your question, or the sections you choose.")
+                ChatInvitation(title: "Ask questions about this document", detail: "Answers use the pages that best match your question, or the sections you choose.", questions: canAsk ? Self.questions : []) { chat.ask($0, in: session) }
             }
             if let notice { ChatNotice(text: notice, symbol: "exclamationmark.triangle") }
-            if !session.sections.isEmpty {
-                SectionPicker(sections: session.sections, chosen: Binding(get: { session.activeSections }, set: { chat.choose($0, in: session) }))
-            }
             composer
         }
         .onChange(of: session.sections, initial: true) { chat.restoreSections(in: session) }
+    }
+
+    /// Questions that suit any document.
+    private static let questions = ["What is the main idea?", "Which terms should I know?", "What questions stay open?"]
+
+    private var canAsk: Bool { session.text?.hasText == true && model.modelManager.readiness == .ready }
+
+    private var sectionPicker: AnyView? {
+        guard !session.sections.isEmpty else { return nil }
+        return AnyView(SectionPicker(sections: session.sections, chosen: Binding(get: { session.activeSections }, set: { chat.choose($0, in: session) })))
     }
 
     private var composer: some View {
@@ -45,7 +52,7 @@ private struct DocumentChatContent: View {
         return RequiresModel {
             if session.text != nil { UnansweredRow(messages: messages, reply: reply) { chat.answerLast(in: session) } }
             ComposerView(
-                text: $conversation.draft, quote: $session.pendingQuote, placeholder: placeholder, isAnswering: reply.isActive, isEnabled: session.text != nil,
+                text: $conversation.draft, quote: $session.pendingQuote, placeholder: placeholder, isAnswering: reply.isActive, isEnabled: session.text != nil, accessory: sectionPicker,
                 onSend: { chat.ask($0, in: session) }, onStop: reply.stop
             )
         }

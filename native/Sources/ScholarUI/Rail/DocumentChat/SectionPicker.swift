@@ -19,20 +19,19 @@ struct SectionPicker: View {
         Button { isOpen.toggle() } label: {
             HStack(spacing: Space.xs) {
                 Label(Self.title(chosen.count), systemImage: "line.3.horizontal.decrease")
-                    .foregroundStyle(chosen.isEmpty ? AnyShapeStyle(SecondaryText()) : AnyShapeStyle(.primary))
+                    .foregroundStyle(chosen.isEmpty ? Color.secondaryText : .linkText)
                 if sections.contains(where: \.isHeuristic) { Text("(detected)").foregroundStyle(SecondaryText()) }
             }
-            .contentShape(.rect)
+            .font(.meta)
+            .lineLimit(1)
+            // In line with the text above it.
+            .padding(.horizontal, Space.s - Space.xxs)
         }
-        .buttonStyle(.borderless)
-        .font(.meta)
+        .buttonStyle(ToolButtonStyle(isOn: !chosen.isEmpty))
         .keyboardShortcut("l", modifiers: [.command, .option])
         .help("Choose the sections to ask about (⌥⌘L)")
         .menuAction(.chooseSections) { isOpen.toggle() }
         .popover(isPresented: $isOpen, arrowEdge: .top) { SectionList(sections: sections, chosen: $chosen) }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, Space.m)
-        .padding(.top, Space.s)
     }
 }
 
@@ -63,8 +62,9 @@ struct SectionList: View {
             .frame(width: 320)
             .frame(maxHeight: 320)
             .fixedSize(horizontal: false, vertical: sections.count < 12)
-            Divider()
+            Hairline()
             Button("Clear selection") { chosen = [] }
+                .buttonStyle(SecondaryButtonStyle())
                 .disabled(chosen.isEmpty)
                 .controlSize(.small)
                 .padding(Space.s)
