@@ -55,7 +55,7 @@ struct PaneTabs<Value: Hashable>: View {
     @Binding var selection: Value
 
     var body: some View {
-        HStack(spacing: Space.xxs) {
+        TabRow {
             ForEach(items, id: \.value) { item in
                 Button { selection = item.value } label: { Text(item.title).lineLimit(1).frame(maxWidth: .infinity) }
                     .buttonStyle(TabStyle(isSelected: item.value == selection))
@@ -80,6 +80,27 @@ struct PaneTabs<Value: Hashable>: View {
         guard let index = items.firstIndex(where: { $0.value == selection }), items.indices.contains(index + step) else { return }
         selection = items[index + step].value
     }
+}
+
+/// Fills the width. Each tab gets what its title needs and an equal share of the rest, so that a long title is cut last.
+private struct TabRow: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }, least = sizes.map(\.width).reduce(gaps(subviews), +)
+        return CGSize(width: proposal.replacingUnspecifiedDimensions(by: CGSize(width: least, height: 0)).width, height: sizes.map(\.height).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let widths = subviews.map { $0.sizeThatFits(.unspecified).width }
+        let share = (bounds.width - widths.reduce(gaps(subviews), +)) / CGFloat(max(subviews.count, 1))
+        var x = bounds.minX
+        for (subview, width) in zip(subviews, widths) {
+            let width = max(width + share, 0)
+            subview.place(at: CGPoint(x: x, y: bounds.minY), proposal: ProposedViewSize(width: width, height: bounds.height))
+            x += width + Space.xxs
+        }
+    }
+
+    private func gaps(_ subviews: Subviews) -> CGFloat { CGFloat(max(subviews.count - 1, 0)) * Space.xxs }
 }
 
 private struct TabStyle: ButtonStyle {
