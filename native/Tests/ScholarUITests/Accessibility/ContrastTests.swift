@@ -19,9 +19,10 @@ import Testing
         var measured = 0
         for node in AccessibleNode(hosted.host).all where node.isEnabled && node.subrole != "AXSwitch" && ["AXStaticText", "AXButton", "AXHeading", "AXLink", "AXCheckBox", "AXMenuButton", "AXRadioButton"].contains(node.role) {
             let frame = hosted.host.convert(hosted.window.convertFromScreen(node.frame), from: nil)
-            // Nothing is drawn there: scrolled away, shown only under the pointer, or a selected sidebar row, which is a
-            // material that an offscreen picture leaves black.
+            // Nothing is drawn there: scrolled away, or shown only under the pointer.
             guard let contrast = picture.contrast(in: frame), contrast > 1.05 else { continue }
+            // A selected sidebar row is a material that an offscreen picture leaves black. No surface is black in light.
+            if !dark, picture.background(in: frame) == 0 { continue }
             measured += 1
 // The send button is a symbol in the accent colour, and a highlight colour is a dot. Symbols need 3 to 1.
             #expect(contrast >= (node.label == "Send" || node.label.hasPrefix("Highlight in") ? 3 : 4.5), "\(node.role) “\(node.label.isEmpty ? node.value : node.label)”")
@@ -79,6 +80,15 @@ import Testing
 
     /// Between the most common colour, taken for the background, and the colour furthest from it. Nil outside the view.
     func contrast(in frame: CGRect) -> Double? {
+        guard let counts = colors(in: frame), let background = counts.max(by: { $0.value < $1.value })?.key else { return nil }
+        let base = Self.luminance(background)
+        return counts.keys.map { Self.contrast(base, Self.luminance($0)) }.max()
+    }
+
+    /// The most common colour, as 0xRRGGBB.
+    func background(in frame: CGRect) -> Int? { colors(in: frame)?.max { $0.value < $1.value }?.key }
+
+    private func colors(in frame: CGRect) -> [Int: Int]? {
         let top = isFlipped ? frame.minY : height - frame.maxY
         let area = CGRect(x: frame.minX * scale, y: top * scale, width: frame.width * scale, height: frame.height * scale).integral
         guard area.width > 4, area.height > 4, CGRect(x: 0, y: 0, width: bitmap.pixelsWide, height: bitmap.pixelsHigh).contains(area), let data = bitmap.bitmapData else { return nil }
@@ -89,9 +99,7 @@ import Testing
                 counts[Int(pixel[0]) << 16 | Int(pixel[1]) << 8 | Int(pixel[2]), default: 0] += 1
             }
         }
-        guard let background = counts.max(by: { $0.value < $1.value })?.key else { return nil }
-        let base = Self.luminance(background)
-        return counts.keys.map { Self.contrast(base, Self.luminance($0)) }.max()
+        return counts
     }
 
     private static func contrast(_ a: Double, _ b: Double) -> Double { (max(a, b) + 0.05) / (min(a, b) + 0.05) }

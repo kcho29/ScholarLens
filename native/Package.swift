@@ -9,6 +9,8 @@ let package = Package(
         .package(url: "https://github.com/weichsel/ZIPFoundation", from: "0.9.19"),
         .package(url: "https://github.com/swiftlang/swift-markdown", from: "0.6.0"),
         .package(url: "https://github.com/mgriebling/SwiftMath", from: "1.7.0"),
+        // Astryx's theme values. It sits inside a larger repository, so SwiftPM cannot fetch it. See its VENDOR.md.
+        .package(name: "Astryx", path: "Vendor/Astryx"),
     ],
     targets: [
         // Models and services. No views.
@@ -24,6 +26,7 @@ let package = Package(
                 "ScholarCore",
                 .product(name: "Markdown", package: "swift-markdown"),
                 .product(name: "SwiftMath", package: "SwiftMath"),
+                .product(name: "Astryx", package: "Astryx"),
             ]
         ),
         .executableTarget(name: "ScholarLens", dependencies: ["ScholarCore", "ScholarUI"]),

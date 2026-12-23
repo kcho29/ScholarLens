@@ -236,7 +236,7 @@ extension TableContent {
                 style.textBlocks = [block]
                 style.alignment = alignments.indices.contains(column) ? alignments[column] : .left
                 let cell = NSMutableAttributedString(attributedString: row.indices.contains(column) ? row[column] : NSAttributedString())
-                cell.append(NSAttributedString(string: "\n", attributes: [.font: NSFont.systemFont(ofSize: MarkdownStyle.body.pointSize - 1)]))
+                cell.append(NSAttributedString(string: "\n", attributes: [.font: NSFont.text(MarkdownStyle.body.pointSize - 1)]))
                 cell.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: cell.length))
                 result.append(cell)
             }

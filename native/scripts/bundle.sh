@@ -20,6 +20,7 @@ xcrun actool Support/Assets.xcassets --compile "$app/Contents/Resources" --platf
 [ -f Support/AppIcon.icns ] && cp Support/AppIcon.icns "$app/Contents/Resources/"
 find "$bin" -maxdepth 1 -name '*.bundle' -exec cp -R {} "$app/Contents/Resources/" \;
 [ -d "$app/Contents/Resources/SwiftMath_SwiftMath.bundle" ] || { echo "The maths fonts are missing from $bin" >&2; exit 1; }
+[ -d "$app/Contents/Resources/AstryxNative_Astryx.bundle" ] || { echo "The theme package's resources are missing from $bin" >&2; exit 1; }
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
 echo "$PWD/$app"

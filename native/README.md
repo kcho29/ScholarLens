@@ -101,6 +101,9 @@ These use temporary folders and no network. A few more run only when asked:
 | Drawing an answer as it arrives | `SCHOLARLENS_PERF=1 swift test --filter StreamingCost` |
 | Export from the web app | See [scripts/web-export](scripts/web-export/README.md#test-it) |
 
+[DESIGN.md](DESIGN.md) has the rules for the look, and a test checks that screens take their colours from the theme. The theme
+comes from Meta's Astryx, copied into [Vendor/Astryx](Vendor/Astryx/VENDOR.md) under its MIT license.
+
 Set `SCHOLAR_SNAPSHOTS` and `SCHOLARLENS_SNAPSHOTS` to an existing folder to keep pictures of the screens the tests draw.
 
 `swift scripts/make-icon.swift` draws the app icon again. [PARITY.md](PARITY.md) compares the app with the web app.

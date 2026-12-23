@@ -102,15 +102,14 @@ extension NSAttributedString.Key {
 }
 
 enum MarkdownStyle {
-    // Fonts never change once made; AppKit just does not say so.
-    nonisolated(unsafe) static let body = NSFont.preferredFont(forTextStyle: .body)
+    static var body: NSFont { .bodyText }
     static let mathSize = (body.pointSize * 1.18).rounded()
-    nonisolated(unsafe) static let code = NSFont.monospacedSystemFont(ofSize: body.pointSize - 1, weight: .regular)
+    static var code: NSFont { .codeText }
     static let blockGap: CGFloat = 10, itemGap: CGFloat = 4, lineGap: CGFloat = 3
     static let listIndent: CGFloat = 20, quoteIndent: CGFloat = 12
 
     static func heading(_ level: Int) -> NSFont {
-        .systemFont(ofSize: body.pointSize + [4, 2, 1][min(level, 3) - 1], weight: .semibold)
+        .heading(body.pointSize + [4, 2, 1][min(level, 3) - 1])
     }
 }
 
@@ -302,8 +301,8 @@ struct MarkdownBuilder {
     }
 
     private mutating func table(_ table: Table) {
-        let font = NSFont.systemFont(ofSize: MarkdownStyle.body.pointSize - 1)
-        let bold = NSFont.systemFont(ofSize: MarkdownStyle.body.pointSize - 1, weight: .semibold)
+        let font = NSFont.text(MarkdownStyle.body.pointSize - 1)
+        let bold = NSFont.text(MarkdownStyle.body.pointSize - 1, .semibold)
         func cells(_ row: some Sequence<Table.Cell>, _ font: NSFont) -> [NSAttributedString] {
             Array(row).map { cell in
                 // The parser reads "^" as a cell merged with the one above. Here it is just text.
@@ -368,7 +367,7 @@ struct MarkdownBuilder {
                 inner[.font] = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask)
                 result.append(inline(child, attributes: inner, splitsDisplay: splitsDisplay))
             case is Strong:
-                inner[.font] = NSFont.systemFont(ofSize: font.pointSize, weight: .semibold).keepingItalic(of: font)
+                inner[.font] = NSFont.text(font.pointSize, .semibold).keepingItalic(of: font)
                 result.append(inline(child, attributes: inner, splitsDisplay: splitsDisplay))
             case is Strikethrough:
                 inner[.strikethroughStyle] = NSUnderlineStyle.single.rawValue

@@ -31,8 +31,8 @@ public struct SelectionActionsView: View {
         Group {
             if let input = state.input { inputRow(input) } else { actionRow }
         }
-        .background(Color.panel, in: shape)
-        .overlay { shape.strokeBorder(.primary.opacity(0.14)) }
+        .background(Color.raised, in: shape)
+        .overlay { shape.strokeBorder(Color.border) }
         .background {
             // Escape closes the bar whichever control has focus.
             Button("Close", action: cancel).keyboardShortcut(.cancelAction).hidden().accessibilityHidden(true)
