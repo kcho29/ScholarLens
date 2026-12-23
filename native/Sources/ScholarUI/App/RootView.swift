@@ -47,7 +47,7 @@ public struct RootView: View {
         .frame(minWidth: 900, minHeight: 560)
         .modifier(LibraryDialogs())
         .readableText()
-        .tint(.brand)
+        .tint(.linkText)
         .quickOpen()
         .background(WindowTint())
         .background(WindowObserver(onActivate: { library.isWindowActive = true }, onLeave: { library.isWindowActive = false }, onClose: {}))
@@ -83,7 +83,7 @@ public struct RootView: View {
 
 public struct SettingsRoot: View {
     public init() {}
-    public var body: some View { SettingsView().readableText().tint(.brand) }
+    public var body: some View { SettingsView().readableText().tint(.linkText) }
 }
 
 extension Appearance {

@@ -15,11 +15,19 @@ struct LibraryView: View {
                 library.drop(urls, on: library.scopeProject?.id)
             } isTargeted: { isDropTarget = $0 }
             .overlay {
+                Color.clear.dropHighlight(isDropTarget, radius: Radius.container).padding(Space.s).allowsHitTesting(false)
+            }
+            .overlay(alignment: .bottom) {
                 if isDropTarget {
-                    RoundedRectangle(cornerRadius: 6)
-                        .strokeBorder(Color.brand, lineWidth: 3)
-                        .padding(Space.xs)
+                    Label(library.scopeProject.map { "Add to “\($0.name)”" } ?? "Add to your library", systemImage: "plus")
+                        .font(.documentTitle)
+                        .lineLimit(1)
+                        .padding(.horizontal, Space.l)
+                        .padding(.vertical, Space.s)
+                        .raisedSurface()
+                        .padding(Space.xl)
                         .allowsHitTesting(false)
+                        .accessibilityHidden(true)
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -61,10 +69,7 @@ struct LibraryView: View {
                 LibraryEmptyState()
             } else {
                 VStack(spacing: 0) {
-                    if library.showsShelf {
-                        ReadingShelf()
-                        Hairline()
-                    }
+                    if library.showsShelf { ReadingShelf() }
                     LibraryTable()
                 }
             }
@@ -81,12 +86,12 @@ private struct LibraryTable: View {
             TableColumn("Name", value: \.name, comparator: .localizedStandard) { row in
                 HStack(spacing: Space.m) {
                     DocumentCover(document: row.document, width: 27)
-                    VStack(alignment: .leading, spacing: 1) {
+                    VStack(alignment: .leading, spacing: Space.xxs) {
                         Text(row.document.shortName).font(.documentTitle).lineLimit(1).truncationMode(.tail)
-                        Text(row.origin).font(.meta).foregroundStyle(.secondary).lineLimit(1)
+                        Text(row.origin).font(.meta).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
-                .padding(.vertical, 3)
+                .padding(.vertical, Space.xs)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(row.name), \(row.document.kind.label)")
                 .help(row.name)
@@ -95,25 +100,27 @@ private struct LibraryTable: View {
 
             if library.scopeProject == nil {
                 TableColumn("Project", value: \.projectName, comparator: .localizedStandard) { row in
-                    Text(row.projectName).foregroundStyle(.secondary)
+                    Text(row.projectName).font(.meta).foregroundStyle(.secondary).lineLimit(1).help(row.projectName)
                 }
                 .width(min: 80, ideal: 130)
             }
 
             TableColumn("Date", value: \.date) { row in
-                Text(row.date.dayLabel).foregroundStyle(.secondary)
+                Text(row.date.dayLabel).font(.meta).monospacedDigit().foregroundStyle(.secondary)
             }
             .width(min: 80, ideal: 100)
 
             TableColumn("Size", value: \.bytes) { row in
                 Text(row.sizeLabel)
+                    .font(.meta)
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
             }
             .width(min: 60, ideal: 70)
+            .alignment(.numeric)
 
             TableColumn("Progress", value: \.progress) { row in ReadingProgress(row: row, isInline: true) }
-                .width(min: 80, ideal: 130)
+                .width(min: 80, ideal: 140)
         } rows: {
             ForEach(library.rows) { row in
                 TableRow(row).itemProvider { DraggedDocument(id: row.id).itemProvider }
@@ -121,6 +128,7 @@ private struct LibraryTable: View {
         }
         .alternatingRowBackgrounds(.disabled)
         .scrollContentBackground(.hidden)
+        .background { TableLook() }
         .background(Color.sheet)
         // Rebuilt when the project column comes or goes, so the rest fill the width again.
         .id(library.scopeProject == nil)
@@ -195,22 +203,28 @@ private struct LibraryStatusBar: View {
     @Environment(LibraryModel.self) private var library
 
     var body: some View {
-        BottomBar {
+        // Set apart by its surface alone.
+        HStack(spacing: Space.s) {
             if let progress = library.progress {
-                ProgressView(value: Double(progress.done), total: Double(max(progress.total, 1)))
+                ProgressBar(value: Double(progress.done) / Double(max(progress.total, 1)))
                     .frame(width: 120)
-                    .accessibilityLabel("Adding documents")
-                Text(progress.label).monospacedDigit()
+                    .accessibilityRepresentation {
+                        ProgressView(value: Double(progress.done), total: Double(max(progress.total, 1))).accessibilityLabel("Adding documents")
+                    }
+                Text(progress.label)
                 Spacer()
-                Button("Cancel") { library.cancelImport() }.controlSize(.small)
+                Button("Cancel") { library.cancelImport() }.buttonStyle(SecondaryButtonStyle()).controlSize(.small)
             } else {
                 Text(summary)
                 Spacer()
-                if let notice = library.notice { Text(notice) }
+                if let notice = library.notice { Text(notice).lineLimit(1) }
             }
         }
         .font(.meta)
+        .monospacedDigit()
         .foregroundStyle(.secondary)
+        .padding(.horizontal, Space.l)
+        .frame(maxWidth: .infinity, minHeight: ControlHeight.statusBar)
         .background(Color.panel)
     }
 
@@ -230,26 +244,26 @@ private struct LibraryEmptyState: View {
         if !library.query.trimmingCharacters(in: .whitespaces).isEmpty {
             ContentUnavailableView.search(text: library.query)
         } else if let project = library.scopeProject {
-            EmptyPane(
-                "No documents in this project", symbol: "folder",
+            EmptyScreen(
+                title: "No documents in this project",
                 detail: project.folderPath == nil
                     ? "Drop files here, or drag documents onto the project in the sidebar."
                     : "No \(DocumentKind.importableDescription) files were found in the folder. Subfolders are not searched."
-            ) { addFiles }
+            ) {
+                addFiles
+                Button("Add from link…") { library.linkDestination = .init(projectID: project.id) }.buttonStyle(SecondaryButtonStyle())
+            }
         } else if app.documents.isEmpty {
-            EmptyPane(
-                "Start your library", symbol: "books.vertical",
+            EmptyScreen(
+                title: "Start your library",
                 detail: "Drop \(DocumentKind.importableDescription) files here. ScholarLens keeps its own copy."
             ) {
-                VStack(spacing: Space.m) {
-                    addFiles
-                    HStack(spacing: Space.l) {
-                        Button("Open folder…") { library.picker = .folder }
-                        Button("Add from link…") { library.linkDestination = .init() }
-                    }
-                    .linkStyle()
+                addFiles
+                Group {
+                    Button("Open folder…") { library.picker = .folder }
+                    Button("Add from link…") { library.linkDestination = .init() }
                 }
-                .fixedSize()
+                .buttonStyle(SecondaryButtonStyle())
             }
         } else {
             EmptyPane("Nothing unfiled", symbol: "tray", detail: "Every document is in a project.")
@@ -259,6 +273,5 @@ private struct LibraryEmptyState: View {
     private var addFiles: some View {
         Button("Add files…") { library.picker = .files(projectID: library.scopeProject?.id) }
             .buttonStyle(PrimaryButtonStyle())
-            .controlSize(.large)
     }
 }

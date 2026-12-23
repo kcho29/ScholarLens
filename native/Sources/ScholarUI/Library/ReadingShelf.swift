@@ -6,46 +6,45 @@ struct ReadingShelf: View {
     @Environment(LibraryModel.self) private var library
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.xs) {
+        VStack(alignment: .leading, spacing: Space.s) {
             Text("Continue reading").font(.paneTitle).accessibilityAddTraits(.isHeader).padding(.horizontal, Space.l)
             ScrollView(.horizontal) {
-                LazyHStack(alignment: .top, spacing: Space.xl) {
+                LazyHStack(spacing: Space.m) {
                     ForEach(library.unfinished) { row in ShelfItem(row: row) }
                 }
                 .padding(.horizontal, Space.l)
-                // Room for the shadows.
-                .padding(.vertical, Space.xs)
             }
             .scrollIndicators(.never)
+            .frame(height: ShelfItem.height)
         }
-        .padding(.vertical, Space.m)
-        .frame(height: 148)
+        .padding(.top, Space.m)
+        .padding(.bottom, Space.l)
         .background(Color.sheet)
     }
 }
 
 private struct ShelfItem: View {
+    static let height: CGFloat = 78 + 2 * Space.m
     @Environment(LibraryModel.self) private var library
     let row: LibraryRow
-    @State private var isHovering = false
 
     var body: some View {
         Button { library.open(row.id) } label: {
-            HStack(alignment: .top, spacing: Space.m) {
-                DocumentCover(document: row.document, width: 68)
-                VStack(alignment: .leading, spacing: Space.xs) {
-                    Text(row.document.shortName).font(.documentTitle).lineLimit(2).foregroundStyle(isHovering ? AnyShapeStyle(Color.brand) : AnyShapeStyle(.primary))
+            HStack(spacing: Space.m) {
+                DocumentCover(document: row.document, width: 60)
+                VStack(alignment: .leading, spacing: Space.xxs) {
+                    Text(row.document.shortName).font(.documentTitle).lineLimit(2)
                     if !row.projectName.isEmpty { Text(row.projectName).font(.meta).foregroundStyle(.secondary).lineLimit(1) }
                     Spacer(minLength: 0)
                     ReadingProgress(row: row)
                 }
                 .multilineTextAlignment(.leading)
-                .frame(width: 150, height: 88, alignment: .leading)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             }
-            .contentShape(.rect)
+            .padding(Space.m)
+            .frame(width: 256, height: Self.height)
         }
-        .buttonStyle(.plain)
-        .onHover { isHovering = $0 }
+        .buttonStyle(CardStyle())
         .help(row.name)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Continue \(row.document.shortName), \(row.progressLabel)")
@@ -60,17 +59,12 @@ struct ReadingProgress: View {
     var isInline = false
 
     var body: some View {
-        let layout = isInline ? AnyLayout(HStackLayout(spacing: Space.s)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+        let layout = isInline ? AnyLayout(HStackLayout(spacing: Space.s)) : AnyLayout(VStackLayout(alignment: .leading, spacing: Space.xs))
         layout {
-            if row.progress >= 0.001 {
-                Capsule().fill(.primary.opacity(0.12))
-                    .overlay(alignment: .leading) {
-                        GeometryReader { Capsule().fill(Color.brand).frame(width: max(4, $0.size.width * row.progress)) }
-                    }
-                    .frame(width: isInline ? 44 : nil, height: 3)
-                    .accessibilityHidden(true)
-            }
+            if row.progress >= 0.001 { ProgressBar(value: row.progress).frame(minWidth: 16, maxWidth: isInline ? 48 : nil) }
             Text(row.progressLabel).font(.meta).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
+                // In a narrow column the bar gives way, not the words.
+                .layoutPriority(1)
         }
     }
 }

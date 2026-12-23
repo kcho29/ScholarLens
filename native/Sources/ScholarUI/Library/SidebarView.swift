@@ -22,36 +22,60 @@ private struct LibrarySidebar: View {
     var body: some View {
         let counts = Dictionary(grouping: app.documents, by: library.projectID).mapValues(\.count)
         List(selection: Binding<LibraryScope?>(get: { library.scope }, set: { if let scope = $0 { library.scope = scope } })) {
-            Label("All documents", systemImage: "books.vertical").tag(LibraryScope.all)
-            Label("Recents", systemImage: "clock").tag(LibraryScope.recent)
-            Label("Unfiled", systemImage: "tray")
+            PlaceLabel(name: "All documents", symbol: "books.vertical").tag(LibraryScope.all)
+            PlaceLabel(name: "Recents", symbol: "clock").tag(LibraryScope.recent)
+            PlaceLabel(name: "Unfiled", symbol: "tray")
                 .modifier(DropRow(projectID: nil))
-                .badge(counts[nil] ?? 0)
+                .badge(countLabel(counts[nil]))
                 .tag(LibraryScope.unfiled)
 
-            Section("Projects") {
-                ForEach(library.projects) { project in
-                    ProjectRow(project: project)
-                        .badge(counts[project.id] ?? 0)
-                        .tag(LibraryScope.project(project.id))
+            // A heading with nothing under it looks broken, and the button below says how to begin.
+            if !library.projects.isEmpty {
+                Section("Projects") {
+                    ForEach(library.projects) { project in
+                        ProjectRow(project: project)
+                            .badge(countLabel(counts[project.id]))
+                            .tag(LibraryScope.project(project.id))
+                    }
                 }
             }
         }
         .listStyle(.sidebar)
+        .monospacedDigit()
         .onDeleteCommand {
             if let project = library.scopeProject { library.present(.deleteProject(project)) }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            HStack {
-                Button("New project", systemImage: "plus.circle") { library.present(.newProject(moving: [])) }
-                    .buttonStyle(.borderless)
-                    .help("Make an empty project")
-                Spacer()
+            Button { library.present(.newProject(moving: [])) } label: {
+                // In line with the symbols and names of the list above.
+                HStack(spacing: Space.s) {
+                    Image(systemName: "plus").frame(width: 20)
+                    Text("New project")
+                }
+                .padding(.leading, Space.s + 1)
+                .frame(height: ControlHeight.regular)
             }
-            .padding(Space.m)
+            .buttonStyle(RowButtonStyle())
+            .help("Make an empty project")
+            .padding(.horizontal, 10)
+            .padding(.vertical, Space.s)
             .disabled(library.phase != .ready)
         }
     }
+}
+
+/// The system draws a sidebar's symbols and counts too pale to read on this colour. These also turn white on a selected row.
+private struct PlaceLabel: View {
+    let name: String
+    let symbol: String
+
+    var body: some View {
+        Label { Text(name).lineLimit(1) } icon: { Image(systemName: symbol).foregroundStyle(SecondaryText()) }
+    }
+}
+
+private func countLabel(_ count: Int?) -> Text? {
+    count.map { Text($0, format: .number).font(.meta).foregroundStyle(SecondaryText()) }
 }
 
 /// Makes a whole sidebar row accept documents, files and links, not just its text.
@@ -67,11 +91,7 @@ private struct DropRow: ViewModifier {
             .dropDestination(for: LibraryDrop.self) { items, _ in
                 library.drop(items, on: projectID)
             } isTargeted: { isTarget = $0 }
-            .background {
-                if isTarget {
-                    RoundedRectangle(cornerRadius: 6).fill(Color.brand.opacity(0.25)).padding(-Space.xs)
-                }
-            }
+            .background { Color.clear.dropHighlight(isTarget).padding(-Space.xs) }
     }
 }
 
@@ -80,7 +100,7 @@ private struct ProjectRow: View {
     let project: Project
 
     var body: some View {
-        Label(project.name, systemImage: project.folderPath == nil ? "folder" : "externaldrive")
+        PlaceLabel(name: project.name, symbol: project.folderPath == nil ? "folder" : "externaldrive")
             .help((project.folderPath.map { $0 + "\n" } ?? "") + "Created \(project.createdAt.formatted(date: .abbreviated, time: .omitted))")
             .modifier(DropRow(projectID: project.id))
             .contextMenu {
@@ -133,16 +153,17 @@ private struct ReaderSidebar: View {
         List(selection: Binding<String?>(get: { app.reader?.document.id }, set: { if let id = $0 { library.open(id) } })) {
             Section(library.project(library.destinationProjectID)?.name ?? "Unfiled") {
                 ForEach(library.readerDocuments) { document in
-                    HStack(spacing: 10) {
+                    HStack(spacing: Space.m) {
                         DocumentCover(document: document, width: 27)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(document.shortName).lineLimit(1).truncationMode(.tail).accessibilityLabel("\(document.name), \(document.kind.label)")
+                        VStack(alignment: .leading, spacing: Space.xxs) {
+                            Text(document.shortName).font(.documentTitle).lineLimit(1).truncationMode(.tail).accessibilityLabel("\(document.name), \(document.kind.label)")
                             Text(document.addedAt.dayLabel)
                                 .font(.meta)
+                                .monospacedDigit()
                                 .foregroundStyle(.secondary)
                         }
                     }
-                    .padding(.vertical, 3)
+                    .padding(.vertical, Space.xs)
                         .help(document.name)
                         .contextMenu {
                             Button("Rename…") { library.present(.renameDocument(document)) }
@@ -179,7 +200,11 @@ private struct ContentsList: View {
     var body: some View {
         switch session.loading {
         case .loading:
-            ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+            HStack(spacing: Space.s) {
+                ProgressView().controlSize(.small)
+                Text("Reading the document").foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .failed:
             EmptyPane("No contents", symbol: "list.bullet", detail: "The text of this document could not be read.")
         case .ready where session.sections.isEmpty:
@@ -197,22 +222,21 @@ private struct ContentsList: View {
                             Spacer(minLength: Space.s)
                             Text("\(section.startPage)").font(.meta).foregroundStyle(.secondary).monospacedDigit()
                         }
-                        .padding(.leading, CGFloat(min(max(section.level, 0), 5)) * 14)
-                        .padding(.vertical, 3)
-                        .padding(.horizontal, 6)
-                        .background(index == current ? AnyShapeStyle(.primary.opacity(0.09)) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 6, style: .continuous))
-                        .contentShape(.rect)
+                        .padding(.leading, CGFloat(min(max(section.level, 0), 5)) * Space.m)
+                        .padding(.vertical, Space.xs)
+                        .padding(.horizontal, Space.s)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(RowButtonStyle(isCurrent: index == current))
                     .help(section.title)
                     .accessibilityLabel("\(section.title), page \(section.startPage)")
                     .accessibilityAddTraits(index == current ? .isSelected : [])
                 }
                 if session.sections.contains(where: \.isHeuristic) {
                     Text("Found from headings, so it may not be exact.")
-                        .font(.caption)
+                        .font(.meta)
                         .foregroundStyle(.secondary)
                         .lineLimit(3)
+                        .padding(.horizontal, Space.s)
                 }
             }
             .listStyle(.sidebar)

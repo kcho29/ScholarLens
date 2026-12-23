@@ -76,8 +76,8 @@ struct DocumentCover: View {
         }
         .frame(width: width, height: height, alignment: .top)
         .clipShape(shape)
-        .overlay { shape.strokeBorder(.primary.opacity(0.14), lineWidth: isSmall ? 0.5 : 1) }
-        .shadow(color: .black.opacity(isSmall ? 0.12 : 0.2), radius: isSmall ? 1 : 5, y: isSmall ? 0.5 : 2)
+        // A white page needs an edge on a white list. A coloured cover has its own.
+        .overlay { if image != nil { shape.strokeBorder(Color.border) } }
         .accessibilityHidden(true)
         .task(id: Request(id: document.id, isReady: app != nil, revision: app?.fileRevisions[document.id])) {
             guard let app else { return }
@@ -87,7 +87,7 @@ struct DocumentCover: View {
         }
     }
 
-    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: isSmall ? 2 : 4, style: .continuous) }
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Radius.inner, style: .continuous) }
 
     @ViewBuilder private var typeset: some View {
         ZStack(alignment: .topLeading) {
@@ -98,13 +98,13 @@ struct DocumentCover: View {
                     .foregroundStyle(.white.opacity(0.92))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                VStack(alignment: .leading, spacing: Space.s) {
-                    Text(document.shortName).font(.system(size: 9, weight: .medium)).lineLimit(5).multilineTextAlignment(.leading)
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    Text(document.shortName).font(.system(size: 8, weight: .medium)).lineLimit(5).multilineTextAlignment(.leading)
                     Spacer(minLength: 0)
                     Image(systemName: document.kind.symbol).font(.system(size: 10))
                 }
                 .foregroundStyle(.white)
-                .padding(7)
+                .padding(6)
             }
         }
     }
