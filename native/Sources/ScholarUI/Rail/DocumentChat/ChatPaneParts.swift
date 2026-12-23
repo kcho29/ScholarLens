@@ -107,7 +107,7 @@ enum PreparedAnswer {
     }
 }
 
-/// The strip above a chat: what it is about, and the button that clears it.
+/// The row above a chat, under the tabs: what it is about, and the button that clears it.
 struct ChatHeader<Title: View>: View {
     let canClear: Bool
     let onClear: () -> Void
@@ -117,13 +117,12 @@ struct ChatHeader<Title: View>: View {
     var body: some View {
         HStack(spacing: Space.s) {
             title
-                .font(.meta)
-                .foregroundStyle(.secondary)
+                .font(.documentTitle)
                 .lineLimit(1)
                 .truncationMode(.middle)
             Spacer(minLength: 0)
             Button { isConfirming = true } label: {
-                Label("Clear chat", systemImage: "trash").labelStyle(.iconOnly).frame(width: 20, height: 20).contentShape(.rect)
+                Label("Clear chat", systemImage: "trash").labelStyle(.iconOnly).foregroundStyle(canClear ? Color.secondaryText : .clear)
             }
             .buttonStyle(ToolButtonStyle())
             .keyboardShortcut("k", modifiers: [.command, .shift])
@@ -133,8 +132,10 @@ struct ChatHeader<Title: View>: View {
             .opacity(canClear ? 1 : 0)
             .accessibilityHidden(!canClear)
         }
-        .padding(.horizontal, Space.m)
-        .frame(minHeight: 36)
+        .padding(.leading, Space.m)
+        // The symbol, not the edge of its button, ends where the tabs do.
+        .padding(.trailing, Space.xs)
+        .padding(.bottom, Space.s - Space.xxs)
         .confirmationDialog("Clear this chat?", isPresented: $isConfirming) {
             Button("Clear chat", role: .destructive, action: onClear)
         } message: {
@@ -152,24 +153,40 @@ struct UnansweredRow: View {
     var body: some View {
         if messages.last?.role == .user, !reply.isActive, !hasFailed {
             HStack(spacing: Space.s) {
-                Text("This question has not been answered.").foregroundStyle(.secondary)
-                Button("Answer", action: onAnswer).buttonStyle(PrimaryButtonStyle()).help("Send this question again")
+                Text("This question has not been answered.").font(.meta).foregroundStyle(.secondary)
                 Spacer(minLength: 0)
+                Button("Answer", action: onAnswer).buttonStyle(SecondaryButtonStyle()).controlSize(.small).help("Send this question again")
             }
-            .padding(.horizontal, Space.m)
+            .chatColumn()
+            .padding(.top, Space.s)
         }
     }
 
     private var hasFailed: Bool { if case .failed = reply.state { true } else { false } }
 }
 
-/// What an empty chat says.
+/// What an empty chat says, with a few questions to begin with where there is room for them.
 struct ChatInvitation: View {
     let title: String
     let detail: String
+    var questions: [String] = []
+    var onAsk: (String) -> Void = { _ in }
 
     var body: some View {
-        EmptyPane(title, symbol: "bubble.left.and.text.bubble.right", detail: detail)
+        if questions.isEmpty {
+            EmptyPane(title, symbol: "bubble.left.and.text.bubble.right", detail: detail)
+        } else {
+            ViewThatFits(in: .vertical) {
+                EmptyPane(title, symbol: "bubble.left.and.text.bubble.right", detail: detail) {
+                    VStack(spacing: Space.s) {
+                        ForEach(questions, id: \.self) { question in
+                            Button(question) { onAsk(question) }.buttonStyle(SuggestionStyle()).help("Ask this question")
+                        }
+                    }
+                }
+                EmptyPane(title, symbol: "bubble.left.and.text.bubble.right", detail: detail)
+            }
+        }
     }
 }
 
@@ -184,7 +201,7 @@ struct ChatNotice: View {
             .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
             // No `fixedSize` here: in a window its height never settles, and AppKit ends the app.
-            .padding(.horizontal, Space.m)
+            .chatColumn()
             .padding(.top, Space.s)
     }
 }

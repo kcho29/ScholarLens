@@ -109,7 +109,7 @@ enum MarkdownStyle {
     static let listIndent: CGFloat = 20, quoteIndent: CGFloat = 12
 
     static func heading(_ level: Int) -> NSFont {
-        .heading(body.pointSize + [4, 2, 1][min(level, 3) - 1])
+        .heading(body.pointSize + [3, 1, 0][min(level, 3) - 1])
     }
 }
 
@@ -138,7 +138,7 @@ struct MarkdownBuilder {
         /// Drawn to the left of the next paragraph.
         var marker: (drawn: String, copied: String)?
         var gap = MarkdownStyle.blockGap
-        var color = NSColor.labelColor
+        var color = NSColor.primaryText
     }
 
     private let formulas: [Formula]
@@ -174,7 +174,7 @@ struct MarkdownBuilder {
         switch markup {
         case let heading as Heading:
             var gap = context
-            gap.gap = MarkdownStyle.blockGap + 4
+            gap.gap = MarkdownStyle.blockGap + 6
             paragraph(heading, font: MarkdownStyle.heading(heading.level), in: gap)
         case is Paragraph:
             paragraph(markup, font: MarkdownStyle.body, in: context)
@@ -492,7 +492,7 @@ final class CheckboxCell: NSTextAttachmentCell {
     override nonisolated func cellBaselineOffset() -> NSPoint { NSPoint(x: 0, y: -2) }
 
     override func draw(withFrame cellFrame: NSRect, in controlView: NSView?) {
-        let style = NSImage.SymbolConfiguration(pointSize: 12, weight: .regular).applying(.init(hierarchicalColor: .secondaryLabelColor))
+        let style = NSImage.SymbolConfiguration(pointSize: 12, weight: .regular).applying(.init(hierarchicalColor: .secondaryText))
         guard let image = NSImage(systemSymbolName: isChecked ? "checkmark.square" : "square", accessibilityDescription: nil)?.withSymbolConfiguration(style) else { return }
         let size = image.size
         image.draw(in: NSRect(x: cellFrame.midX - size.width / 2, y: cellFrame.midY - size.height / 2, width: size.width, height: size.height), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
