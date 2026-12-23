@@ -146,12 +146,12 @@ private struct TutorHeader: View {
             if hasProgress {
                 Capsule().fill(.primary.opacity(0.1))
                     .overlay(alignment: .leading) {
-                        GeometryReader { Capsule().fill(Color.brand).frame(width: $0.size.width * CGFloat(min(tutor.currentChunk, tutor.chunks.count)) / CGFloat(tutor.chunks.count)) }
+                        GeometryReader { Capsule().fill(Color.brand).frame(width: $0.size.width * CGFloat(tutor.masteredSections) / CGFloat(tutor.chunks.count)) }
                     }
                     .frame(height: 4)
                     .accessibilityElement()
                     .accessibilityLabel("Sections mastered")
-                    .accessibilityValue("\(tutor.currentChunk) of \(tutor.chunks.count)")
+                    .accessibilityValue(tutor.masteryDescription)
             }
         }
         .padding(.horizontal, Space.m)

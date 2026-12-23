@@ -47,6 +47,12 @@ extension TutorSession {
 
     /// Sections the reader left without the tutor calling them mastered.
     var skippedSections: Int { messages.count { $0.isHidden && $0.content == Self.skip } }
+    /// `currentChunk` also moves past skipped sections, so it alone does not say how many were mastered.
+    var masteredSections: Int { max(min(currentChunk, chunks.count) - skippedSections, 0) }
+    var masteryDescription: String {
+        let skipped = skippedSections
+        return "\(masteredSections) of \(chunks.count)" + (skipped > 0 ? ", \(skipped) skipped" : "")
+    }
     var hasJustSkipped: Bool { messages.last { $0.isHidden }?.content == Self.skip }
 
     /// Small models never call a section mastered, whatever the reader answers. After a few answers the reader may decide.
