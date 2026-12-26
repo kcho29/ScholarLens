@@ -18,18 +18,69 @@ struct SlideControls: View {
     }
 }
 
+/// Beside the name of the document, with less as there is less room.
+struct SlideHeaderControls: View {
+    let slides: SlidesController
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            row(showsWords: true)
+            row(showsWords: false)
+            HStack(spacing: 2) {
+                SlideCount(slides: slides, isShort: true)
+                Menu {
+                    Button("Previous slide") { slides.previousSlide() }.disabled(!slides.canGoBack)
+                    Button("Next slide") { slides.nextSlide() }.disabled(!slides.canGoForward)
+                    Divider()
+                    Button("Find in document") { slides.showFind() }
+                    Button("Full screen") { slides.toggleFullScreen() }
+                } label: { Label("More", systemImage: "ellipsis") }
+                    .fixedSize()
+                    .help("Slides, find and full screen")
+            }
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(ToolButtonStyle())
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+    }
+
+    private func row(showsWords: Bool) -> some View {
+        HStack(spacing: 2) {
+            SlideNumberControls(slides: slides, isShort: !showsWords)
+            Button { slides.find.isPresented ? slides.find.close() : slides.showFind() } label: { ToolLabel("Find", "magnifyingglass", showsWords) }
+                .help("Find in document (⌘F)")
+            Button { slides.toggleFullScreen() } label: { ToolLabel("Full screen", "arrow.up.left.and.arrow.down.right", showsWords) }
+                .help("Full screen (F)")
+        }
+    }
+}
+
+private struct SlideCount: View {
+    let slides: SlidesController
+    var isShort = false
+
+    var body: some View {
+        let words = slides.slide == nil ? "No slides" : "Slide \(slides.number) of \(slides.slideCount)"
+        Text(isShort && slides.slide != nil ? "\(slides.number) / \(slides.slideCount)" : words)
+            .monospacedDigit()
+            .lineLimit(1)
+            .fixedSize()
+            .frame(minWidth: isShort ? 44 : 110)
+            .accessibilityLabel(words)
+    }
+}
+
 private struct SlideNumberControls: View {
     let slides: SlidesController
+    var isShort = false
 
     var body: some View {
         HStack(spacing: 2) {
             Button("Previous slide", systemImage: "chevron.left") { slides.previousSlide() }
                 .help("Previous slide (← or ⌥⌘←)")
                 .disabled(!slides.canGoBack)
-            Text(slides.slide == nil ? "No slides" : "Slide \(slides.number) of \(slides.slideCount)")
-                .monospacedDigit()
-                .lineLimit(1)
-                .frame(minWidth: 110)
+            SlideCount(slides: slides, isShort: isShort)
             Button("Next slide", systemImage: "chevron.right") { slides.nextSlide() }
                 .help("Next slide (→ or ⌥⌘→)")
                 .disabled(!slides.canGoForward)

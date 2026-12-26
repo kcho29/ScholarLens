@@ -66,7 +66,7 @@ struct ArticleContentView: View {
                     .opacity(isReady ? 1 : 0)
                     .overlay { if !isReady { ProgressView("Opening…").controlSize(.small) } }
             }
-            .headerTools(of: article, isShown: isReady && !article.isFullScreen) { ArticleControls(article: article).fixedSize() }
+            .headerTools(of: article, isShown: isReady && !article.isFullScreen) { ArticleHeaderControls(article: article) }
         }
     }
 }

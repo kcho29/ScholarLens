@@ -46,14 +46,14 @@ The accent is for selection, focus and links only. `linkText` is moved towards t
 
 - `Space`: xxs 2, xs 4, s 8, m 12, l 16, xl 24, xxl 32. Panes have 12 or 16 at the sides; things that belong together, 4 or 8.
 - `Radius`: inner 4 (thumbnails, marks), control 8 (fields, tools, rows, code), container 12 (popovers, cards, messages).
-  Buttons use the control radius, or the inner radius at the small size.
+  Primary and secondary buttons are capsules; tool buttons use the control radius.
 - `.elevation(_:)`: low (radius 4, y 4: pages, covers), medium (6, 4: popovers, floating buttons), high (12, 12: quick open).
   `raisedSurface()` gives fill, edge and shadow at once. `NSShadow(.medium)` does it in AppKit. What does not float has none.
 - `ControlHeight`: small 22, regular 28, large 32, bar 44, statusBar 28.
 
 ## Type
 
-The system font. `screenTitle` 17 semibold, `paneTitle` 13 bold, `documentTitle` and `buttonText` 13 medium, `bodyText` 13,
+The theme's fonts (`Look.fonts`): Montserrat for headings, Figtree for text. `placeTitle` 24, `screenTitle` 17 semibold, `paneTitle` 13 bold, `documentTitle` and `buttonText` 13 medium, `bodyText` 13,
 `meta` 11, `codeText` 12, `passage` 13 serif for words quoted from a paper only. In AppKit: `NSFont.bodyText`, `.codeText`,
 `.text(size, weight)`, `.heading(size, weight)`. Sentence case everywhere.
 

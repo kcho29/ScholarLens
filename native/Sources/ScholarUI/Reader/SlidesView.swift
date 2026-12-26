@@ -70,7 +70,7 @@ struct SlidesContent: View {
                     SlideStrip(slides: slides)
                 }
             }
-            .headerTools(of: slides, isShown: !slides.isFullScreen) { SlideControls(slides: slides).fixedSize() }
+            .headerTools(of: slides, isShown: !slides.isFullScreen) { SlideHeaderControls(slides: slides) }
             .onContinuousHover { _ in slides.idle.pointerMoved() }
         }
     }

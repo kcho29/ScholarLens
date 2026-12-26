@@ -38,6 +38,34 @@ extension WholeWindow {
             await w.close()
         }
 
+        /// The narrowest window with the side panel open. Tools give way, and nothing is pushed out at either end.
+        @Test(arguments: [900.0, 1400]) func theHeaderFitsTheTools(width: Double) async throws {
+            let w = try await WholeWindowHost(size: CGSize(width: width, height: 700), extractor: DocumentExtractor(readPresentation: { try PPTXParser().documentText(from: $0) }))
+            w.library.library.showsRail = true
+            w.library.library.showsSidebar = width > 1000
+            let deck = Document(name: "A long name for a deck about attention.pptx", kind: .pptx)
+            #expect(await w.app.addDocument(deck, data: try Data(contentsOf: TestDeck.make((1...12).map { .init(title: "Title \($0)") }))))
+            let article = Document(name: "A long name for an article about attention", kind: .web, article: .init(url: "https://example.org/a", siteName: "Proceedings of the National Academy of Sciences"))
+            #expect(await w.app.addDocument(article, data: Data("<h1>Essay</h1><p>Words.</p><h2>More</h2><p>Words.</p>".utf8)))
+            for document in [deck, article] {
+                w.app.open(document)
+                try #require(await eventually { w.session?.document.id == document.id && w.session?.loading != .loading })
+                await w.wait(1)
+                let start = try w.middle(of: "Library"), end = try w.middle(of: "Notes and chat")
+                #expect(start.x > (width > 1000 ? 216 : Shell.windowButtons))
+                // The narrow article has a menu instead, which does not describe itself inside the app.
+                let hasTools = document.kind == .pptx || width > 1000
+                #expect((w.control("Full screen") != nil) == hasTools)
+                if hasTools {
+                    let tool = try w.middle(of: "Full screen")
+                    #expect(start.x < tool.x && tool.x < end.x)
+                }
+                // The side panel is at least 300 wide.
+                #expect(end.x < width - 300, "\(document.kind) \(start.x) \(end.x)")
+            }
+            await w.close()
+        }
+
         @Test func theSystemLookIsFollowedWhileRunning() async throws {
             let w = try await WholeWindowHost()
             defer { NSApp.appearance = nil }

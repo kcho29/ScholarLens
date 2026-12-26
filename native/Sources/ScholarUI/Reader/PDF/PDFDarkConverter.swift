@@ -6,11 +6,12 @@ import PDFKit
 /// the same everywhere; the text stays selectable, and the outline and links still work.
 enum PDFDarkConverter {
     enum Failure: LocalizedError {
-        case unreadable, couldNotWrite
+        case unreadable, restricted, couldNotWrite
 
         var errorDescription: String? {
             switch self {
             case .unreadable: "This PDF could not be read."
+            case .restricted: PDFPageSwap.restriction
             case .couldNotWrite: "The dark copy could not be made."
             }
         }
@@ -21,7 +22,7 @@ enum PDFDarkConverter {
             do {
                 let document = try PDFPageSwap.open(url, password: password)
                 let count = document.pageCount
-                let result = try PDFPageSwap.rewrite(document, pages: Array(0..<count), onProgress: { onProgress($0, count) }) { canvas in
+                let result = try PDFPageSwap.rewrite(document, pages: Array(0..<count), onProgress: { onProgress($0, count) }, keep: kept) { canvas in
                     // Leaving one page light would be worse than no copy.
                     guard let picture = picture(of: canvas) else { throw Failure.couldNotWrite }
                     canvas.context.draw(picture, in: CGRect(origin: .zero, size: canvas.size))
@@ -42,10 +43,29 @@ enum PDFDarkConverter {
                 return data
             } catch PDFPageSwap.Failure.unreadable {
                 throw Failure.unreadable
+            } catch PDFPageSwap.Failure.restricted {
+                throw Failure.restricted
             } catch PDFPageSwap.Failure.couldNotWrite {
                 throw Failure.couldNotWrite
             }
         }
+    }
+
+    /// Links and notes work on any paper, and hidden annotations stay hidden. The rest, such as typed text and highlights,
+    /// is made for light paper.
+    private static func isInPicture(_ annotation: PDFAnnotation) -> Bool {
+        annotation.shouldDisplay && !["Link", "Text", "Popup"].contains(annotation.type ?? "")
+    }
+
+    /// What is in the picture goes. A comment written on it stays, as a note at its corner.
+    private static func kept(_ annotation: PDFAnnotation) -> PDFAnnotation? {
+        guard isInPicture(annotation) else { return annotation }
+        guard !["FreeText", "Widget"].contains(annotation.type ?? ""), let comment = annotation.contents, !comment.isEmpty else { return nil }
+        let note = PDFAnnotation(bounds: CGRect(x: annotation.bounds.maxX, y: annotation.bounds.maxY - 16, width: 16, height: 16), forType: .text, withProperties: nil)
+        note.contents = comment
+        note.userName = annotation.userName
+        note.color = annotation.color
+        return note
     }
 
     private static func picture(of canvas: PDFPageSwap.Canvas) -> CGImage? {
@@ -61,8 +81,11 @@ enum PDFDarkConverter {
             context.saveGState()
             context.interpolationQuality = .high
             context.scaleBy(x: scale, y: scale)
-            context.concatenate(canvas.upright)
-            context.drawPDFPage(canvas.content)
+            let others = canvas.page.annotations.filter { $0.shouldDisplay && !isInPicture($0) }
+            others.forEach { $0.shouldDisplay = false }
+            // Upright and from the corner of the crop box, as the canvas is.
+            canvas.page.draw(with: .cropBox, to: context)
+            others.forEach { $0.shouldDisplay = true }
             context.restoreGState()
         }
         return context.makeImage()

@@ -274,17 +274,18 @@ extension LibraryModel {
             let documents = app.documents(in: project.id)
             let isNew = newlyLinked.contains(project.id)
             // In a new folder a file with the name of a document may be something else, so only the contents count.
-            let found = isNew
-                ? FolderChanges(added: files, removed: documents)
-                : FolderScanner.changes(from: files, existing: documents, dismissed: self.project(project.id)?.dismissedFiles ?? []) { bytes(of: $0.id) }
+            var found = FolderScanner.changes(
+                from: files, existing: isNew ? documents.filter { $0.sourceName != nil } : documents,
+                dismissed: self.project(project.id)?.dismissedFiles ?? []
+            ) { bytes(of: $0.id) }
+            if isNew { found.removed += documents.filter { $0.sourceName == nil } }
             var changes = await followRenames(in: found, while: isCurrent)
             guard isCurrent() else { return }
-            if isNew {
-                newlyLinked.remove(project.id)
-                changes.removed = []
-            }
+            if isNew { changes.removed.removeAll { $0.sourceName == nil } }
             var report = await importScanned(changes.added, into: project.id, since: clearing)
             guard isCurrent() else { return }
+            // Until all of it is in, a file that is missing must not be taken for the document that shares its name.
+            if !report.wasCancelled, report.failures.isEmpty { newlyLinked.remove(project.id) }
             forgetDismissed(Set(app.documents(in: project.id).compactMap(\.sourceName)), in: project.id)
             let updated = await update(changes.changed, failures: &report.failures, while: isCurrent)
             guard isCurrent() else { return }

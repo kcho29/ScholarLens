@@ -7,11 +7,12 @@ import Vision
 /// selected, searched and quoted. Pages that have text already are not touched.
 enum PDFOCR {
     enum Failure: LocalizedError {
-        case unreadable, nothingToRecognize, noTextFound, couldNotWrite
+        case unreadable, restricted, nothingToRecognize, noTextFound, couldNotWrite
 
         var errorDescription: String? {
             switch self {
             case .unreadable: "This PDF could not be read."
+            case .restricted: PDFPageSwap.restriction
             case .nothingToRecognize: "Every page already has selectable text."
             case .noTextFound: "No text was found on the scanned pages."
             case .couldNotWrite: "The recognized text could not be added to this PDF."
@@ -50,6 +51,8 @@ enum PDFOCR {
                 return Result(data: data, recognizedPages: result.replaced)
             } catch PDFPageSwap.Failure.unreadable {
                 throw Failure.unreadable
+            } catch PDFPageSwap.Failure.restricted {
+                throw Failure.restricted
             } catch PDFPageSwap.Failure.couldNotWrite {
                 throw Failure.couldNotWrite
             }

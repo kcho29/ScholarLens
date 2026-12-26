@@ -294,6 +294,27 @@ import Testing
         #expect(f.app.documents.count == 4)
     }
 
+    @Test func aFileThatCouldNotBeReadInANewFolderIsStillAddedLater() async throws {
+        let f = try LibraryFixture()
+        await f.library.start()
+        try f.file("notes.txt", "course A", in: "A")
+        let other = try f.file("notes.txt", "course B", in: "B")
+        try f.file("more.txt", "more", in: "B")
+        await f.library.openFolder(f.folder.appending(path: "A"))
+        let project = f.app.projects[0], old = f.app.documents[0]
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: other.path)
+        await f.library.link(project, to: f.folder.appending(path: "B"))
+        #expect(f.names == ["more.txt", "notes.txt"])
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: other.path)
+        await f.library.rescan(project)
+        #expect(f.app.documents.count == 3, "the other file with that name arrives, and nothing arrives twice")
+        #expect(try text(of: old, in: f) == "course A")
+        #expect(try f.app.documents.contains { try text(of: $0, in: f) == "course B" })
+        await f.library.rescan(project)
+        #expect(f.app.documents.count == 3)
+    }
+
     @Test func aFolderThatMovedStillUpdatesItsDocuments() async throws {
         let f = try LibraryFixture()
         await f.library.start()

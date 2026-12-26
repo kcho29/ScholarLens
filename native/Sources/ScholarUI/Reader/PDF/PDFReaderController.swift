@@ -463,12 +463,17 @@ final class PDFReaderController {
             let point = PageGeometry(page: page).pagePoint(fromPercent: CGPoint(x: 50, y: offset))
             let anchor = clip.convert(pdfView.convert(point, from: page), from: pdfView)
             let inset = min(40, clip.bounds.height * 0.15)
-            let top = clip.isFlipped ? clip.bounds.minY + inset : clip.bounds.maxY - inset
-            let viewport = clip.constrainBoundsRect(clip.bounds.offsetBy(dx: 0, dy: anchor.y - top))
+            let line = clip.isFlipped ? clip.bounds.minY + inset : clip.bounds.maxY - inset
+            let viewport = clip.constrainBoundsRect(clip.bounds.offsetBy(dx: 0, dy: anchor.y - line))
             if abs(viewport.minY - clip.bounds.minY) > 1 {
                 if origin == nil, place.page == section.startPage { origin = place }
+                // Low on a page, a heading leaves more of the next one showing. The page is still that of the heading.
+                isSettingUp = true
+                defer { isSettingUp = false }
                 clip.scroll(to: viewport.origin)
                 scroll.reflectScrolledClipView(clip)
+                top = (section.startPage, pdfView.convert(topEdge, to: page))
+                refreshHighlights()
             }
         }
         headingTask?.cancel()

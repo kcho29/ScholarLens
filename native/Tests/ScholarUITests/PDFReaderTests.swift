@@ -62,6 +62,19 @@ extension WholeWindow { @MainActor @Suite(.serialized) struct PDFReaderTests {
         #expect(second.crop == 8 && second.layout == .book)
     }
 
+    @Test func aHeadingLowOnAPageKeepsItsPage() async throws {
+        let f = try await open(TestPDF.numbered(6), page: 4, layout: .single)
+        defer { f.reader.close(); f.window.close() }
+        f.reader.setZoom(.fitWidth)
+        var heading = DocumentSection(title: "Low", startPage: 3, endPage: 3, level: 0)
+        heading.startOffset = 85
+        f.session.finishLoading(.init(text: .init(pages: []), sections: [heading]))
+        f.reader.go(to: 3, showing: nil, section: 0)
+        #expect(f.session.currentPage == 3 && f.reader.returnPage == 4)
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(f.session.currentPage == 3 && f.reader.returnPage == 4)
+    }
+
     @Test func theReaderDrawsAndMakesAnnotations() async throws {
         let f = try await open(TestPDF.numbered(4))
         let annotations = try #require(f.reader.annotations)
@@ -357,6 +370,48 @@ extension WholeWindow { @MainActor @Suite(.serialized) struct PDFReaderTests {
     @Test func recognizingLeavesAPDFWithTextAlone() async throws {
         let url = try TestPDF.make(["This page has more than enough selectable text."])
         await #expect(throws: PDFOCR.Failure.nothingToRecognize) { try await PDFOCR.recognize(url: url, password: nil) { _, _ in } }
+    }
+
+    @Test func aPDFThatMayNotBeChangedSaysSo() async throws {
+        let restricted = try TestPDF.edit(partlyScanned(), options: [.ownerPasswordOption: "own", .accessPermissionsOption: 0]) { _ in }
+        #expect(PDFDocument(url: restricted)?.isLocked == false)
+        await #expect(throws: PDFOCR.Failure.restricted) { try await PDFOCR.recognize(url: restricted, password: nil) { _, _ in } }
+        await #expect(throws: PDFDarkConverter.Failure.restricted) { try await PDFDarkConverter.convert(url: restricted, password: nil) { _, _ in } }
+    }
+
+    /// Typed text is black, so on the dark page it has to turn light with the rest.
+    @Test(arguments: [0, 90]) func markupIsReadableInTheDarkCopy(rotation: Int) async throws {
+        let box = CGRect(x: 100, y: 300, width: 300, height: 60)
+        let url = try TestPDF.edit(TestPDF.make(["A line of the paper."])) { document in
+            let page = document.page(at: 0)!
+            page.rotation = rotation
+            page.setBounds(CGRect(x: 40, y: 30, width: 500, height: 700), for: .cropBox)
+            let typed = PDFAnnotation(bounds: box, forType: .freeText, withProperties: nil)
+            typed.contents = "REMARK"
+            typed.font = .boldSystemFont(ofSize: 48)
+            typed.fontColor = .black
+            typed.color = .clear
+            page.addAnnotation(typed)
+            let mark = PDFAnnotation(bounds: CGRect(x: 100, y: 500, width: 100, height: 20), forType: .highlight, withProperties: nil)
+            mark.contents = "Check this"
+            page.addAnnotation(mark)
+            let link = PDFAnnotation(bounds: CGRect(x: 100, y: 600, width: 50, height: 20), forType: .link, withProperties: nil)
+            link.url = URL(string: "https://example.org")
+            page.addAnnotation(link)
+        }
+        let after = try #require(PDFDocument(data: await PDFDarkConverter.convert(url: url, password: nil) { _, _ in }))
+        let page = try #require(after.page(at: 0))
+        #expect(page.annotations.filter { $0.type != "Popup" }.compactMap(\.type).sorted() == ["Link", "Text"])
+        #expect(page.annotations.first { $0.type == "Text" }?.contents == "Check this")
+
+        // The part of the page that holds the remark, measured on the page itself, so a wrong turn or shift would miss it.
+        let context = try #require(CGContext(data: nil, width: 300, height: 60, bitsPerComponent: 8, bytesPerRow: 1200, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        context.translateBy(x: -box.minX, y: -box.minY)
+        context.drawPDFPage(try #require(page.pageRef))
+        let bytes = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+        let red = (0..<18_000).map { bytes[$0 * 4] }
+        #expect(red.filter { $0 > 170 }.count > 1000, "light letters")
+        #expect(red.filter { $0 < 80 }.count > 9000, "on dark paper")
     }
 
     @Test func cancellingStopsTheWorkAndItsProgress() async throws {

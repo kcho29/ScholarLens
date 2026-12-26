@@ -39,13 +39,16 @@ enum PDFPageSwap {
         }
     }
 
-    enum Failure: Error { case unreadable, couldNotWrite }
+    enum Failure: Error { case unreadable, restricted, couldNotWrite }
+    static let restriction = "The author of this PDF does not allow changes to it."
 
     /// Its own copy: a `PDFDocument` must not be shared between threads.
     static func open(_ url: URL, password: String?) throws -> PDFDocument {
         guard let document = PDFDocument(url: url) else { throw Failure.unreadable }
         if document.isLocked, let password { document.unlock(withPassword: password) }
         guard !document.isLocked, document.pageCount > 0 else { throw Failure.unreadable }
+        // PDFKit would ignore every change without an error.
+        guard document.allowsDocumentAssembly, document.allowsCommenting else { throw Failure.restricted }
         return document
     }
 
@@ -56,7 +59,8 @@ enum PDFPageSwap {
     }
 
     /// `draw` returns false to keep a page as it is. `replaced` is the number of pages that changed; with none, there is no data.
-    static func rewrite(_ document: PDFDocument, pages: [Int], onProgress: (_ done: Int) -> Void, draw: (Canvas) throws -> Bool) throws -> (data: Data?, replaced: Int) {
+    /// `keep` says what becomes of an annotation on a new page: the same one, another, or none.
+    static func rewrite(_ document: PDFDocument, pages: [Int], onProgress: (_ done: Int) -> Void, keep: (PDFAnnotation) -> PDFAnnotation? = { $0 }, draw: (Canvas) throws -> Bool) throws -> (data: Data?, replaced: Int) {
         let output = NSMutableData()
         guard let consumer = CGDataConsumer(data: output as CFMutableData), let context = CGContext(consumer: consumer, mediaBox: nil, nil) else { throw Failure.couldNotWrite }
         /// Where each new page is in `output`, and which page it stands for.
@@ -105,10 +109,11 @@ enum PDFPageSwap {
             new.rotation = old.rotation
             for annotation in old.annotations {
                 old.removeAnnotation(annotation)
-                new.addAnnotation(annotation)
+                if let annotation = keep(annotation) { new.addAnnotation(annotation) }
             }
             document.removePage(at: index)
             document.insert(new, at: index)
+            guard document.page(at: index) === new else { throw Failure.couldNotWrite }
             successors[ObjectIdentifier(old)] = new
             retired.append(old)
         }
