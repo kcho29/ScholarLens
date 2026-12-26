@@ -235,6 +235,7 @@ public final class AppModel {
         guard reader?.document.id != document.id else { return }
         let session = ReaderSession(document: document, fileURL: services.store.fileURL(for: document), page: readingPositions[document.id] ?? 1)
         session.railTab = reader?.railTab ?? railTab
+        session.hasSavedNotes = !annotations(for: document.id).isEmpty
         reader = session
         let extractor = services.extractor
         Task {

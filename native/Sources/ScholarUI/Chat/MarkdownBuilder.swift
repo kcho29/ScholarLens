@@ -102,15 +102,14 @@ extension NSAttributedString.Key {
 }
 
 enum MarkdownStyle {
-    // Fonts never change once made; AppKit just does not say so.
-    nonisolated(unsafe) static let body = NSFont.preferredFont(forTextStyle: .body)
+    static var body: NSFont { .bodyText }
     static let mathSize = (body.pointSize * 1.18).rounded()
-    nonisolated(unsafe) static let code = NSFont.monospacedSystemFont(ofSize: body.pointSize - 1, weight: .regular)
+    static var code: NSFont { .codeText }
     static let blockGap: CGFloat = 10, itemGap: CGFloat = 4, lineGap: CGFloat = 3
     static let listIndent: CGFloat = 20, quoteIndent: CGFloat = 12
 
     static func heading(_ level: Int) -> NSFont {
-        .systemFont(ofSize: body.pointSize + [4, 2, 1][min(level, 3) - 1], weight: .semibold)
+        .heading(body.pointSize + [3, 1, 0][min(level, 3) - 1])
     }
 }
 
@@ -139,7 +138,7 @@ struct MarkdownBuilder {
         /// Drawn to the left of the next paragraph.
         var marker: (drawn: String, copied: String)?
         var gap = MarkdownStyle.blockGap
-        var color = NSColor.labelColor
+        var color = NSColor.primaryText
     }
 
     private let formulas: [Formula]
@@ -175,7 +174,7 @@ struct MarkdownBuilder {
         switch markup {
         case let heading as Heading:
             var gap = context
-            gap.gap = MarkdownStyle.blockGap + 4
+            gap.gap = MarkdownStyle.blockGap + 6
             paragraph(heading, font: MarkdownStyle.heading(heading.level), in: gap)
         case is Paragraph:
             paragraph(markup, font: MarkdownStyle.body, in: context)
@@ -302,8 +301,8 @@ struct MarkdownBuilder {
     }
 
     private mutating func table(_ table: Table) {
-        let font = NSFont.systemFont(ofSize: MarkdownStyle.body.pointSize - 1)
-        let bold = NSFont.systemFont(ofSize: MarkdownStyle.body.pointSize - 1, weight: .semibold)
+        let font = NSFont.text(MarkdownStyle.body.pointSize - 1)
+        let bold = NSFont.text(MarkdownStyle.body.pointSize - 1, .semibold)
         func cells(_ row: some Sequence<Table.Cell>, _ font: NSFont) -> [NSAttributedString] {
             Array(row).map { cell in
                 // The parser reads "^" as a cell merged with the one above. Here it is just text.
@@ -368,7 +367,7 @@ struct MarkdownBuilder {
                 inner[.font] = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask)
                 result.append(inline(child, attributes: inner, splitsDisplay: splitsDisplay))
             case is Strong:
-                inner[.font] = NSFont.systemFont(ofSize: font.pointSize, weight: .semibold).keepingItalic(of: font)
+                inner[.font] = NSFont.text(font.pointSize, .semibold).keepingItalic(of: font)
                 result.append(inline(child, attributes: inner, splitsDisplay: splitsDisplay))
             case is Strikethrough:
                 inner[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
@@ -493,7 +492,7 @@ final class CheckboxCell: NSTextAttachmentCell {
     override nonisolated func cellBaselineOffset() -> NSPoint { NSPoint(x: 0, y: -2) }
 
     override func draw(withFrame cellFrame: NSRect, in controlView: NSView?) {
-        let style = NSImage.SymbolConfiguration(pointSize: 12, weight: .regular).applying(.init(hierarchicalColor: .secondaryLabelColor))
+        let style = NSImage.SymbolConfiguration(pointSize: 12, weight: .regular).applying(.init(hierarchicalColor: .secondaryText))
         guard let image = NSImage(systemSymbolName: isChecked ? "checkmark.square" : "square", accessibilityDescription: nil)?.withSymbolConfiguration(style) else { return }
         let size = image.size
         image.draw(in: NSRect(x: cellFrame.midX - size.width / 2, y: cellFrame.midY - size.height / 2, width: size.width, height: size.height), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
@@ -507,7 +506,7 @@ final class CheckboxCell: NSTextAttachmentCell {
 /// Finds web addresses and page references in plain text.
 @MainActor
 enum LinkFinder {
-    static let pageScheme = "scholarlens-page"
+    nonisolated static let pageScheme = "scholarlens-page"
 
     private static let pattern = try! NSRegularExpression(pattern: #"""
         (?<url>\b(?:https?://|www\.)[^\s<>\u2028]+)

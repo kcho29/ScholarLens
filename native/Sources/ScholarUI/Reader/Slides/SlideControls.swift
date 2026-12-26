@@ -8,9 +8,9 @@ struct SlideControls: View {
         HStack(spacing: 2) {
             SlideNumberControls(slides: slides)
             Spacer(minLength: 0)
-            Button("Find", systemImage: "magnifyingglass") { slides.find.isPresented ? slides.find.close() : slides.showFind() }
+            Button { slides.find.isPresented ? slides.find.close() : slides.showFind() } label: { ToolLabel("Find", "magnifyingglass") }
                 .help("Find in document (⌘F)")
-            Button(slides.isFullScreen ? "Exit full screen" : "Full screen", systemImage: slides.isFullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") { slides.toggleFullScreen() }
+            Button { slides.toggleFullScreen() } label: { ToolLabel(slides.isFullScreen ? "Exit" : "Full screen", slides.isFullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") }
                 .help(slides.isFullScreen ? "Exit full screen (F or Esc)" : "Full screen (F)")
         }
         .labelStyle(.iconOnly)
@@ -18,34 +18,69 @@ struct SlideControls: View {
     }
 }
 
-/// The same controls in the title bar of the window.
-struct SlidesToolbar: ToolbarContent {
+/// Beside the name of the document, with less as there is less room.
+struct SlideHeaderControls: View {
     let slides: SlidesController
 
-    var body: some ToolbarContent {
-        ToolbarItem(placement: .principal) { SlideNumberControls(slides: slides).labelStyle(.iconOnly).buttonStyle(ToolButtonStyle()) }
-        ToolbarItemGroup(placement: .primaryAction) {
-            Toggle("Find", systemImage: "magnifyingglass", isOn: Binding(get: { slides.find.isPresented }, set: { $0 ? slides.showFind() : slides.find.close() }))
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            row(showsWords: true)
+            row(showsWords: false)
+            HStack(spacing: 2) {
+                SlideCount(slides: slides, isShort: true)
+                Menu {
+                    Button("Previous slide") { slides.previousSlide() }.disabled(!slides.canGoBack)
+                    Button("Next slide") { slides.nextSlide() }.disabled(!slides.canGoForward)
+                    Divider()
+                    Button("Find in document") { slides.showFind() }
+                    Button("Full screen") { slides.toggleFullScreen() }
+                } label: { Label("More", systemImage: "ellipsis") }
+                    .fixedSize()
+                    .help("Slides, find and full screen")
+            }
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(ToolButtonStyle())
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+    }
+
+    private func row(showsWords: Bool) -> some View {
+        HStack(spacing: 2) {
+            SlideNumberControls(slides: slides, isShort: !showsWords)
+            Button { slides.find.isPresented ? slides.find.close() : slides.showFind() } label: { ToolLabel("Find", "magnifyingglass", showsWords) }
                 .help("Find in document (⌘F)")
-            Button("Full screen", systemImage: "arrow.up.left.and.arrow.down.right") { slides.toggleFullScreen() }
+            Button { slides.toggleFullScreen() } label: { ToolLabel("Full screen", "arrow.up.left.and.arrow.down.right", showsWords) }
                 .help("Full screen (F)")
         }
-        ToolbarGap()
+    }
+}
+
+private struct SlideCount: View {
+    let slides: SlidesController
+    var isShort = false
+
+    var body: some View {
+        let words = slides.slide == nil ? "No slides" : "Slide \(slides.number) of \(slides.slideCount)"
+        Text(isShort && slides.slide != nil ? "\(slides.number) / \(slides.slideCount)" : words)
+            .monospacedDigit()
+            .lineLimit(1)
+            .fixedSize()
+            .frame(minWidth: isShort ? 44 : 110)
+            .accessibilityLabel(words)
     }
 }
 
 private struct SlideNumberControls: View {
     let slides: SlidesController
+    var isShort = false
 
     var body: some View {
         HStack(spacing: 2) {
             Button("Previous slide", systemImage: "chevron.left") { slides.previousSlide() }
                 .help("Previous slide (← or ⌥⌘←)")
                 .disabled(!slides.canGoBack)
-            Text(slides.slide == nil ? "No slides" : "Slide \(slides.number) of \(slides.slideCount)")
-                .monospacedDigit()
-                .lineLimit(1)
-                .frame(minWidth: 110)
+            SlideCount(slides: slides, isShort: isShort)
             Button("Next slide", systemImage: "chevron.right") { slides.nextSlide() }
                 .help("Next slide (→ or ⌥⌘→)")
                 .disabled(!slides.canGoForward)
@@ -94,14 +129,24 @@ private struct SlideThumbnail: View {
 
     var body: some View {
         let request = Request(number: number, isDark: colorScheme == .dark)
-        VStack(spacing: 2) {
+        VStack(spacing: Space.xs) {
             ZStack {
-                Color(nsColor: .textBackgroundColor)
+                Color.raised
                 if let image { Image(decorative: image, scale: 2).resizable() }
             }
             .frame(width: 80, height: 45)
-            .border(isCurrent ? Color.brand : Color(nsColor: .separatorColor), width: isCurrent ? 2 : 1)
-            Text("\(number)").font(.caption).foregroundStyle(isCurrent ? .primary : .secondary).monospacedDigit()
+            .clipShape(.rect(cornerRadius: Radius.inner, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: Radius.inner, style: .continuous)
+                    .strokeBorder(isCurrent ? Color.actionFill : .border, lineWidth: isCurrent ? 2 : 1)
+            }
+            Text("\(number)")
+                .font(isCurrent ? .smallButtonText.weight(.semibold) : .meta)
+                .foregroundStyle(isCurrent ? Color.onAction : .secondaryText)
+                .monospacedDigit()
+                .padding(.horizontal, Space.s)
+                .padding(.vertical, 1)
+                .background(isCurrent ? Color.actionFill : .clear, in: Capsule(style: .circular))
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)

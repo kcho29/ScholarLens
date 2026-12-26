@@ -95,7 +95,7 @@ import SwiftUI
         }
         return Screen(name: name, view: AnyView(VStack(spacing: 0) {
             // In a window these are in its toolbar. This is their row for full screen.
-            ReaderBar { ReaderControls(reader: reader, showsCrop: .constant(false)) }
+            ReaderBar { ReaderControls(reader: reader, showsView: .constant(false), isCompact: true) }
             PDFReaderContent(reader: reader, session: session)
         }.environment(model)), width: 860, height: 600) { reader.close() }
     }

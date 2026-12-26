@@ -19,10 +19,21 @@ final class ArticleWebView: WKWebView {
         configuration.userContentController.addUserScript(WKUserScript(source: articlePageScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: Self.world))
         super.init(frame: .zero, configuration: configuration)
         allowsLinkPreview = false
-        underPageBackgroundColor = .textBackgroundColor
+        syncSheetBackground()
         setAccessibilityLabel("Document")
         // Dropped files belong to the library, not the page.
         unregisterDraggedTypes()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        syncSheetBackground()
+    }
+
+    func syncSheetBackground() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            underPageBackgroundColor = .sheet
+        }
     }
 
     @available(*, unavailable)
@@ -74,14 +85,27 @@ final class ArticleCanvas: NSView {
 }
 
 struct ArticleCanvasView: NSViewRepresentable {
+    @Environment(\.colorScheme) private var colorScheme
     let view: ArticleCanvas
-    func makeNSView(context: Context) -> ArticleCanvas { view }
-    func updateNSView(_ view: ArticleCanvas, context: Context) {}
+    func makeNSView(context: Context) -> ArticleCanvas {
+        syncAppearance(of: view)
+        return view
+    }
+    func updateNSView(_ view: ArticleCanvas, context: Context) {
+        syncAppearance(of: view)
+    }
+    private func syncAppearance(of view: ArticleCanvas) {
+        guard let wanted = NSAppearance(named: colorScheme == .dark ? .darkAqua : .aqua) else { return }
+        if view.webView.appearance?.name != wanted.name {
+            view.webView.appearance = wanted
+            view.webView.syncSheetBackground()
+        }
+    }
 }
 
 /// What the page reports.
 enum ArticleEvent {
-    case scrolled(top: Int, bottom: Int, selection: [CGRect])
+    case scrolled(top: Int, bottom: Int, heading: Int, selection: [CGRect])
     case selectionChanged(isEmpty: Bool)
     case clicked(offset: Int)
     case note(id: String)
@@ -91,8 +115,8 @@ enum ArticleEvent {
         guard let body = body as? [String: Any], let type = body["type"] as? String else { return nil }
         switch type {
         case "scroll":
-            guard let top = body["top"] as? Int, let bottom = body["bottom"] as? Int else { return nil }
-            self = .scrolled(top: top, bottom: bottom, selection: Self.rects(body["rects"]))
+            guard let top = body["top"] as? Int, let bottom = body["bottom"] as? Int, let heading = body["heading"] as? Int else { return nil }
+            self = .scrolled(top: top, bottom: bottom, heading: heading, selection: Self.rects(body["rects"]))
         case "selection": self = .selectionChanged(isEmpty: body["isEmpty"] as? Bool ?? false)
         case "click":
             guard let offset = body["offset"] as? Int else { return nil }

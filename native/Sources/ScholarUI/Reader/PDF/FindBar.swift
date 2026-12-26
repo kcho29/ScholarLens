@@ -10,18 +10,19 @@ struct FindBar: View {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
             FindField(text: $find.query, focusRequest: focusRequest, onNext: find.next, onPrevious: find.previous, onCancel: find.close)
             Text(find.status)
-                .font(.callout)
+                .font(.meta)
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
                 .fixedSize()
-            ControlGroup {
+            HStack(spacing: 0) {
                 Button("Previous match", systemImage: "chevron.up") { find.previous() }.help("Previous match (⇧⌘G)")
                 Button("Next match", systemImage: "chevron.down") { find.next() }.help("Next match (⌘G)")
             }
             .labelStyle(.iconOnly)
+            .buttonStyle(ToolButtonStyle())
             .fixedSize()
             .disabled(find.matches.isEmpty)
-            Button("Done") { find.close() }.help("Close find (Esc)")
+            Button("Done") { find.close() }.buttonStyle(SecondaryButtonStyle()).help("Close find (Esc)")
         }
         .padding(.horizontal, Space.m)
         .padding(.vertical, 6)

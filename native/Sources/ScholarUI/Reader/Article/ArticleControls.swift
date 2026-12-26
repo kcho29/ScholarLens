@@ -13,7 +13,7 @@ struct ArticleControls: View {
                 HStack(spacing: 0) { ArticleTextButtons(article: article) }
                 BarDivider()
                 AnnotationExportButton(session: article.session)
-                Button("Find", systemImage: "magnifyingglass") { article.find.isPresented ? article.closeFind() : article.showFind() }
+                Button { article.find.isPresented ? article.closeFind() : article.showFind() } label: { ToolLabel("Find", "magnifyingglass") }
                     .help("Find in document (⌘F)")
                 Button(article.isFullScreen ? "Exit full screen" : "Full screen", systemImage: article.isFullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") { article.toggleFullScreen() }
                     .help(article.isFullScreen ? "Exit full screen (F or Esc)" : "Full screen (F)")
@@ -27,39 +27,75 @@ struct ArticleControls: View {
     }
 }
 
-/// The same controls in the title bar of the window.
-struct ArticleToolbar: ToolbarContent {
+/// Beside the name of the document, with less as there is less room.
+struct ArticleHeaderControls: View {
     let article: ArticleController
 
-    var body: some ToolbarContent {
-        ToolbarItemGroup(placement: .primaryAction) {
-            if let url = article.originalURL {
-                Button("Open original article", systemImage: "safari") { article.openLink(url) }
-                    .help("Open original article" + (article.siteName.map { " at \($0)" } ?? ""))
-            }
-            ArticleContents(article: article).menuIndicator(.hidden)
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            row(showsWords: true)
+            row(showsWords: false)
+            menu
         }
-        ToolbarGap()
-        ToolbarItemGroup(placement: .primaryAction) { ArticleTextButtons(article: article) }
-        ToolbarGap()
-        ToolbarItemGroup(placement: .primaryAction) {
+        .labelStyle(.iconOnly)
+        .buttonStyle(ToolButtonStyle())
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+    }
+
+    private func row(showsWords: Bool) -> some View {
+        HStack(spacing: 2) {
+            ArticleSource(article: article, showsName: showsWords)
+            ArticleContents(article: article)
+            HStack(spacing: 0) { ArticleTextButtons(article: article) }
+            BarDivider()
             AnnotationExportButton(session: article.session)
-            Toggle("Find", systemImage: "magnifyingglass", isOn: Binding(get: { article.find.isPresented }, set: { $0 ? article.showFind() : article.closeFind() }))
+            Button { article.find.isPresented ? article.closeFind() : article.showFind() } label: { ToolLabel("Find", "magnifyingglass", showsWords) }
                 .help("Find in document (⌘F)")
             Button("Full screen", systemImage: "arrow.up.left.and.arrow.down.right") { article.toggleFullScreen() }
                 .help("Full screen (F)")
         }
-        ToolbarGap()
+        .fixedSize()
+    }
+
+    private var menu: some View {
+        Menu {
+            Button("Find in document") { article.showFind() }
+            if article.headings.count > 1 { Menu("Contents") { HeadingButtons(article: article) } }
+            Divider()
+            Button("Smaller text") { article.reduceText() }.disabled(article.textSize <= ArticleTextSize.range.lowerBound)
+            Button("Larger text") { article.enlargeText() }.disabled(article.textSize >= ArticleTextSize.range.upperBound)
+            Button("Reset text size") { article.setTextSize(1) }
+            Divider()
+            if let url = article.originalURL { Button("Open original article") { article.openLink(url) } }
+            Button("Export annotations…") { article.session.exportRequests += 1 }
+            Button("Full screen") { article.toggleFullScreen() }
+        } label: { Label("More", systemImage: "ellipsis") }
+            .fixedSize()
+            .help("Find, contents, text size, export and full screen")
+            // It carries out the export, also for the menu bar.
+            .background { AnnotationExportButton(session: article.session).hidden().accessibilityHidden(true) }
     }
 }
 
 private struct ArticleSource: View {
     let article: ArticleController
+    var showsName = true
 
     var body: some View {
         if let url = article.originalURL {
             HStack(spacing: Space.xs) {
-                Text(article.siteName ?? "").padding(.leading, Space.xs).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+                if showsName {
+                    Image(systemName: "globe")
+                        .font(.meta)
+                        .foregroundStyle(Color.secondaryText)
+                        .accessibilityHidden(true)
+                    Text(article.siteName ?? "")
+                        .font(.smallButtonText)
+                        .foregroundStyle(Color.secondaryText)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
                 Button("Open original article", systemImage: "arrow.up.right.square") { article.openLink(url) }
                     .help("Open original article")
             }
@@ -96,14 +132,22 @@ private struct ArticleContents: View {
 
     private var menu: some View {
         Menu {
-            let top = article.headings.map(\.level).min() ?? 1
-            ForEach(Array(article.headings.enumerated()), id: \.offset) { _, heading in
-                Button(String(repeating: "    ", count: heading.level - top) + (heading.title.count > 80 ? heading.title.prefix(79) + "…" : heading.title)) { article.go(to: heading) }
-            }
+            HeadingButtons(article: article)
         } label: {
             Label("Contents", systemImage: "list.bullet")
         }
         .fixedSize()
         .help("Go to a heading")
+    }
+}
+
+private struct HeadingButtons: View {
+    let article: ArticleController
+
+    var body: some View {
+        let top = article.headings.map(\.level).min() ?? 1
+        ForEach(Array(article.headings.enumerated()), id: \.offset) { _, heading in
+            Button(String(repeating: "    ", count: heading.level - top) + (heading.title.count > 80 ? heading.title.prefix(79) + "…" : heading.title)) { article.go(to: heading) }
+        }
     }
 }

@@ -9,9 +9,22 @@ final class ReaderPDFView: PDFView {
     var onClick: ((CGPoint, PDFPage) -> Void)?
     var onResize: (() -> Void)?
     var onWindowChange: ((NSWindow?) -> Void)?
+    /// Pages turned dark or light, by the reader's choice or with the app.
+    var onPaperChange: ((Bool) -> Void)?
+    private var shownDark: Bool?
 
     private enum Press { case link(PDFAnnotation, PDFDestination, PDFPage), text }
     private var press: (kind: Press, start: CGPoint)?
+    private var appIsDark: Bool?
+    var paperAppearance: PaperAppearance = .matchApp {
+        didSet {
+            if oldValue != paperAppearance { syncAppearance() }
+        }
+    }
+
+    var isDarkPaper: Bool {
+        paperAppearance.isDark(appIsDark: appIsDark ?? LookMode(effectiveAppearance).isDark)
+    }
 
     override func setFrameSize(_ newSize: NSSize) {
         let changed = newSize != frame.size
@@ -19,9 +32,33 @@ final class ReaderPDFView: PDFView {
         if changed { onResize?() }
     }
 
+    override func layout() {
+        super.layout()
+        syncPageLayers()
+    }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        syncAppearance()
         onWindowChange?(window)
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        syncAppearance()
+    }
+
+    func syncAppearance(isDark overrideAppDark: Bool? = nil) {
+        if let overrideAppDark { appIsDark = overrideAppDark }
+        let isDark = isDarkPaper
+        DarkPaper.apply(to: self, isDark: isDark)
+        guard shownDark != isDark else { return }
+        shownDark = isDark
+        onPaperChange?(isDark)
+    }
+
+    func syncPageLayers() {
+        DarkPaper.apply(to: self, isDark: isDarkPaper)
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -91,6 +128,12 @@ final class ReaderPDFView: PDFView {
 
 struct PDFCanvas: NSViewRepresentable {
     let view: ReaderPDFView
-    func makeNSView(context: Context) -> ReaderPDFView { view }
-    func updateNSView(_ view: ReaderPDFView, context: Context) {}
+    @Environment(\.colorScheme) private var colorScheme
+    func makeNSView(context: Context) -> ReaderPDFView {
+        view.syncAppearance(isDark: colorScheme == .dark)
+        return view
+    }
+    func updateNSView(_ view: ReaderPDFView, context: Context) {
+        view.syncAppearance(isDark: colorScheme == .dark)
+    }
 }

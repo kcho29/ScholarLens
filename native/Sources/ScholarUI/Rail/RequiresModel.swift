@@ -17,14 +17,17 @@ struct RequiresModel<Content: View>: View {
                 ProgressView().controlSize(.small)
                 Text("Checking the assistant…").foregroundStyle(.secondary)
             }
-            .padding(Space.m)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .chatColumn()
+            .padding(.vertical, Space.l)
         case .needsSetup:
-            VStack(spacing: 0) {
-                Hairline()
-                // As tall as its content: it is a scroll view, and would otherwise take half of the pane.
-                ModelSetupView().fixedSize(horizontal: false, vertical: true)
-            }
+            // As tall as its content: it is a scroll view, and would otherwise take half of the pane.
+            ModelSetupView()
+                .fixedSize(horizontal: false, vertical: true)
+                .background(Color.raised, in: .rect(cornerRadius: Radius.container, style: .continuous))
+                .overlay { RoundedRectangle(cornerRadius: Radius.container, style: .continuous).strokeBorder(Color.border).allowsHitTesting(false) }
+                .chatColumn()
+                .padding(.vertical, Space.m)
         }
     }
 }

@@ -263,6 +263,191 @@ import Testing
         #expect(f.app.reader == nil)
     }
 
+    private func text(of document: Document, in f: LibraryFixture) throws -> String {
+        try String(contentsOf: f.app.services.store.fileURL(for: document), encoding: .utf8)
+    }
+
+    @Test func changingTheFolderReplacesNoDocument() async throws {
+        let f = try LibraryFixture()
+        await f.library.start()
+        try f.file("lecture1.txt", "course A", in: "A")
+        try f.file("shared.txt", "shared", in: "A")
+        try f.file("gone.txt", "only in A", in: "A")
+        try f.file("lecture1.txt", "another course", in: "B")
+        try f.file("shared copy.txt", "shared", in: "B")
+        await f.library.openFolder(f.folder.appending(path: "A"))
+        let project = f.app.projects[0], old = f.app.documents
+        let lecture = try #require(old.first { $0.name == "lecture1.txt" }), shared = try #require(old.first { $0.name == "shared.txt" })
+
+        await f.library.link(project, to: f.folder.appending(path: "B"))
+        #expect(try text(of: lecture, in: f) == "course A")
+        #expect(f.names == ["gone.txt", "lecture1 2.txt", "lecture1.txt", "shared.txt"])
+        #expect(f.library.document(lecture.id)?.sourceName == nil)
+        #expect(f.library.document(shared.id)?.sourceName == "shared copy.txt", "the same contents follow their file")
+        #expect(f.library.dialog == nil, "nothing is offered for removal")
+
+        // From now on it follows the new folder.
+        try f.file("lecture1.txt", "another course, revised", in: "B")
+        await f.library.rescan(project)
+        #expect(try text(of: lecture, in: f) == "course A")
+        #expect(try text(of: #require(f.app.documents.first { $0.name == "lecture1 2.txt" }), in: f) == "another course, revised")
+        #expect(f.app.documents.count == 4)
+    }
+
+    @Test func aFileThatCouldNotBeReadInANewFolderIsStillAddedLater() async throws {
+        let f = try LibraryFixture()
+        await f.library.start()
+        try f.file("notes.txt", "course A", in: "A")
+        let other = try f.file("notes.txt", "course B", in: "B")
+        try f.file("more.txt", "more", in: "B")
+        await f.library.openFolder(f.folder.appending(path: "A"))
+        let project = f.app.projects[0], old = f.app.documents[0]
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: other.path)
+        await f.library.link(project, to: f.folder.appending(path: "B"))
+        #expect(f.names == ["more.txt", "notes.txt"])
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: other.path)
+        await f.library.rescan(project)
+        #expect(f.app.documents.count == 3, "the other file with that name arrives, and nothing arrives twice")
+        #expect(try text(of: old, in: f) == "course A")
+        #expect(try f.app.documents.contains { try text(of: $0, in: f) == "course B" })
+        await f.library.rescan(project)
+        #expect(f.app.documents.count == 3)
+    }
+
+    @Test func aFolderThatMovedStillUpdatesItsDocuments() async throws {
+        let f = try LibraryFixture()
+        await f.library.start()
+        try f.file("a.txt", "old", in: "one")
+        try f.file("a.txt", "edited", in: "two")
+        await f.library.openFolder(f.folder.appending(path: "one"))
+        let project = f.app.projects[0]
+        f.library.confirm(.locateFolder(project, reason: ""))
+        #expect(f.library.picker == .movedFolder(projectID: project.id))
+        await f.library.link(project, to: f.folder.appending(path: "two"), isSameFolder: true)
+        #expect(f.names == ["a.txt"])
+        #expect(try text(of: f.app.documents[0], in: f) == "edited")
+    }
+
+    @Test func linkingAgainFollowsTheSameFiles() async throws {
+        let f = try LibraryFixture()
+        await f.library.start()
+        try f.file("a.txt", "a")
+        let b = try f.file("b.txt", "b")
+        await f.library.openFolder(f.folder)
+        let project = f.app.projects[0]
+        var renamed = try #require(f.app.documents.first { $0.name == "b.txt" })
+        renamed.name = "Better name"
+        f.app.update(renamed)
+        f.library.unlinkFolder(of: project)
+        await f.library.link(project, to: f.folder)
+        #expect(f.names == ["Better name", "a.txt"])
+        try Data("b, revised".utf8).write(to: b)
+        await f.library.rescan(project)
+        #expect(try text(of: renamed, in: f) == "b, revised")
+    }
+
+    @Test func oneFolderHasOneProject() async throws {
+        let f = try LibraryFixture()
+        await f.library.start()
+        try f.file("a.txt", "a")
+        await f.library.openFolder(f.folder)
+        let first = f.app.projects[0], second = f.app.addProject(name: "Second")
+        await f.library.link(second, to: f.folder)
+        #expect(f.library.project(second.id)?.folderPath == nil && f.app.documents.count == 1)
+        guard case .folderInUse(let owner) = f.library.dialog else { Issue.record("expected to be told"); return }
+        #expect(owner.id == first.id)
+        f.library.confirm(.folderInUse(owner))
+        #expect(f.library.scope == .project(first.id))
+        f.library.dismissDialog()
+
+        f.library.present(.newProject(moving: []))
+        f.library.chooseDraftFolder(f.folder)
+        #expect(f.library.draftFolder == nil && f.library.draftFolderOwner?.id == first.id)
+    }
+
+    @Test func documentsMovedOutOrDeletedStayAway() async throws {
+        let f = try LibraryFixture()
+        await f.library.start()
+        let moved = try f.file("moved.txt", "m")
+        try f.file("deleted.txt", "d")
+        try f.file("kept.txt", "k")
+        await f.library.openFolder(f.folder)
+        let project = f.app.projects[0], thesis = f.app.addProject(name: "Thesis")
+        func id(_ name: String) throws -> String { try #require(f.app.documents.first { $0.name == name }).id }
+        let movedID = try id("moved.txt")
+        f.library.move([movedID], to: thesis.id, announce: true)
+        f.library.delete([try #require(f.library.document(id("deleted.txt")))])
+        await f.library.rescan(project)
+        #expect(f.names == ["kept.txt", "moved.txt"])
+        #expect(f.library.project(project.id)?.dismissedFiles?.map(\.name) == ["moved.txt", "deleted.txt"])
+
+        // Back where it was, it follows its file again.
+        f.library.undoLastMove()
+        #expect(f.library.project(project.id)?.dismissedFiles?.map(\.name) == ["deleted.txt"])
+        await f.library.rescan(project)
+        #expect(f.app.documents.count == 2)
+
+        f.library.move([movedID], to: thesis.id)
+        try Data("m, revised".utf8).write(to: moved)
+        await f.library.rescan(project)
+        #expect(f.app.documents(in: project.id).map(\.name).sorted() == ["kept.txt", "moved.txt"], "a changed file is new again")
+        #expect(try text(of: #require(f.library.document(movedID)), in: f) == "m")
+        #expect(f.library.project(project.id)?.dismissedFiles?.map(\.name) == ["deleted.txt"])
+    }
+
+    @Test func aWaitingRemovalForgetsDocumentsFiledElsewhere() async throws {
+        let f = try LibraryFixture()
+        await f.library.start()
+        let old = try f.file("old.txt", "old"), other = try f.file("other.txt", "other")
+        await f.library.openFolder(f.folder)
+        let project = f.app.projects[0], thesis = f.app.addProject(name: "Thesis")
+        try FileManager.default.removeItem(at: old)
+        try FileManager.default.removeItem(at: other)
+        f.library.present(.newProject(moving: []))
+        await f.library.rescan(project)
+        f.library.move([try #require(f.app.documents.first { $0.name == "old.txt" }).id], to: thesis.id)
+        f.library.dismissDialog()
+        #expect(await eventually { f.library.dialog != nil })
+        guard case .removeMissing(let missing, _, _) = f.library.dialog else { Issue.record("expected to be asked"); return }
+        #expect(missing.map(\.name) == ["other.txt"])
+        // Filed while the question is on screen.
+        f.library.move(missing.map(\.id), to: thesis.id)
+        f.library.confirm(f.library.dialog!)
+        #expect(f.names == ["old.txt", "other.txt"])
+        f.library.dismissDialog()
+        f.library.present(.removeMissing(missing, project, warning: ""))
+        #expect(f.library.dialog == nil, "nothing is left to ask about")
+    }
+
+    @Test func changingTheFolderDuringARescanReadsTheNewOne() async throws {
+        let f = try LibraryFixture()
+        await f.library.start()
+        for i in 0..<150 { try f.file("x\(i).txt", "x\(i)", in: "X") }
+        try f.file("y.txt", "y", in: "Y")
+        let project = f.app.addProject(name: "P")
+        let first = Task { await f.library.link(project, to: f.folder.appending(path: "X")) }
+        while f.app.documents.count < 3 { await Task.yield() }
+        await f.library.link(project, to: f.folder.appending(path: "Y"))
+        await first.value
+        #expect(f.app.documents.count < 150)
+        #expect(f.app.documents.compactMap(\.sourceName) == ["y.txt"])
+        #expect(f.library.rescanning.isEmpty && f.library.dialog == nil)
+    }
+
+    @Test func unlinkingStopsARescan() async throws {
+        let f = try LibraryFixture()
+        await f.library.start()
+        for i in 0..<150 { try f.file("x\(i).txt", "x\(i)", in: "X") }
+        let project = f.app.addProject(name: "P")
+        let first = Task { await f.library.link(project, to: f.folder.appending(path: "X")) }
+        while f.app.documents.count < 3 { await Task.yield() }
+        f.library.unlinkFolder(of: project)
+        await first.value
+        #expect(f.app.documents.count < 150 && f.app.documents.allSatisfy { $0.sourceName == nil })
+        #expect(f.library.rescanning.isEmpty && f.library.dialog == nil && f.library.progress == nil)
+    }
+
     // MARK: Links and Finder
 
     @Test func linksAddOnceUnlessAsked() async throws {

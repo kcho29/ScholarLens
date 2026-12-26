@@ -54,7 +54,9 @@ import Testing
                 // Return and Escape in dialogs, and shortcuts passed in from a list that is checked elsewhere.
                 if [".defaultAction", ".cancelAction", "command.shortcut"].contains(arguments) || arguments.hasPrefix("key,") || arguments.hasPrefix("KeyEquivalent(") { continue }
                 let shortcut = try #require(Self.parse(arguments), "\(file): \(arguments)")
-                #expect(known.contains(shortcut), "\(file): \(shortcut) is not listed")
+                // The custom window implements the standard sidebar command in the normal View menu.
+                let isSystemSidebar = file == "Commands.swift" && shortcut == "⌃⌘S"
+                #expect(known.contains(shortcut) || isSystemSidebar, "\(file): \(shortcut) is not listed")
                 found += 1
             }
         }
@@ -62,7 +64,7 @@ import Testing
     }
 
     @Test func tooltipsNameShortcutsThatExist() throws {
-        let known = Set(Self.commands.map(\.1)).union(Self.local.values.flatMap(\.keys)).union(["⌘C"])
+        let known = Set(Self.commands.map(\.1)).union(Self.local.values.flatMap(\.keys)).union(["⌘C", "⌘,", "⌃⌘S"])
         let hint = /[⌃⌥⇧⌘]+(?:Return|\\\(index \+ 1\)|[^\s⌃⌥⇧⌘])/
         var found = 0
         for (file, text) in try Self.sources() {

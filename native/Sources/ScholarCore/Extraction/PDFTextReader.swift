@@ -97,34 +97,50 @@ enum PDFOutlineReader {
             guard let item = parent.child(at: index) else { continue }
             let title = UTF16Text((item.label ?? "").replacingOccurrences(of: "\0", with: "")).collapsingWhitespace().string
             let position = sections.count
-            let page = pageNumber(of: item, in: document)
+            let destination = item.destination ?? (item.action as? PDFActionGoTo)?.destination
+            let page = destination?.page.flatMap { target in
+                let index = document.index(for: target)
+                return (0..<document.pageCount).contains(index) ? index + 1 : nil
+            }
             // Without a destination, use the page of the first item inside, or of the item before.
             let fallback = sections.last?.startPage ?? 1
-            sections.append(DocumentSection(title: title.isEmpty ? "Untitled" : title, startPage: page ?? fallback, endPage: page ?? fallback, level: level))
+            var section = DocumentSection(title: title.isEmpty ? "Untitled" : title, startPage: page ?? fallback, endPage: page ?? fallback, level: level)
+            if page != nil, let destination { section.startOffset = offset(of: destination) }
+            sections.append(section)
             append(childrenOf: item, level: level + 1, in: document, to: &sections)
             if page == nil, position + 1 < sections.count { sections[position].startPage = sections[position + 1].startPage }
         }
     }
 
-    private static func pageNumber(of item: PDFOutline, in document: PDFDocument) -> Int? {
-        guard let page = item.destination?.page ?? (item.action as? PDFActionGoTo)?.destination.page else { return nil }
-        let index = document.index(for: page)
-        return (0..<document.pageCount).contains(index) ? index + 1 : nil
+    /// PDFKit uses the unrotated page's bottom-left origin. Page-only destinations may have an unspecified point.
+    private static func offset(of destination: PDFDestination) -> Double? {
+        guard let page = destination.page else { return nil }
+        let box = page.bounds(for: .cropBox).intersection(page.bounds(for: .mediaBox))
+        guard !box.isEmpty else { return nil }
+        let point = destination.point
+        let fraction = switch (page.rotation % 360 + 360) % 360 {
+        case 90: (point.x - box.minX) / box.width
+        case 180: (point.y - box.minY) / box.height
+        case 270: (box.maxX - point.x) / box.width
+        default: (box.maxY - point.y) / box.height
+        }
+        return fraction > 0 && fraction < 1 ? fraction * 100 : nil
     }
 }
 
 enum OutlineBuilder {
-    /// A section ends on the page before the next one at its own level or above, so a chapter includes its
-    /// subsections. The web app ended a chapter at its first subsection.
+    /// A section ends where the next one at its own level or above begins, so a chapter includes its
+    /// subsections. The web app ended a chapter at its first subsection. That is the page before the next
+    /// heading, or its page too when the heading is partway down it.
     static func closeSections(_ sections: [DocumentSection], pageCount: Int) -> [DocumentSection] {
         var closed = sections
-        // Starts of the sections still ahead, nearest last, with levels that only increase toward the end.
-        var ahead: [(level: Int, startPage: Int)] = []
+        // Where the sections still ahead end their predecessors, nearest last, with levels that only increase toward the end.
+        var ahead: [(level: Int, endsBefore: Int)] = []
         for index in sections.indices.reversed() {
             let section = sections[index]
             while let next = ahead.last, next.level > section.level { ahead.removeLast() }
-            closed[index].endPage = max(section.startPage, ahead.last.map { $0.startPage - 1 } ?? pageCount)
-            ahead.append((section.level, section.startPage))
+            closed[index].endPage = max(section.startPage, ahead.last.map { $0.endsBefore } ?? pageCount)
+            ahead.append((section.level, section.startsPartwayDownPage ? section.startPage : section.startPage - 1))
         }
         return closed
     }

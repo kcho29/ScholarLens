@@ -24,9 +24,13 @@ enum AppQuickCommands {
             .init(id: "link", title: "Add from link…", symbol: "link", shortcut: .init("l", modifiers: [.command, .shift]), keywords: ["import", "web", "url", "article"]) { library.linkDestination = .init(projectID: library.destinationProjectID) },
             .init(id: "folder", title: "Open folder as project…", symbol: "externaldrive", shortcut: .init("o", modifiers: [.command, .shift]), keywords: ["import"]) { library.picker = .folder },
             .init(id: "project", title: "New project…", symbol: "folder.badge.plus", shortcut: .init("n", modifiers: [.command, .shift])) { library.present(.newProject(moving: [])) },
+            .init(id: "web-import", title: "Import web library…", symbol: "square.and.arrow.down", keywords: ["migrate", "webapp", "export", "sync"]) {
+                app.settingsEditor.tab = .library
+                openSettings()
+            },
         ]
         if app.reader == nil {
-            commands.append(.init(id: "search", title: "Search library", symbol: "magnifyingglass", shortcut: .init("f"), keywords: ["find", "filter"]) { library.isSearchFocused = true })
+            commands.append(.init(id: "search", title: "Filter documents", symbol: "line.3.horizontal.decrease", shortcut: .init("f"), keywords: ["find", "filter", "search library"]) { library.isSearchFocused = true })
             if let project = library.scopeProject, project.folderPath != nil {
                 commands.append(.init(id: "rescan", title: "Rescan folder", symbol: "arrow.clockwise", shortcut: .init("r"), keywords: ["refresh", "sync"]) { Task { await library.rescan(project) } })
             }

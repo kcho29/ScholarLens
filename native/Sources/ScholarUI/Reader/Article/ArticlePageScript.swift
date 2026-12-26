@@ -174,10 +174,15 @@ function keepPlace() {
     const offset = scrollY > 0 ? offsetAt(0) : 0;
     anchor = scrollY > 0 && offset < length ? { offset, y: rectAt(offset)?.top ?? 0 } : null;
 }
+/// The heading the reader asked for, until they scroll away. Near the end it may not reach the top.
+let kept = null;
 function goBack() {
     if (!anchor) return;
     const rect = rectAt(anchor.offset);
-    if (rect && Math.abs(rect.top - anchor.y) > 0.5) scrollBy(0, rect.top - anchor.y);
+    if (rect && Math.abs(rect.top - anchor.y) > 0.5) {
+        scrollBy(0, rect.top - anchor.y);
+        if (kept) kept.y = scrollY;
+    }
     settledY = scrollY;
 }
 /// Goes to an offset and holds on to it while pictures above it are still loading.
@@ -191,7 +196,9 @@ for (const name of ['wheel', 'mousedown', 'keydown']) addEventListener(name, () 
 
 function report() {
     const range = selected();
-    post({ type: 'scroll', top: scrollY > 0 ? offsetAt(0) : 0, bottom: offsetAt(innerHeight), rects: range ? visibleRects(...range) : [] });
+    if (kept && Math.abs(scrollY - kept.y) > 1) kept = null;
+    // The current heading is the last one above a line just below where `reveal` puts one.
+    post({ type: 'scroll', heading: kept ? kept.offset : offsetAt(30), top: scrollY > 0 ? offsetAt(0) : 0, bottom: offsetAt(innerHeight), rects: range ? visibleRects(...range) : [] });
 }
 addEventListener('scroll', () => {
     if (!isFollowing && scrollY !== settledY) keepPlace();
@@ -422,7 +429,7 @@ const reader = globalThis.reader = {
     showNotes(list) { noted = list; placeNotes(); },
 
     /// Scrolls until the passage can be seen, or always when `isExact`.
-    reveal(start, end, y, isExact) {
+    reveal(start, end, y, isExact, isHeading) {
         const range = rangeOf(start, end);
         for (let outer = range.startContainer.parentElement; outer && outer !== article; outer = outer.parentElement) {
             if (outer.localName === 'details') outer.open = true;
@@ -437,6 +444,7 @@ const reader = globalThis.reader = {
         }
         if (!isExact && rect.top >= 40 && rect.bottom <= innerHeight - 40) return;
         hold(start, y < 1 ? innerHeight * y : y);
+        kept = isHeading ? { offset: start, y: scrollY } : null;
         report();
     },
 

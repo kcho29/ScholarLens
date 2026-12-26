@@ -8,6 +8,7 @@ struct TutorSetupView: View {
     let onStart: (TutorSession) -> Void
 
     @State private var problem: String?
+    @State private var choosingSections = false
 
     var body: some View {
         if case .failed(let reason) = reader.loading {
@@ -24,8 +25,8 @@ struct TutorSetupView: View {
     private var form: some View {
         VStack(alignment: .leading, spacing: Space.l) {
             VStack(alignment: .leading, spacing: Space.xs) {
-                Text("Socratic tutor").font(.screenTitle)
-                Text("Answer questions on “\(reader.document.shortName)”, one section at a time.")
+                Text("Test your understanding").font(.screenTitle)
+                Text("Answer one question at a time and get feedback as you go.")
                     .foregroundStyle(.secondary)
                     .lineLimit(3)
             }
@@ -59,72 +60,59 @@ struct TutorSetupView: View {
 
     private var scope: some View {
         VStack(alignment: .leading, spacing: Space.s) {
-            Field("Pages", note: scopeNote) {
-                TextField("Pages", text: $setup.scope, prompt: Text(chosenPages ?? (pageCount > 1 ? "Pages 1-\(pageCount)" : "All pages")))
-                    .labelsHidden()
-                    .plainField()
-                    .accessibilityLabel("Pages")
-                    .disabled(!setup.sections.isEmpty)
-                    .onSubmit(start)
+            if setup.sections.isEmpty {
+                Field("Pages", note: "Leave blank for the whole document.") {
+                    TextField("Pages", text: $setup.scope, prompt: Text(pageCount > 1 ? "Pages 1–\(pageCount)" : "All pages"))
+                        .labelsHidden()
+                        .plainField()
+                        .accessibilityLabel("Pages")
+                        .onSubmit(start)
+                }
+            } else {
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: Space.xs) {
+                        Text(selectionTitle).font(.documentTitle).fixedSize(horizontal: false, vertical: true)
+                        Text(chosenPages ?? "No readable text here").font(.meta).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: Space.xs)
+                    Button("Clear") { setup.sections = [] }.linkStyle().help("Clear the chosen sections")
+                }
             }
             if !reader.sections.isEmpty {
-                HStack {
-                    Text("Or choose sections").font(.body.weight(.medium))
-                    Spacer()
-                    if !setup.sections.isEmpty {
-                        Button("Clear") { setup.sections = [] }.linkStyle().help("Clear the chosen sections")
+                Button("Choose sections…") { choosingSections = true }
+                    .linkStyle()
+                    .popover(isPresented: $choosingSections) { SectionList(sections: reader.sections, chosen: $setup.sections) }
+            }
+            if reader.hasText(on: reader.currentPage) {
+                Hairline().padding(.vertical, Space.xs)
+                Text("On page \(reader.currentPage)").font(.meta).foregroundStyle(.secondary)
+                if let index = reader.currentSection, setup.sections != [index] {
+                    Button { setup.sections = [index] } label: {
+                        Label(reader.sections[index].title, systemImage: "text.alignleft")
+                            .lineLimit(2).multilineTextAlignment(.leading)
                     }
+                    .linkStyle()
+                    .help("Study just this section")
                 }
-                sectionList
+                Button("Use page \(reader.currentPage) only") {
+                    setup.sections = []
+                    setup.scope = String(reader.currentPage)
+                }
+                .linkStyle()
             }
         }
     }
 
-    /// What the ticked sections cover.
+    private var selectionTitle: String {
+        if setup.sections.count == 1, let index = setup.sections.first, reader.sections.indices.contains(index) {
+            return reader.sections[index].title
+        }
+        return "\(setup.sections.count) sections"
+    }
+
     private var chosenPages: String? {
         guard !setup.sections.isEmpty, let text = reader.text, let pages = try? setup.pages(in: text, sections: reader.sections) else { return nil }
         return PageScope.description(of: pages)
-    }
-
-    private var scopeNote: String {
-        guard !setup.sections.isEmpty else { return "Leave blank for the entire document." }
-        guard let chosenPages else { return "The chosen sections have no text." }
-        return "The chosen sections cover \(chosenPages.lowercased())."
-    }
-
-    private var sectionList: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(reader.sections.enumerated()), id: \.offset) { index, section in
-                    Toggle(isOn: isChosen(index)) {
-                        HStack(spacing: Space.s) {
-                            Text(section.title).lineLimit(1).help(section.title)
-                            Spacer(minLength: 0)
-                            Text(section.startPage == section.endPage ? "\(section.startPage)" : "\(section.startPage)-\(section.endPage)")
-                                .font(.meta)
-                                .foregroundStyle(.secondary)
-                                .monospacedDigit()
-                                .accessibilityLabel("Pages \(section.startPage) to \(section.endPage)")
-                        }
-                    }
-                    .frame(height: 24)
-                    .padding(.leading, CGFloat(min(max(section.level, 0), 5)) * 14)
-                }
-            }
-            .toggleStyle(.checkbox)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-        }
-        // Whole rows, so that none is cut in half.
-        .frame(height: CGFloat(min(reader.sections.count, 8)) * 24 + (reader.sections.count > 8 ? 6 : 12))
-        .clipShape(.rect(cornerRadius: 8, style: .continuous))
-        .fieldFrame()
-    }
-
-    private func isChosen(_ index: Int) -> Binding<Bool> {
-        Binding { setup.sections.contains(index) } set: { isOn in
-            if isOn { setup.sections.insert(index) } else { setup.sections.remove(index) }
-        }
     }
 
     private var depth: some View {
@@ -167,7 +155,7 @@ private struct Field<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xs) {
-            Text(name).font(.body.weight(.medium)).accessibilityHidden(true)
+            Text(name).font(.documentTitle).accessibilityHidden(true)
             content
             Text(note).font(.meta).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
@@ -177,9 +165,9 @@ private struct Field<Content: View>: View {
 extension TutorDepth {
     var explanation: String {
         switch self {
-        case .recall: "Tests basic facts: definitions, key terms and direct recall."
-        case .comprehension: "Tests understanding: relationships, reasoning and “why” questions."
-        case .mastery: "Tests deep mastery: analysis, synthesis and applying ideas to new situations."
+        case .recall: "Recall definitions and key facts."
+        case .comprehension: "Explain why ideas work and how they relate."
+        case .mastery: "Apply the ideas to a new situation."
         }
     }
 }

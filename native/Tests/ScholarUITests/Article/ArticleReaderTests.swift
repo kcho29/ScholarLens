@@ -480,6 +480,26 @@ import WebKit
         try await f.until { await f.js("Math.abs(document.querySelectorAll('h2')[19].getBoundingClientRect().top - 24) < 8") == "true" }
     }
 
+    @Test func theClickedHeadingStaysCurrent() async throws {
+        let words = String(repeating: "Words fill the section. ", count: 60)
+        let source = "## Methods\n\n### Participants\n\n" + (1...5).map { _ in words }.joined(separator: "\n\n") + "\n\n## Last\n\nShort."
+        let f = try await ArticleFixture(source, .markdown)
+        defer { f.close() }
+        #expect(f.article.headings.map(\.title) == ["Methods", "Participants", "Last"])
+        for index in [2, 0, 1] {
+            f.session.go(toSection: index)
+            _ = await f.js("new Promise(done => setTimeout(done, 100))")
+            #expect(f.session.currentSection == index)
+        }
+        // Scrolling away gives the highlight back to the page.
+        _ = await f.js("scrollTo(0, document.body.scrollHeight)")
+        try await f.until { f.session.currentSection == 1 }
+    }
+
+    @Test func faintColoursStayFaintInArticles() {
+        #expect(ArticleTheme.baseCSS.contains(/--border: light-dark\(#[0-9A-F]{6}, #[0-9A-F]{8}\);/))
+    }
+
     @Test func openingAnAnnotationScrollsToItsPassage() async throws {
         let note = Annotation(id: "far", kind: .highlight, page: 1, text: "Paragraph 280 of")
         let f = try await ArticleFixture((1...300).map { "<p>Paragraph \($0) of many.</p>" }.joined(), .html, saved: [note])

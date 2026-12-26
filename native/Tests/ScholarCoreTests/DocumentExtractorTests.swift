@@ -53,6 +53,28 @@ struct DocumentExtractorTests {
         ])
     }
 
+    @Test func aSectionKeepsThePageWhereTheNextStartsPartwayDown() {
+        func section(_ start: Int, _ offset: Double?, level: Int = 0) -> DocumentSection {
+            var section = DocumentSection(title: "S", startPage: start, endPage: start, level: level)
+            section.startOffset = offset
+            return section
+        }
+        let sections = [section(1, nil), section(3, 9), section(5, 60), section(5, 80, level: 1), section(8, nil)]
+        #expect(OutlineBuilder.closeSections(sections, pageCount: 9).map(\.endPage) == [2, 5, 7, 7, 9])
+    }
+
+    @Test func headingsOnOnePageKeepTheirOwnDestinations() async throws {
+        let page = PDFMaker.object(ofPage: 1)
+        let file = try PDFMaker.write(["One page"], outline: [
+            .init(title: "Method", target: "/Dest [\(page) 0 R /XYZ 72 594 null]"),
+            .init(title: "Experiment", target: "/A << /S /GoTo /D [\(page) 0 R /XYZ 72 198 null] >>"),
+            .page("Whole page", 1),
+        ])
+        let sections = try await extract(.pdf, file).sections
+        #expect(sections.map(\.startPage) == [1, 1, 1])
+        #expect(sections.map(\.startOffset) == [25, 75, nil])
+    }
+
     @Test func theLastSectionEndsOnTheLastPageDespiteStrippedReferences() async throws {
         var pages = (1...10).map { "Text \($0)" }
         pages[7] = "References"

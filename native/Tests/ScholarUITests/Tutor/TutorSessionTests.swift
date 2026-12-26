@@ -233,6 +233,15 @@ private func mastered(_ text: String = "Well done.") -> Step { .raw(tagged(text,
         #expect(!tutor.visible.contains { $0.contains("move on") })
     }
 
+    @Test func skippedSectionsAreNotCountedAsMastered() {
+        var session = TutorSession(phase: .evaluating, scope: "", depth: .recall, chunks: ["1", "2", "3"])
+        session.receive(TutorReply(content: "Q", evaluationState: "", status: .chunkMastered), as: ChatMessage(role: .assistant, content: "Q"))
+        #expect(session.masteryDescription == "1 of 3")
+        for _ in 0..<3 { session.messages += [ChatMessage(role: .user, content: "a"), ChatMessage(role: .assistant, content: "Q")] }
+        session.skipSection()
+        #expect(session.currentChunk == 2 && session.masteredSections == 1 && session.masteryDescription == "1 of 3, 1 skipped")
+    }
+
     @Test func advancingWithoutWords() async throws {
         let tutor = await TutorFixture([diagnostic, .raw("<status>DIAGNOSTIC_COMPLETE</status>"), question("Q1"), .raw("<status>chunk mastered</status>"), question("Q2")])
         try tutor.start()

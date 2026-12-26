@@ -34,7 +34,11 @@ struct ProjectChatContent: View {
     var body: some View {
         let documents = model.documents(in: chat.projectID)
         VStack(spacing: 0) {
-            ChatHeader(canClear: !messages.isEmpty, onClear: chat.clear) { header(count: documents.count) }
+            ChatHeader(canClear: !messages.isEmpty, onClear: chat.clear) {
+                header(count: documents.count)
+            } trailing: {
+                spoilerGuardButton
+            }
             Hairline()
             TranscriptView(
                 messages: messages, reply: reply, documents: chat.links, onDocumentPage: open,
@@ -63,12 +67,25 @@ struct ProjectChatContent: View {
         }
     }
 
+    private var spoilerGuardButton: some View {
+        let isOn = model.settings.spoilerGuardInProjectChat
+        return Button {
+            model.updateSettings { $0.spoilerGuardInProjectChat.toggle() }
+        } label: {
+            ToolLabel("Spoiler Guard", isOn ? "shield.lefthalf.filled" : "shield.slash", false)
+        }
+        .buttonStyle(ToolButtonStyle(isOn: isOn))
+        .accessibilityLabel(isOn ? "Spoiler Guard on" : "Spoiler Guard off")
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+        .help(isOn ? "Spoiler Guard is on: documents you are partway through stop at your page. Click to turn off." : "Spoiler Guard is off. Click to stop documents you are partway through at your page.")
+    }
+
     @ViewBuilder private func header(count: Int) -> some View {
         let title = Self.title(project: chat.projectID == nil ? nil : project?.name)
         HStack(spacing: Space.xs) {
             scopeMenu(title)
             // Beside the title, so that a long project name cannot push it out.
-            Text("(\(count))").monospacedDigit().layoutPriority(1).accessibilityLabel("\(count) documents")
+            Text("\(count)").font(.meta).foregroundStyle(Color.secondaryText).monospacedDigit().layoutPriority(1).accessibilityLabel("^[\(count) document](inflect: true)")
         }
         .accessibilityElement(children: .contain)
     }
@@ -82,11 +99,15 @@ struct ProjectChatContent: View {
                 }
                 .pickerStyle(.inline)
             } label: {
-                Text(title).foregroundStyle(.secondary).truncationMode(.middle)
+                HStack(spacing: 6) {
+                    Text(title).lineLimit(1).truncationMode(.middle)
+                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(Color.secondaryText)
+                }
             }
             .menuStyle(.button)
-            .buttonStyle(.borderless)
-            .foregroundStyle(.secondary)
+            .menuIndicator(.hidden)
+            .buttonStyle(ToolButtonStyle())
+            .accessibilityLabel(title)
             .help("Choose which documents to search")
         } else {
             Text(title)
@@ -105,7 +126,7 @@ struct ProjectChatContent: View {
 
     private var invitation: String {
         "Every document here is searched, also those you have not opened."
-            + (model.settings.spoilerGuardInProjectChat ? "\nSpoiler Guard is on: only the pages you have read count." : "")
+            + (model.settings.spoilerGuardInProjectChat ? "\nSpoiler Guard is on: documents you are partway through stop at your page." : "")
     }
 
     private func open(_ documentID: String, page: Int) {

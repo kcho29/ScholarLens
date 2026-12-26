@@ -22,12 +22,29 @@ public struct Project: Identifiable, Codable, Sendable, Hashable {
     public var createdAt: Date
     /// Set when the project mirrors a folder on disk and can be rescanned.
     public var folderPath: String?
+    /// Files of the folder whose documents were moved out or deleted. A rescan leaves them alone until they change.
+    /// nil in libraries from before there was such a list.
+    public var dismissedFiles: [DismissedFile]?
 
-    public init(id: String = "proj-" + UUID().uuidString, name: String, createdAt: Date = .now, folderPath: String? = nil) {
+    public init(id: String = "proj-" + UUID().uuidString, name: String, createdAt: Date = .now, folderPath: String? = nil, dismissedFiles: [DismissedFile]? = nil) {
         self.id = id
         self.name = name
         self.createdAt = createdAt
         self.folderPath = folderPath
+        self.dismissedFiles = dismissedFiles
+    }
+}
+
+/// A file as it was when its document left the project.
+public struct DismissedFile: Codable, Sendable, Hashable {
+    public var name: String
+    public var modifiedAt: Date
+    public var byteCount: Int64?
+
+    public init(name: String, modifiedAt: Date, byteCount: Int64? = nil) {
+        self.name = name
+        self.modifiedAt = modifiedAt
+        self.byteCount = byteCount
     }
 }
 

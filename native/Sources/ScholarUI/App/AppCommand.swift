@@ -9,9 +9,9 @@ enum AppCommand: CaseIterable {
     case zoomIn, zoomOut, actualSize, fitWidth, fitPage, singlePage, twoPages, bookPages
     case sidePanel, notes, documentChat, projectChat, tutor
     case sidebarDocuments, sidebarContents, sidebarPages
-    case library, previousPage, nextPage, goToPage, showPassage, notesList
+    case library, previousPage, nextPage, goToPage, returnToReading, showPassage, notesList
     case highlightYellow, highlightGreen, highlightBlue, highlightPink
-    case comment, define, explain, crossReference, addNote, deleteAnnotation
+    case comment, define, explain, crossReference, addNote, deleteAnnotation, deleteAllAnnotations
     case stopAnswering, clearChat, chooseSections, quoteInReply, endTutorSession
 
     var shortcut: KeyboardShortcut? {
@@ -49,6 +49,7 @@ enum AppCommand: CaseIterable {
         case .previousPage: .init(.leftArrow, modifiers: [.command, .option])
         case .nextPage: .init(.rightArrow, modifiers: [.command, .option])
         case .goToPage: .init("g", modifiers: [.command, .option])
+        case .returnToReading: .init("b", modifiers: [.command, .control])
         case .showPassage: .init("j")
         case .notesList: .init("[", modifiers: [.command, .option])
         case .highlightYellow: .init("1", modifiers: [.command, .control])
@@ -61,6 +62,7 @@ enum AppCommand: CaseIterable {
         case .crossReference: .init("r", modifiers: [.command, .control])
         case .addNote: .init("m", modifiers: [.command, .control])
         case .deleteAnnotation: .init(.delete, modifiers: [.command, .option])
+        case .deleteAllAnnotations: nil
         case .stopAnswering: .init(".")
         case .clearChat: .init("k", modifiers: [.command, .shift])
         case .chooseSections: .init("l", modifiers: [.command, .option])
@@ -93,6 +95,7 @@ enum AppCommand: CaseIterable {
         switch self {
         case .stopAnswering: .stopAnswering
         case .clearChat: .clearChat
+        case .deleteAllAnnotations: .deleteAllAnnotations
         case .chooseSections: .chooseSections
         case .quoteInReply: .quoteInReply
         case .endTutorSession: .endTutorSession
@@ -137,6 +140,8 @@ protocol ReaderCommands: AnyObject {
     @discardableResult func perform(_ shortcut: ReaderShortcut) -> Bool
     /// The page layout to tick, if the viewer has one.
     var shownLayout: PageLayout? { get }
+    var returnPage: Int? { get }
+    func returnToReading()
     var canAddNote: Bool { get }
     func addNote()
     func perform(_ action: SelectionAction)
@@ -145,6 +150,8 @@ protocol ReaderCommands: AnyObject {
 
 extension ReaderCommands {
     var shownLayout: PageLayout? { nil }
+    var returnPage: Int? { nil }
+    func returnToReading() {}
     var canAddNote: Bool { false }
     func addNote() {}
     func perform(_ action: SelectionAction) {}
@@ -181,7 +188,7 @@ struct CommandCenter {
         case .rename: "Rename…"
         case .delete: "Delete…"
         case .rescan: "Rescan folder"
-        case .find: app.reader == nil ? "Search library" : "Find in document…"
+        case .find: app.reader == nil ? "Filter documents" : "Find in document…"
         case .findNext: "Find next"
         case .findPrevious: "Find previous"
         case .zoomIn: "Zoom in"
@@ -204,6 +211,7 @@ struct CommandCenter {
         case .previousPage: app.reader?.document.kind == .pptx ? "Previous slide" : "Previous page"
         case .nextPage: app.reader?.document.kind == .pptx ? "Next slide" : "Next page"
         case .goToPage: "Go to page…"
+        case .returnToReading: reader?.commands?.returnPage.map { "Return to page \($0)" } ?? "Return to reading"
         case .showPassage: "Show on page"
         case .notesList: "Back to list of notes"
         case .highlightYellow, .highlightGreen, .highlightBlue, .highlightPink: command.highlight?.label ?? ""
@@ -213,9 +221,10 @@ struct CommandCenter {
         case .crossReference: "Cross-reference"
         case .addNote: "Add note to page"
         case .deleteAnnotation: "Delete annotation"
+        case .deleteAllAnnotations: "Delete all annotations in this document…"
         case .stopAnswering: "Stop answering"
         case .clearChat: "Clear chat…"
-        case .chooseSections: "Choose sections…"
+        case .chooseSections: "Choose a page or sections…"
         case .quoteInReply: "Quote in reply"
         case .endTutorSession: "End tutor session"
         }
@@ -225,7 +234,7 @@ struct CommandCenter {
         if let action = command.readerAction { return reader?.commands?.can(action) == true }
         if let action = command.paneAction { return isFront && app.paneActions.offers(action) }
         if command.highlight != nil { return canActOnText }
-        if let tab = command.sidebarTab { return reader != nil && (tab != .pages || app.reader?.document.kind == .pdf) }
+        if let tab = command.sidebarTab { return reader?.isFullScreen == false && (tab != .pages || app.reader?.document.kind == .pdf) }
         if command.railTab != nil { return reader != nil }
         return switch command {
         case .newProject, .addFiles, .addLink, .openFolder: isReady
@@ -235,6 +244,7 @@ struct CommandCenter {
         case .rescan: isFront && app.reader == nil && library.scopeProject.map { $0.folderPath != nil && !library.rescanning.contains($0.id) } == true
         case .find: app.reader == nil ? isReady && isFront : reader?.commands?.can(.find) == true
         case .sidePanel, .library: reader != nil
+        case .returnToReading: reader?.commands?.returnPage != nil
         // Presentations have no export, and a document that did not open has no viewer.
         case .exportAnnotations: reader.map { $0.commands?.can(.find) == true && $0.document.kind != .pptx && !app.annotations(for: $0.document.id).isEmpty } == true
         case .showPassage, .notesList, .deleteAnnotation: activeAnnotation != nil
@@ -250,7 +260,7 @@ struct CommandCenter {
     func isChosen(_ command: AppCommand) -> Bool? {
         if case .layout(let layout) = command.readerAction { return app.reader?.commands?.shownLayout == layout }
         if let tab = command.railTab { return library.showsRail && app.reader?.railTab == tab }
-        if let tab = command.sidebarTab { return app.reader != nil && library.readerTab == tab }
+        if let tab = command.sidebarTab { return app.reader != nil && library.showsSidebar && library.readerTab == tab }
         return nil
     }
 
@@ -260,7 +270,11 @@ struct CommandCenter {
         if let action = command.readerAction { app.reader?.commands?.perform(action); return }
         if let action = command.paneAction { return app.paneActions.run(action) }
         if let color = command.highlight { app.reader?.commands?.perform(.highlight(color)); return }
-        if let tab = command.sidebarTab { return library.readerTab = tab }
+        if let tab = command.sidebarTab {
+            library.readerTab = tab
+            library.showsSidebar = true
+            return
+        }
         if let tab = command.railTab {
             app.reader?.railTab = tab
             library.showsRail = true
@@ -281,6 +295,7 @@ struct CommandCenter {
         case .find: if let reader = app.reader { reader.commands?.perform(.find) } else { library.isSearchFocused = true }
         case .sidePanel: library.showsRail.toggle()
         case .library: app.closeReader()
+        case .returnToReading: reader?.commands?.returnToReading()
         case .showPassage: if let annotation = activeAnnotation { app.reader?.showAnnotation(annotation) }
         case .notesList: app.reader?.activeAnnotationID = nil
         case .deleteAnnotation:
@@ -298,7 +313,7 @@ struct CommandCenter {
 /// What the panes on screen offer the menu bar. Attach `menuAction` to the control that does the same.
 @MainActor @Observable
 final class PaneActions {
-    enum Action { case stopAnswering, clearChat, chooseSections, quoteInReply, endTutorSession }
+    enum Action { case stopAnswering, clearChat, chooseSections, quoteInReply, endTutorSession, deleteAllAnnotations }
 
     final class Offer { var run: () -> Void = {} }
 

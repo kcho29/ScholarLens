@@ -14,9 +14,13 @@ final class DocumentChat {
     @ObservationIgnored private var room = ChatRoom()
     /// The chosen sections, for when the document is opened again.
     @ObservationIgnored private var chosen: (sections: [DocumentSection], indices: Set<Int>)?
+    @ObservationIgnored private var pinnedPage: Int?
 
     /// What the reader was looking at when asking.
     private struct View {
+        var page: Int
+        /// False when the question was about other pages than the one on screen.
+        var isShown = true
         var line: String
         var picture: Task<Data?, Never>?
     }
@@ -36,13 +40,26 @@ final class DocumentChat {
     // MARK: Sections
 
     func choose(_ indices: Set<Int>, in session: ReaderSession) {
+        session.chatPage = nil
         session.activeSections = indices
         chosen = (session.sections, indices)
+        pinnedPage = nil
     }
 
-    /// A new session starts without a choice. Give back the earlier one if the outline is still the same.
+    /// Keep this page as the source even when following a link in the answer.
+    func pinPage(in session: ReaderSession) {
+        guard session.hasText(on: session.currentPage) else { return }
+        choose([], in: session)
+        session.chatPage = session.currentPage
+        pinnedPage = session.currentPage
+    }
+
+    /// A new session starts without a choice. Give back the pinned page if it still has text,
+    /// or the sections if the outline is still the same.
     func restoreSections(in session: ReaderSession) {
-        guard session.activeSections.isEmpty, let chosen, !chosen.indices.isEmpty, chosen.sections == session.sections else { return }
+        guard session.chatPage == nil, session.activeSections.isEmpty else { return }
+        if let pinnedPage, session.hasText(on: pinnedPage) { session.chatPage = pinnedPage }
+        guard let chosen, !chosen.indices.isEmpty, chosen.sections == session.sections else { return }
         session.activeSections = chosen.indices
     }
 
@@ -83,12 +100,12 @@ final class DocumentChat {
         let picture = session.renderCurrentPage.map { render in Task { await render() } }
         // Only the last question carries its picture, so earlier ones need not be kept.
         for id in views.keys { views[id]?.picture = nil }
-        views[message.id] = View(line: "Currently viewing \(isSlide ? "Slide" : "Page") \(session.currentPage).", picture: picture)
+        views[message.id] = View(page: session.currentPage, line: "Currently viewing \(isSlide ? "Slide" : "Page") \(session.currentPage).", picture: picture)
     }
 
     private func answer(in session: ReaderSession, insteadOf old: ChatMessage? = nil) {
         guard let app, let text = session.text else { return }
-        let sections = session.activeSections.sorted().compactMap { session.sections.indices.contains($0) ? session.sections[$0] : nil }
+        let sections = session.chatSections
         let key = key
         let settled = AppSettings()
         conversation.reply.start(pageCount: Self.pageCount(of: session)) { [weak self, weak app] in
@@ -118,13 +135,19 @@ final class DocumentChat {
         let sent = await Task.detached(priority: .userInitiated) {
             SentText.next(after: before, text, sections: sections, question: question, share: share)
         }.value
-        let picture = await views[question.id]?.picture?.value
+        // Decided for every attempt, as the source may have changed before a retry.
+        if let page = views[question.id]?.page {
+            views[question.id]?.isShown = sections.isEmpty || sections.contains { $0.startPage <= page && page <= $0.endPage }
+        }
+        let view = views[question.id]
+        let picture = view?.isShown == true ? await view?.picture?.value : nil
         // Clearing the chat meanwhile has forgotten all of this, and it must stay forgotten.
         try Task.checkCancellation()
         self.sent = sent
         let messages = history.map { message in
             var message = message
-            message.content = [sent.additions[message.id], views[message.id]?.line, message.content].compactMap { $0 }.joined(separator: "\n\n")
+            let line = views[message.id].flatMap { $0.isShown ? $0.line : nil }
+            message.content = [sent.additions[message.id], line, message.content].compactMap { $0 }.joined(separator: "\n\n")
             return message
         }
         return ChatRequest(messages: messages, context: sent.context, image: picture)

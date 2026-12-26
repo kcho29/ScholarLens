@@ -11,13 +11,15 @@ public struct ComposerView: View {
     private let isEnabled: Bool
     private let onSend: (String) -> Void
     private let onStop: () -> Void
+    private let accessory: AnyView?
     @State private var isFocused = false
 
     /// - Parameters:
     ///   - isEnabled: False while the chat cannot take questions yet. Say why in `placeholder`.
+    ///   - accessory: A control in the field, in line with Send.
     ///   - onSend: Gets the trimmed message with the quote in front. The field is already empty.
     public init(
-        text: Binding<String>, quote: Binding<String?> = .constant(nil), placeholder: String, isAnswering: Bool, isEnabled: Bool = true,
+        text: Binding<String>, quote: Binding<String?> = .constant(nil), placeholder: String, isAnswering: Bool, isEnabled: Bool = true, accessory: AnyView? = nil,
         onSend: @escaping (String) -> Void, onStop: @escaping () -> Void
     ) {
         _text = text
@@ -27,6 +29,7 @@ public struct ComposerView: View {
         self.isEnabled = isEnabled
         self.onSend = onSend
         self.onStop = onStop
+        self.accessory = accessory
     }
 
     /// The message to send, or nil when there is nothing to say.
@@ -49,52 +52,72 @@ public struct ComposerView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: Space.s) {
-            if let quote {
-                HStack(alignment: .top, spacing: Space.s) {
-                    Text(quote)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(3)
-                        .padding(.leading, 10)
-                        .overlay(alignment: .leading) { Rectangle().fill(.tertiary).frame(width: 2.5) }
-                        .accessibilityLabel("Quote: \(quote)")
-                    Spacer(minLength: 0)
-                    Button { self.quote = nil } label: {
-                        Label("Remove quote", systemImage: "xmark").labelStyle(.iconOnly).frame(width: 16, height: 16).contentShape(.rect)
-                    }
-                    .buttonStyle(.borderless)
-                    .help("Remove quote")
-                }
-            }
-            HStack(alignment: .bottom, spacing: Space.s) {
+        // The text keeps its place in the view when an accessory comes, or a syllable being composed would be lost.
+        let layout = accessory == nil ? AnyLayout(HStackLayout(alignment: .bottom, spacing: Space.s)) : AnyLayout(VStackLayout(alignment: .leading, spacing: Space.xs))
+        VStack(alignment: .leading, spacing: 0) {
+            if let quote { quoted(quote) }
+            layout {
                 ComposerField(text: $text, isFocused: $isFocused, isEnabled: isEnabled, label: placeholder, focusRequest: quote, onReturn: send)
                     .overlay(alignment: .topLeading) {
                         if text.isEmpty {
                             Text(placeholder).foregroundStyle(.secondary).lineLimit(1).allowsHitTesting(false).accessibilityHidden(true)
                         }
                     }
-                    .padding(.vertical, 4)
-                if isAnswering {
-                    Button(action: onStop) { Label("Stop", systemImage: "stop.circle.fill").labelStyle(.iconOnly).font(.system(size: 22)) }
-                        .keyboardShortcut(".", modifiers: .command)
-                        .help("Stop answering (⌘.)")
-                        .menuAction(.stopAnswering, run: onStop)
-                } else {
-                    Button(action: send) { Label("Send", systemImage: "arrow.up.circle.fill").labelStyle(.iconOnly).font(.system(size: 22)) }
-                        .foregroundStyle(canSend ? AnyShapeStyle(Color.brand) : AnyShapeStyle(.tertiary))
-                        .disabled(!canSend)
-                        .help("Send (Return). Shift-Return adds a line.")
+                    .padding(.leading, Space.m)
+                    .padding(.trailing, accessory == nil ? 0 : Space.m)
+                    .padding(.top, accessory == nil ? 0 : Space.m)
+                    // Centres one line of text on Send.
+                    .padding(.bottom, accessory == nil ? Space.s - Space.xxs : 0)
+                HStack(spacing: Space.s) {
+                    if let accessory {
+                        accessory
+                        Spacer(minLength: 0)
+                    }
+                    action
                 }
+                .padding(.leading, accessory == nil ? 0 : Space.s - Space.xxs)
             }
-            .buttonStyle(.plain)
+            .padding(.trailing, Space.s - Space.xxs)
+            .padding(.bottom, Space.s - Space.xxs)
+            .padding(.top, accessory == nil ? Space.s - Space.xxs : 0)
+        }
+        .modifier(ComposerSurface(isFocused: isFocused))
+        .chatColumn()
+        .padding(.vertical, Space.m)
+    }
+
+    @ViewBuilder private var action: some View {
+        if isAnswering {
+            Button(action: onStop) { Label("Stop", systemImage: "stop.fill").imageScale(.small) }
+                .buttonStyle(SendButtonStyle())
+                .keyboardShortcut(".", modifiers: .command)
+                .help("Stop answering (⌘.)")
+                .menuAction(.stopAnswering, run: onStop)
+        } else {
+            Button(action: send) { Label("Send", systemImage: "arrow.up") }
+                .buttonStyle(SendButtonStyle())
+                .disabled(!canSend)
+                .help("Send (Return). Shift-Return adds a line.")
+        }
+    }
+
+    private func quoted(_ quote: String) -> some View {
+        HStack(alignment: .top, spacing: Space.s) {
+            Text(quote)
+                .foregroundStyle(.secondary)
+                .lineLimit(3)
+                .padding(.leading, Space.s + QuoteBar.width)
+                .overlay(alignment: .leading) { QuoteBar() }
+                .accessibilityLabel("Quote: \(quote)")
+                .padding(.top, Space.xxs)
+            Spacer(minLength: 0)
+            Button { self.quote = nil } label: { Label("Remove quote", systemImage: "xmark") }
+                .buttonStyle(QuietIconStyle())
+                .help("Remove quote")
         }
         .padding(.leading, Space.m)
-        .padding(.trailing, 7)
-        .padding(.vertical, 7)
-        .background(Color(nsColor: .textBackgroundColor), in: .rect(cornerRadius: 10, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(isFocused ? AnyShapeStyle(Color.brand.opacity(0.7)) : AnyShapeStyle(.primary.opacity(0.16))) }
-        .padding(Space.m)
+        .padding(.trailing, Space.s)
+        .padding(.top, Space.s)
     }
 }
 
@@ -125,7 +148,7 @@ struct ComposerField: NSViewRepresentable {
         view.allowsUndo = true
         view.drawsBackground = false
         view.font = MarkdownStyle.body
-        view.textColor = .labelColor
+        view.textColor = .primaryText
         view.textContainerInset = .zero
         view.textContainer?.lineFragmentPadding = 0
         view.textContainer?.widthTracksTextView = true
@@ -149,7 +172,7 @@ struct ComposerField: NSViewRepresentable {
         view.setAccessibilityLabel(label)
         if view.isEditable != isEnabled {
             view.isEditable = isEnabled
-            view.textColor = isEnabled ? .labelColor : .disabledControlTextColor
+            view.textColor = isEnabled ? .primaryText : .disabledText
         }
         // Only a change made elsewhere is written back. Echoing the reader's own typing would end an
         // unfinished Korean or Japanese composition.

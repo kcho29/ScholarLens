@@ -20,12 +20,14 @@ struct ScholarLensApp: App {
         Window("ScholarLens", id: "main") {
             RootView().environment(model).environment(library)
         }
+        .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1360, height: 880)
         .commands { AppCommands(app: model, library: library) }
 
         Settings {
             SettingsRoot().environment(model)
         }
+        .windowStyle(.hiddenTitleBar)
     }
 }
 

@@ -26,7 +26,7 @@ final class RenderedFormula {
     func image(for appearance: NSAppearance) -> NSImage {
         if let image = images[appearance.name] { return image }
         var color = NSColor.black
-        appearance.performAsCurrentDrawingAppearance { color = NSColor.labelColor.usingColorSpace(.sRGB) ?? .black }
+        appearance.performAsCurrentDrawingAppearance { color = NSColor.primaryText.usingColorSpace(.sRGB) ?? .black }
         let image = Self.typeset(latex, isDisplay, fontSize, color)?.0 ?? NSImage(size: size)
         images[appearance.name] = image
         return image

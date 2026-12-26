@@ -24,6 +24,8 @@ public struct DocumentSection: Codable, Sendable, Hashable {
     public var level: Int
     /// True when guessed from headings rather than read from the PDF outline.
     public var isHeuristic: Bool
+    /// Distance from the top of the displayed page, in percent. Only present for a precise PDF destination.
+    public var startOffset: Double?
     public init(title: String, startPage: Int, endPage: Int, level: Int, isHeuristic: Bool = false) {
         self.title = title
         self.startPage = startPage
@@ -31,6 +33,10 @@ public struct DocumentSection: Codable, Sendable, Hashable {
         self.level = level
         self.isHeuristic = isHeuristic
     }
+
+    /// Text of the section before this one is above it on the same page. A heading at the top of a page
+    /// still sits below the margin, so a small offset does not count.
+    public var startsPartwayDownPage: Bool { (startOffset ?? 0) > 20 }
 }
 
 public struct ExtractedDocument: Sendable {

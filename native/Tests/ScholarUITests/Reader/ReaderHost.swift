@@ -126,7 +126,7 @@ final class ReaderHost {
 
     func painted(_ name: String) async -> String { await js("[...(CSS.highlights.get('\(name)') ?? [])].map(r => r.toString()).join('|')") }
 
-    var railWidth: CGFloat { views(RailDividerView.self).first?.railWidth ?? 0 }
+    var railWidth: CGFloat { views(PanelDividerView.self).first { $0.side == .rail }?.panelWidth ?? 0 }
 
     /// As the window server composes it, web pages and translucent panels included. Only with SCHOLARLENS_SNAPSHOTS.
     @discardableResult

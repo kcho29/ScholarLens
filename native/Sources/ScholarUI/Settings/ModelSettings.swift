@@ -10,12 +10,10 @@ struct ModelSettings: View {
         @Bindable var editor = app.settingsEditor
         Form {
             Section {
-                Picker("Answers come from", selection: $editor.provider) {
-                    Text("Built-in").tag(ModelProvider.builtIn)
-                    Text("Another server").tag(ModelProvider.endpoint)
-                    Text("Gemini").tag(ModelProvider.gemini)
+                LabeledContent("Answers come from") {
+                    PaneTabs(label: "Answers come from", items: [.init("Built-in", ModelProvider.builtIn), .init("Another server", .endpoint), .init("Gemini", .gemini)], selection: $editor.provider)
+                        .frame(width: 300)
                 }
-                .pickerStyle(.segmented)
             } footer: {
                 Caption(explanation).frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -29,7 +27,7 @@ struct ModelSettings: View {
                 GeminiSection(editor: editor, focus: $focus)
             }
         }
-        .formStyle(.grouped)
+        .formStyle(.cards)
         .onChange(of: focus) { editor.commit() }
         .onSubmit { editor.commit() }
         .task(id: app.isLoaded) { editor.modelsAppeared() }
@@ -50,19 +48,11 @@ struct ServerSection: View {
 
     var body: some View {
         Section("Server") {
-            Picker("App", selection: $editor.preset) {
-                ForEach(ServerPreset.allCases) { Text($0.name).tag($0) }
-            }
+            ChoiceMenu(title: "App", options: ServerPreset.allCases.map { ($0.name, $0) }, selection: $editor.preset)
             SettingField("Address", field: .endpoint, prompt: "http://127.0.0.1:1234/v1", editor: editor, focus: focus)
             SettingField("Model", field: .endpointModel, prompt: "local-model", editor: editor, focus: focus)
             if !editor.serverModels.isEmpty {
-                Picker("Available on this server", selection: Binding(
-                    get: { editor.serverModels.contains(editor[.endpointModel]) ? editor[.endpointModel] : "" },
-                    set: { editor.useServerModel($0) }
-                )) {
-                    if !editor.serverModels.contains(editor[.endpointModel]) { Text("Choose…").tag("") }
-                    ForEach(editor.serverModels, id: \.self) { Text($0).tag($0) }
-                }
+                ChoiceMenu(title: "Available on this server", options: editor.serverModels.map { ($0, $0) }, selection: Binding(get: { editor[.endpointModel] }, set: { editor.useServerModel($0) }))
             }
             if let hint = editor.modelNameHint { Caption(hint) }
             ConnectionRow(editor: editor)
@@ -83,27 +73,23 @@ private struct GeminiSection: View {
 
     var body: some View {
         Section {
-            HStack {
+            LabeledContent("API key") {
                 Group {
                     if isKeyVisible {
                         TextField("API key", text: $editor[.geminiKey], prompt: Text("AIza…"))
                     } else {
-                        SecureField("API key", text: $editor[.geminiKey], prompt: Text("AIza…"))
+                        SecureField("API key", text: $editor[.geminiKey], prompt: Text("AIza…")).plainField()
                     }
                 }
                 .focused(focus, equals: .geminiKey)
                 Button(isKeyVisible ? "Hide key" : "Show key", systemImage: isKeyVisible ? "eye.slash" : "eye") { isKeyVisible.toggle() }
                     .labelStyle(.iconOnly)
-                    .buttonStyle(.borderless)
+                    .buttonStyle(ToolButtonStyle())
                     .help(isKeyVisible ? "Hide key" : "Show key")
             }
             if let error = editor.keyError { Caption(error, isError: true) }
-            Picker("Model", selection: $editor.geminiModel) {
-                ForEach(Self.models, id: \.0) { Text($0.1).tag($0.0) }
-                if !Self.models.contains(where: { $0.0 == editor.geminiModel }) {
-                    Text(editor.geminiModel).tag(editor.geminiModel)
-                }
-            }
+            let isKnown = Self.models.contains { $0.0 == editor.geminiModel }
+            ChoiceMenu(title: "Model", options: Self.models.map { ($0.1, $0.0) } + (isKnown ? [] : [(editor.geminiModel, editor.geminiModel)]), selection: $editor.geminiModel)
             ConnectionRow(editor: editor)
         } header: {
             Text("Gemini")
@@ -112,7 +98,7 @@ private struct GeminiSection: View {
                 Caption("Flash-Lite models are faster and cheaper. Flash is more capable. The key is kept in your Keychain.")
                 Link("Get a key from Google AI Studio", destination: URL(string: "https://aistudio.google.com/apikey")!)
                     .foregroundStyle(Color.brand)
-                    .font(.callout)
+                    .font(.meta)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -131,10 +117,10 @@ private struct ConnectionRow: View {
                 ProgressView().controlSize(.small)
                 Text("Testing…").foregroundStyle(.secondary)
             case .succeeded:
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityHidden(true)
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.success).accessibilityHidden(true)
                 Text("Connected")
             case .failed(let message):
-                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red).accessibilityHidden(true)
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.error).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: Space.xs) {
                     Text(message).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                     if editor.provider == .endpoint, ServerAddress.lacksPath(editor[.endpoint]) {
@@ -163,7 +149,7 @@ private struct TunnelSection: View {
     var body: some View {
         Section {
             Toggle(isOn: $editor.usesTunnel) {
-                Text("Reach the server through SSH")
+                Text("Reach the server through SSH").font(.documentTitle)
                 Text("For a model running on another computer you can sign in to.").foregroundStyle(.secondary)
             }
             if editor.usesTunnel {
@@ -198,11 +184,11 @@ private struct TunnelSection: View {
                 ProgressView().controlSize(.small)
                 Text("Connecting…").foregroundStyle(.secondary)
             case .connected(let port):
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityHidden(true)
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.success).accessibilityHidden(true)
                 Text("Connected on localhost:\(String(port))")
             case .disconnected, .failed:
                 if let error = editor.tunnelError {
-                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red).accessibilityHidden(true)
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.error).accessibilityHidden(true)
                     Text(error).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                 } else {
                     Text("Not connected").foregroundStyle(.secondary)
@@ -240,9 +226,12 @@ private struct SettingField: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xs) {
-            TextField(title, text: $editor[field], prompt: Text(prompt))
-                .focused(focus, equals: field)
-                .autocorrectionDisabled()
+            LabeledContent(title) {
+                TextField(title, text: $editor[field], prompt: Text(prompt))
+                    .focused(focus, equals: field)
+                    .autocorrectionDisabled()
+                    .frame(maxWidth: 280)
+            }
             if focus.wrappedValue != field, let problem = editor.problem(field) {
                 Caption(problem, isError: true)
             }

@@ -31,9 +31,13 @@ import Testing
     }
 
     @Test func cropKeepsOuterMarginsOfASpread() {
-        #expect(PageLayout.paired.visibleArea(of: 1, croppedBy: 10) == PercentRect(x: 0, y: 0, width: 90, height: 100))
-        #expect(PageLayout.paired.visibleArea(of: 2, croppedBy: 10) == PercentRect(x: 10, y: 0, width: 90, height: 100))
-        #expect(PageLayout.book.visibleArea(of: 2, croppedBy: 10) == PercentRect(x: 0, y: 0, width: 90, height: 100))
+        // Cropping takes the outside of a spread, and the distance the inside.
+        #expect(PageLayout.paired.visibleArea(of: 1, croppedBy: 10) == PercentRect(x: 5, y: 10, width: 95, height: 80))
+        #expect(PageLayout.paired.visibleArea(of: 1, croppedBy: 0, overlap: 20) == PercentRect(x: 0, y: 0, width: 80, height: 100))
+        #expect(PageLayout.paired.visibleArea(of: 2, croppedBy: 0, overlap: 20) == PercentRect(x: 20, y: 0, width: 80, height: 100))
+        #expect(PageLayout.book.visibleArea(of: 2, croppedBy: 0, overlap: 20) == PercentRect(x: 0, y: 0, width: 80, height: 100))
+        #expect(PageLayout.book.visibleArea(of: 1, croppedBy: 0, overlap: 20) == PercentRect(x: 0, y: 0, width: 100, height: 100))
+        #expect(PageDistance.gap(0) == 10 && PageDistance.overlap(0) == 0 && PageDistance.gap(-5) == 0 && PageDistance.overlap(-25) == 20)
         #expect(PageLayout.single.visibleArea(of: 2, croppedBy: 10) == PercentRect(x: 5, y: 10, width: 90, height: 80))
     }
 
@@ -184,4 +188,21 @@ import Testing
         try await Task.sleep(for: .milliseconds(10))
     }
     Issue.record(what, sourceLocation: sourceLocation)
+}
+
+@Suite struct CurrentHeadingTests {
+    /// Above a heading partway down a page, the reader is still in the section before it.
+    @Test func aSectionCarriesOverUntilTheNextHeading() {
+        func section(_ start: Int, _ end: Int, _ offset: Double?, level: Int = 0) -> DocumentSection {
+            var section = DocumentSection(title: "S", startPage: start, endPage: end, level: level)
+            section.startOffset = offset
+            return section
+        }
+        let low = [section(1, 9, nil), section(3, 5, 9, level: 1), section(5, 9, 60, level: 1)]
+        #expect(low.heading(at: 5) == 1)
+        #expect(low.heading(at: 5, offset: 70) == 2)
+        // A heading at the top of its page starts the page.
+        let top = [section(1, 9, nil), section(3, 4, 9, level: 1), section(5, 9, 9, level: 1)]
+        #expect(top.heading(at: 5) == 2)
+    }
 }

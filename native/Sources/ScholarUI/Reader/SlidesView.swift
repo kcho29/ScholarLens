@@ -44,7 +44,6 @@ struct SlidesContent: View {
             .onChange(of: session.navigation?.token, initial: true) {
                 if let page = session.navigation?.page { slides.go(to: page, showing: session.passage) }
             }
-            .windowToolbarFullScreenVisibility(.onHover)
     }
 
     @ViewBuilder private var content: some View {
@@ -71,7 +70,7 @@ struct SlidesContent: View {
                     SlideStrip(slides: slides)
                 }
             }
-            .toolbar { if !slides.isFullScreen { SlidesToolbar(slides: slides) } }
+            .headerTools(of: slides, isShown: !slides.isFullScreen) { SlideHeaderControls(slides: slides) }
             .onContinuousHover { _ in slides.idle.pointerMoved() }
         }
     }
@@ -81,8 +80,7 @@ struct SlidesContent: View {
             .padding(.horizontal, Space.m)
             .padding(.vertical, Space.s)
             .frame(maxWidth: 360)
-            .background(.regularMaterial, in: .rect(cornerRadius: 10))
-            .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(.separator) }
+            .raisedSurface()
             .padding(Space.l)
             .onHover { isOverControls = $0 }
             .onChange(of: isOverControls) { _, isHeld in slides.idle.isHeld = isHeld }

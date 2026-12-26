@@ -93,9 +93,9 @@ private struct SlideCard: View {
                 Image(systemName: "photo").font(.title2)
                 Text("This picture can’t be shown").font(.callout).multilineTextAlignment(.center)
             }
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color.secondaryText)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(.quaternary.opacity(0.5))
+            .background(Color.quietFill, in: .rect(cornerRadius: Radius.control, style: .continuous))
             .help(slide.images[index].name)
             .accessibilityElement(children: .combine)
             .accessibilityLabel("\(label), can’t be shown")
@@ -110,19 +110,32 @@ private struct SlideNotes: View {
     let highlights: SlidesController.Highlights
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Radius.container, style: .continuous)
         VStack(alignment: .leading, spacing: Space.s) {
-            Text("Speaker notes").font(.paneTitle).accessibilityAddTraits(.isHeader)
+            HStack(spacing: Space.xs) {
+                Image(systemName: "text.alignleft")
+                    .font(.meta)
+                    .foregroundStyle(Color.secondaryText)
+                    .accessibilityHidden(true)
+                Text("Speaker notes")
+                    .font(.paneTitle)
+                    .accessibilityAddTraits(.isHeader)
+            }
             SlideTextView(text: SlideText.notes(notes), highlights: highlights, label: "Speaker notes")
         }
+        .padding(Space.l)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.panel, in: shape)
+        .overlay { shape.strokeBorder(Color.border).allowsHitTesting(false) }
     }
 }
 
 private extension View {
     func slidePaper() -> some View {
-        background(Color(nsColor: .textBackgroundColor))
-            .overlay { Rectangle().strokeBorder(.primary.opacity(0.08)) }
-            .compositingGroup()
-            .shadow(color: .black.opacity(0.18), radius: 8, y: 2)
+        let shape = RoundedRectangle(cornerRadius: Radius.container, style: .continuous)
+        return clipShape(shape)
+            .background(Color.sheet, in: shape)
+            .overlay { shape.strokeBorder(Color.border).allowsHitTesting(false) }
+            .elevation(.low)
     }
 }

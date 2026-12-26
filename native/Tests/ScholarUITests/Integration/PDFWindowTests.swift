@@ -19,6 +19,8 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
         w.app.open(deck)
         #expect(await eventually { !w.views(SlideNSTextView.self).isEmpty })
         await w.wait()
+        #expect(!w.library.library.showsRail)
+        #expect(await w.press("Notes and chat"))
         #expect(w.shows("No notes on presentations") && !w.shows("Select text in the document"))
         let text = try #require(w.views(SlideNSTextView.self).first { $0.string.contains("Alpha") })
         w.window.makeFirstResponder(text)
@@ -33,6 +35,21 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
         for key in ["1", "l", "e"] { await w.key(key, [.command, .control]) }
         #expect(w.annotations.isEmpty && w.chat.calls.isEmpty)
         w.snapshot("window-slides-notes")
+        await w.close()
+    }
+
+    @Test func theReadingMapNavigatesAndReturnsWithoutReplacingThePDFView() async throws {
+        let w = try await WholeWindowHost(size: .init(width: 900, height: 560))
+        let session = try await w.open(w.add(paper(8)))
+        let original = try #require(w.pdfView)
+        let map = try #require(AccessibleNode(w.host).all.first { $0.label == "Reading map" })
+        #expect(map.frame.width > 100 && map.frame.height >= 28)
+        let target = w.window.convertPoint(fromScreen: CGPoint(x: map.frame.minX + map.frame.width * 0.69, y: map.frame.midY))
+        await w.click(target)
+        #expect(session.currentPage == 6 && session.commands?.returnPage == 1)
+        #expect(await w.press("Return to page 1"))
+        #expect(session.currentPage == 1 && session.commands?.returnPage == nil)
+        #expect(w.pdfView === original)
         await w.close()
     }
 
@@ -88,6 +105,29 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
         text.clicked(onLink: link, at: at)
         #expect(await eventually { w.session?.currentPage == 5 })
         #expect(w.pdfView?.visiblePages.contains { $0.string?.contains("page 5") == true } == true)
+        await w.close()
+    }
+
+    /// A scan has no text for the rail. Recognizing it changes the stored copy and opens that at the same page.
+    @Test func recognizingAScanGivesTheWholeAppItsText() async throws {
+        let pages = try #require(PDFDocument(url: TestPDF.make(["The first page of an old article", "Attention made recurrent networks faster"], size: CGSize(width: 500, height: 300))))
+        let scan = PDFDocument()
+        for index in 0..<2 { scan.insert(try #require(PDFPage(image: pages.page(at: index)!.thumbnail(of: CGSize(width: 1500, height: 900), for: .mediaBox))), at: index) }
+        let w = try await WholeWindowHost()
+        let file = TestPDF.url()
+        #expect(scan.write(to: file))
+        let document = try await w.add(file)
+        try await w.open(document)
+        #expect(await eventually { w.session?.loading == .ready })
+        #expect(w.session?.text?.hasText == false)
+        w.session?.go(to: 2)
+        let before = try #require(w.session), reader = try #require(before.commands as? PDFReaderController)
+        #expect(reader.needsOCR)
+        reader.runOCR()
+        #expect(await eventually { w.session !== before && w.session?.text?.hasText == true })
+        #expect(w.session?.text?.pages.last?.text.contains("recurrent networks") == true)
+        #expect(w.session?.currentPage == 2)
+        #expect((w.session?.commands as? PDFReaderController)?.needsOCR == false)
         await w.close()
     }
 
@@ -292,8 +332,7 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
         let w = try await WholeWindowHost()
         let first = try await w.add(paper(), name: "First.pdf"), second = try await w.add(paper(), name: "Second.pdf")
         try await w.open(first)
-        let split = try #require(w.views(NSSplitView.self).first)
-        func sidebarIsShown() -> Bool { split.arrangedSubviews.first.map { !split.isSubviewCollapsed($0) && $0.frame.width > 50 && $0.frame.maxX > 50 } ?? false }
+        func sidebarIsShown() -> Bool { w.views(PanelDividerView.self).contains { $0.side == .sidebar && $0.panelWidth > 50 } }
         #expect(sidebarIsShown())
         w.window.makeFirstResponder(w.pdfView)
         await w.key("f", code: 3)

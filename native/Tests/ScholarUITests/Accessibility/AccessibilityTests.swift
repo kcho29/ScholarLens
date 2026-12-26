@@ -54,13 +54,14 @@ import Testing
     @Test func highlightsNameTheirColor() async throws {
         let said = try await nodes("notes").map(\.said)
         #expect(said.contains { $0.contains("Yellow highlight") }, "\(said)")
-        #expect(said.contains("Delete Yellow highlight, page 1"))
+        #expect(said.contains { $0.contains("Yellow highlight") && $0.contains("page 1") })
+        #expect(said.contains("Notebook options"))
     }
 
     /// VoiceOver and the Tab key go through the controls in this order.
     @Test func readerControlsComeInReadingOrder() async throws {
         let labels = try await nodes("pdf").filter { AccessibleNode.controls.contains($0.role) }.map(\.label)
-        let expected = ["Previous page", "Page", "Next page", "Zoom out", "Zoom", "Zoom in", "Find", "Full screen", "Find in document", "Previous match", "Next match", "Done"]
+        let expected = ["Find", "More", "Find in document", "Previous match", "Next match", "Done", "Previous page", "Page", "Next page"]
         #expect(labels.filter(expected.contains) == expected)
     }
 

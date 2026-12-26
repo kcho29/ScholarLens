@@ -47,8 +47,10 @@ public struct AppCommands: Commands {
             item(.findPrevious)
         }
 
-        SidebarCommands()
-        CommandGroup(after: .sidebar) {
+        CommandGroup(replacing: .sidebar) {
+            Button(library.showsSidebar ? "Hide sidebar" : "Show sidebar") { withMotion(.large) { library.showsSidebar.toggle() } }
+                .keyboardShortcut("s", modifiers: [.command, .control])
+                .disabled(app.reader?.isFullScreen == true)
             Menu("Sidebar") {
                 item(.sidebarDocuments)
                 item(.sidebarContents)
@@ -84,6 +86,7 @@ public struct AppCommands: Commands {
             item(.previousPage)
             item(.nextPage)
             item(.goToPage)
+            item(.returnToReading)
             Divider()
             item(.showPassage)
             item(.notesList)
@@ -104,6 +107,8 @@ public struct AppCommands: Commands {
             Divider()
             item(.addNote)
             item(.deleteAnnotation)
+            Divider()
+            item(.deleteAllAnnotations)
         }
 
         CommandMenu("Chat") {

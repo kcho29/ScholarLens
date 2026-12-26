@@ -54,6 +54,15 @@ public struct Presentation: Sendable, Hashable {
             return .init(number: slide.number, text: parts.joined(separator: "\n\n"))
         })
     }
+
+    /// One outline section per slide so the sidebar Contents, Ask slides, and Tutor can target individual slides.
+    public var sections: [DocumentSection] {
+        slides.map { slide in
+            let heading = slide.title?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let label = heading.flatMap { $0.isEmpty ? nil : $0 } ?? "Slide \(slide.number)"
+            return DocumentSection(title: label, startPage: slide.number, endPage: slide.number, level: 0)
+        }
+    }
 }
 
 public enum PresentationError: LocalizedError, Equatable {

@@ -54,7 +54,7 @@ struct ReaderDocumentTests {
             }
             await h.wait(0.3)
             #expect(h.app.reader?.document.id == document.id && h.app.reader?.pageCount == 0, "\(document.name)")
-            #expect(h.railWidth > 0)
+            #expect(h.railWidth == 0, "no empty panel on an unreadable document")
             try h.picture("bad-" + document.name)
             await h.open(good[index % good.count])
         }

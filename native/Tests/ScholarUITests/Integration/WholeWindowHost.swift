@@ -35,7 +35,7 @@ final class WholeWindowHost {
         app = library.app
         await app.load()
         app.updateSettings { $0.provider = .endpoint }
-        host = NSHostingView(rootView: AnyView(RootView().environment(library.app).environment(library.library)))
+        host = ActiveHostingView(rootView: AnyView(RootView().environment(library.app).environment(library.library)))
         host.sizingOptions = []
         host.sceneBridgingOptions = .all
         window = RootWindow(contentRect: CGRect(origin: CGPoint(x: -6000, y: -6000), size: size), styleMask: [.titled, .resizable], backing: .buffered, defer: false)
@@ -205,6 +205,11 @@ final class WholeWindowHost {
         window.effectiveAppearance.performAsCurrentDrawingAppearance { host.cacheDisplay(in: host.bounds, to: bitmap) }
         try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: folder).appendingPathComponent(name + ".png"))
     }
+}
+
+/// `NSHostingView` overrides `acceptsFirstMouse(for:)`, so the swizzle on `NSView` does not reach SwiftUI gestures.
+final class ActiveHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
 final class RootWindow: FrontWindow {

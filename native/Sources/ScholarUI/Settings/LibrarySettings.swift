@@ -53,7 +53,7 @@ struct LibrarySettings: View {
                 }
             }
         }
-        .formStyle(.grouped)
+        .formStyle(.cards)
         .fileImporter(isPresented: $isPicking, allowedContentTypes: [.folder]) { result in
             guard case .success(let folder) = result else { return }
             Task { await webImport.start(folder, into: app) }
