@@ -79,6 +79,68 @@ import Testing
         #expect(try await f.call(1).request.context.contains("two"))
     }
 
+    @Test func aPinnedPageDoesNotFollowTheReaderOrSendTheDraft() async throws {
+        let sections = [DocumentSection(title: "Opening", startPage: 1, endPage: 1, level: 0)]
+        let f = await ChatFixture(), document = await f.add("paper.pdf", ["Alpha", "Beta", " ", "Delta"], sections: sections)
+        let session = await f.open(document), chat = DocumentChat.of(document.id, in: f.app)
+        chat.conversation.draft = "Question in progress"
+        chat.choose([0], in: session)
+        session.currentPage = 2
+        chat.pinPage(in: session)
+        session.currentPage = 3
+        chat.pinPage(in: session) // no text on this page
+        session.currentPage = 4
+        chat.restoreSections(in: session)
+        #expect(session.chatPage == 2 && session.activeSections.isEmpty)
+        #expect(chat.conversation.draft == "Question in progress" && f.chat.calls.isEmpty)
+        chat.ask("What about Delta?", in: session)
+        #expect(try await f.call(0).request.context == "Relevant pages of the document:\n\n[Page 2]\nBeta")
+        try await f.answer(0, "Beta")
+        #expect(await f.eventually { !chat.conversation.reply.isActive })
+        chat.choose([0], in: session)
+        #expect(session.chatPage == nil && session.chatSections == sections)
+        chat.choose([], in: session)
+        #expect(session.chatSections.isEmpty && session.chatPage == nil)
+    }
+
+    @Test func aChosenSlideLeavesOutThePictureOfAnother() async throws {
+        let sections = (1...3).map { DocumentSection(title: "Slide \($0)", startPage: $0, endPage: $0, level: 0) }
+        let f = await ChatFixture(), document = await f.add("deck.pptx", ["one", "two", "three"], sections: sections, kind: .pptx), session = await f.open(document)
+        let chat = DocumentChat.of(document.id, in: f.app)
+        session.renderCurrentPage = { Data([1]) }
+        chat.choose([2], in: session)
+        chat.ask("A?", in: session)
+        let other = try await f.call(0).request
+        #expect(other.image == nil && other.messages.last?.content == "A?")
+        try await f.answer(0, "ok")
+        #expect(await f.eventually { !chat.conversation.reply.isActive })
+
+        // A retry after changing the source decides again.
+        chat.choose([0], in: session)
+        chat.answerAgain(f.app.chats[chat.key]!.last!, in: session)
+        let own = try await f.call(1).request
+        #expect(own.image == Data([1]) && own.messages.last?.content == "Currently viewing Slide 1.\n\nA?")
+    }
+
+    @Test func aPinnedPageReturnsWhenTheDocumentIsOpenedAgain() async throws {
+        let f = await ChatFixture(), document = await f.add("paper.pdf", ["Alpha", "Beta"]), other = await f.add("b.md", ["b"])
+        var session = await f.open(document)
+        let chat = DocumentChat.of(document.id, in: f.app)
+        session.currentPage = 2
+        chat.pinPage(in: session)
+        await f.open(other)
+        session = await f.open(document)
+        #expect(session.chatPage == nil && session.sections.isEmpty)
+        chat.restoreSections(in: session)
+        #expect(session.chatPage == 2)
+
+        chat.choose([], in: session)
+        await f.open(other)
+        session = await f.open(document)
+        chat.restoreSections(in: session)
+        #expect(session.chatPage == nil)
+    }
+
     @Test func twoChatsAnswerAtOnceWhileTheReaderMovesBetweenThem() async throws {
         let f = await ChatFixture(), a = await f.add("a.md", ["Alpha"]), b = await f.add("b.md", ["Beta"])
         let first = DocumentChat.of(a.id, in: f.app), second = DocumentChat.of(b.id, in: f.app)

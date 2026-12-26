@@ -43,7 +43,6 @@ struct ArticleContentView: View {
                 // Its Done button and Escape close the bar only.
                 if !isPresented { article.closeFind() }
             }
-            .windowToolbarFullScreenVisibility(.onHover)
     }
 
     @ViewBuilder private var content: some View {
@@ -67,7 +66,7 @@ struct ArticleContentView: View {
                     .opacity(isReady ? 1 : 0)
                     .overlay { if !isReady { ProgressView("Opening…").controlSize(.small) } }
             }
-            .toolbar { if isReady, !article.isFullScreen { ArticleToolbar(article: article) } }
+            .headerTools(of: article, isShown: isReady && !article.isFullScreen) { ArticleControls(article: article).fixedSize() }
         }
     }
 }

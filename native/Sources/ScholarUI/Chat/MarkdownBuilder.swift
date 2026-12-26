@@ -506,7 +506,7 @@ final class CheckboxCell: NSTextAttachmentCell {
 /// Finds web addresses and page references in plain text.
 @MainActor
 enum LinkFinder {
-    static let pageScheme = "scholarlens-page"
+    nonisolated static let pageScheme = "scholarlens-page"
 
     private static let pattern = try! NSRegularExpression(pattern: #"""
         (?<url>\b(?:https?://|www\.)[^\s<>\u2028]+)

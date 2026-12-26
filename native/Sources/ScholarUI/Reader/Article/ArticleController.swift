@@ -158,10 +158,12 @@ final class ArticleController {
         guard turn == opening, !isClosed else { return }
         self.index = index
         headings = found
+        publishOutline()
         session.pageCount = 1
         session.currentPage = 1
         let position = positions[documentID]
         visible = position..<position
+        updateVisibleHeading(at: position)
         phase = .ready
         run("reader.restore(offset)", ["offset": position])
         located = [:]
@@ -241,6 +243,7 @@ final class ArticleController {
         actions?.remove()
         actions = nil
         if session.commands === self { session.commands = nil }
+        session.onSectionSelect = nil
         session.selection = nil
         session.isFullScreen = false
         canvas.onWindowChange = nil
@@ -272,10 +275,11 @@ final class ArticleController {
     private func handle(_ event: ArticleEvent) {
         guard !isClosed, phase == .ready else { return }
         switch event {
-        case let .scrolled(top, bottom, rects):
+        case let .scrolled(top, bottom, heading, rects):
             let hasMoved = top != visible.lowerBound
             visible = top..<max(top, bottom)
             if hasMoved { schedulePositionSave() }
+            updateVisibleHeading(at: heading)
             selectionRects = rects
             if actions?.isVisible == true { actions?.move(to: rects) }
             paintMatches()
@@ -308,8 +312,26 @@ final class ArticleController {
     }
 
     func go(to heading: ArticleHeading) {
-        run("reader.reveal(start, start + 1, 24, true)", ["start": heading.offset])
+        run("reader.reveal(start, start + 1, 24, true, true)", ["start": heading.offset])
         focusText()
+    }
+
+    private func publishOutline() {
+        guard !headings.isEmpty else { return }
+        let top = headings.map(\.level).min() ?? 1
+        let outline = headings.map { heading in
+            DocumentSection(title: heading.title, startPage: 1, endPage: 1, level: max(0, heading.level - top))
+        }
+        session.setViewerSections(outline) { [weak self] index in
+            guard let self, self.headings.indices.contains(index) else { return }
+            self.go(to: self.headings[index])
+        }
+    }
+
+    private func updateVisibleHeading(at offset: Int) {
+        guard !headings.isEmpty else { return }
+        let active = headings.lastIndex { $0.offset <= offset } ?? 0
+        if session.visibleSection != active { session.visibleSection = active }
     }
 
     func enlargeText() { setTextSize(ArticleTextSize.larger(than: textSize)) }

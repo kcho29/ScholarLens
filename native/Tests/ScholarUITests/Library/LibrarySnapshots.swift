@@ -46,7 +46,18 @@ struct LibrarySnapshots {
         let capture = unsafeBitCast(symbol, to: Capture.self)
         // 8: only this window. 1: without its shadow.
         let image = try #require(capture(.null, 8, UInt32(window.windowNumber), 1)).takeRetainedValue()
-        try #require(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])).write(to: file)
+        var picture = NSBitmapImageRep(cgImage: image)
+        if isBlank(picture), let frame = window.contentView?.superview, let drawn = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) {
+            // Behind a locked screen the window server has nothing to show. The window draws itself, without blurs.
+            frame.cacheDisplay(in: frame.bounds, to: drawn)
+            picture = drawn
+        }
+        try #require(picture.representation(using: .png, properties: [:])).write(to: file)
+    }
+
+    private static func isBlank(_ picture: NSBitmapImageRep) -> Bool {
+        let colors = (1..<24).flatMap { x in (1..<24).map { y in picture.colorAt(x: picture.pixelsWide * x / 24, y: picture.pixelsHigh * y / 24) } }
+        return Set(colors).count == 1
     }
 
     private func filled() throws -> LibraryFixture {
@@ -59,7 +70,7 @@ struct LibrarySnapshots {
             ("Distill: Momentum really works", .web, "p2"), ("Reading notes.md", .markdown, nil), ("glossary.txt", .text, nil), ("syllabus.html", .html, nil),
             ("A very long title about the unreasonable effectiveness of recurrent neural networks in sequence modelling, extended edition.pdf", .pdf, "p1"),
         ]
-        snapshot.documents = names.enumerated().map { Document(id: "d\($0)", name: $1.0, kind: $1.1, projectID: $1.2, addedAt: .now.addingTimeInterval(Double(-$0) * 90000)) }
+        snapshot.documents = names.enumerated().map { Document(id: "d\($0)", name: $1.0, kind: $1.1, projectID: $1.2, addedAt: .now.addingTimeInterval(Double(-$0) * 90000), sourceName: $1.2 == "p2" ? $1.0 : nil) }
         snapshot.readingPositions = ["d0": 6, "d2": 3]
         let store = InMemoryStore(snapshot)
         for (index, document) in snapshot.documents.enumerated() {

@@ -107,12 +107,25 @@ enum PreparedAnswer {
     }
 }
 
-/// The row above a chat, under the tabs: what it is about, and the button that clears it.
-struct ChatHeader<Title: View>: View {
+/// The row above a chat, under the tabs: what it is about, optional controls, and the button that clears it.
+struct ChatHeader<Title: View, Trailing: View>: View {
     let canClear: Bool
     let onClear: () -> Void
     @ViewBuilder let title: Title
+    @ViewBuilder let trailing: Trailing
     @State private var isConfirming = false
+
+    init(
+        canClear: Bool,
+        onClear: @escaping () -> Void,
+        @ViewBuilder title: () -> Title,
+        @ViewBuilder trailing: () -> Trailing = { EmptyView() }
+    ) {
+        self.canClear = canClear
+        self.onClear = onClear
+        self.title = title()
+        self.trailing = trailing()
+    }
 
     var body: some View {
         HStack(spacing: Space.s) {
@@ -121,12 +134,19 @@ struct ChatHeader<Title: View>: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
             Spacer(minLength: 0)
-            Button { isConfirming = true } label: {
-                Label("Clear chat", systemImage: "trash").labelStyle(.iconOnly).foregroundStyle(canClear ? Color.secondaryText : .clear)
+            trailing
+            Menu {
+                Button("Clear chat…", systemImage: "trash", role: .destructive) { isConfirming = true }
+                    .keyboardShortcut("k", modifiers: [.command, .shift])
+            } label: {
+                Label("Chat options", systemImage: "ellipsis").labelStyle(.iconOnly)
             }
+            .menuStyle(.button)
+            .menuIndicator(.hidden)
             .buttonStyle(ToolButtonStyle())
-            .keyboardShortcut("k", modifiers: [.command, .shift])
-            .help("Clear chat (⇧⌘K)")
+            .fixedSize()
+            .accessibilityLabel("Chat options")
+            .help("Chat options")
             .menuAction(.clearChat, isEnabled: canClear) { isConfirming = true }
             .disabled(!canClear)
             .opacity(canClear ? 1 : 0)
@@ -135,7 +155,7 @@ struct ChatHeader<Title: View>: View {
         .padding(.leading, Space.m)
         // The symbol, not the edge of its button, ends where the tabs do.
         .padding(.trailing, Space.xs)
-        .padding(.bottom, Space.s - Space.xxs)
+        .padding(.vertical, Space.s - Space.xxs)
         .confirmationDialog("Clear this chat?", isPresented: $isConfirming) {
             Button("Clear chat", role: .destructive, action: onClear)
         } message: {

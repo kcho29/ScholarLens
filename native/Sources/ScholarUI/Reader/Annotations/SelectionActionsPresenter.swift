@@ -34,6 +34,8 @@ public final class SelectionActionsPresenter {
         move(to: selection)
     }
 
+    var isTyping: Bool { state.input != nil }
+
     /// Follows the selection while the page scrolls or zooms.
     public func move(to selection: [CGRect]) {
         self.selection = selection

@@ -32,7 +32,7 @@ struct ReaderWindowTests {
         }
         for document in [deck, article, pdf, article, deck] {
             await h.open(document)
-            #expect(h.railWidth > 0)
+            #expect(h.railWidth == 0, "an empty notebook leaves the page room")
             #expect(h.window.title == document.shortName)
         }
         #expect(last == nil, "a session that was left is let go")
@@ -158,12 +158,21 @@ struct ReaderWindowTests {
         #expect(h.window.firstResponder === composer, "typing goes on: \(String(describing: h.window.firstResponder))")
 
         // Stepping through the sidebar with the arrow keys goes on past an article.
-        let list = try #require(h.views(NSTableView.self).first)
-        await h.open(deck)
-        h.window.makeFirstResponder(list)
-        await h.open(article)
+        AccessibleNode.turnOn()
+        h.library.readerTab = .documents
+        await h.wait()
+        let deckRow = try #require(AccessibleNode(h.window.contentView!).all.first { $0.role == "AXButton" && $0.label.hasPrefix("deck.pptx,") })
+        let point = h.window.convertPoint(fromScreen: CGPoint(x: deckRow.frame.midX, y: deckRow.frame.midY))
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let click = try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: h.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1))
+            h.window.sendEvent(click)
+        }
+        try #require(await eventually { h.isShowing(deck) })
+        await h.key(String(UnicodeScalar(NSUpArrowFunctionKey)!), 126, [.function, .numericPad])
+        try #require(await eventually { h.isShowing(article) })
         await h.wait(0.4)
-        #expect(h.window.firstResponder === list, "\(String(describing: h.window.firstResponder))")
+        await h.key(String(UnicodeScalar(NSDownArrowFunctionKey)!), 125, [.function, .numericPad])
+        #expect(await eventually { h.isShowing(deck) })
 
         // Coming from the library there is nothing else to type in.
         h.app.closeReader()
@@ -256,8 +265,7 @@ struct ReaderWindowTests {
         let (pdf, deck, article) = try await three(h)
         await h.open(article)
         func sidebar() -> CGFloat {
-            guard let split = h.views(NSSplitView.self).first, let first = split.arrangedSubviews.first else { return -1 }
-            return split.isSubviewCollapsed(first) || first.isHidden ? 0 : first.frame.width
+            h.views(PanelDividerView.self).first { $0.side == .sidebar }?.panelWidth ?? 0
         }
         #expect(sidebar() > 100)
         h.app.reader?.isFullScreen = true

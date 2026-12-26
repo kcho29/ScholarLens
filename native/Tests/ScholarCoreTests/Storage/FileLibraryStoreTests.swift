@@ -59,6 +59,20 @@ import Testing
         #expect(store.fileURL(for: article).pathExtension == "html")
     }
 
+    @Test func projectsFromBeforeDismissedFilesStillLoad() async throws {
+        let old = try JSONDecoder().decode(Project.self, from: Data(#"{"id":"p","name":"Thesis","createdAt":700000000,"folderPath":"/tmp/x"}"#.utf8))
+        #expect(old.folderPath == "/tmp/x" && old.dismissedFiles == nil)
+        try await store.save(old)
+        try folder.write(#"{"createdAt":700000000,"folderPath":"/tmp/x","id":"p","name":"Thesis"}"#, to: "projects/\(FileLibraryStore.filename(for: "p")).json")
+        let loaded = try await reload()
+        #expect(loaded.projects == [old] && loaded.damagedRecords.isEmpty)
+
+        var project = old
+        project.dismissedFiles = [DismissedFile(name: "a.pdf", modifiedAt: date, byteCount: 3), DismissedFile(name: "b.pdf", modifiedAt: date)]
+        try await store.save(project)
+        #expect(try await reload().projects == [project])
+    }
+
     @Test func anEmptyFolderIsAnEmptyLibrary() async throws {
         let saved = try await FileLibraryStore(root: folder.url.appending(path: "not/yet/there")).load()
         #expect(saved.projects.isEmpty && saved.documents.isEmpty)

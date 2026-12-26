@@ -14,11 +14,11 @@ enum Look {
     enum Fonts {
         /// The Mac's own font.
         case system
-        /// The theme's families, for headings and for text. They must be installed: the app does not ship them.
+        /// The theme's families, for headings and for text. The app ships Stone's, in Resources/Fonts.
         case theme
     }
 
-    static let fonts = FontBook.testFolder == nil ? Fonts.system : .theme
+    static let fonts = Fonts.theme
 }
 
 // MARK: Colours
@@ -27,6 +27,15 @@ extension NSColor {
     // Surfaces, from the back to the front. The page is the brightest thing in the window, so what it lies on is darker.
     // Stone's own steps are close together in dark, which is why light and dark take different ones.
 
+    /// The window itself. Floating Astryx panels sit above it in both appearances.
+    static let frame = role("frame", light: \.backgroundMuted, dark: \.backgroundBody)
+    /// Dark-mode PDF and off-thread slide rendering: Stone's dark & light paper and ink.
+    static let darkPDFPaper = fixed(\.backgroundSurface, isDark: true)
+    static let darkPDFInk = fixed(\.textPrimary, isDark: true)
+    static let lightPDFPaper = fixed(\.backgroundSurface, isDark: false)
+    static let lightPDFInk = fixed(\.textPrimary, isDark: false)
+    static let darkSlideMuted = fixed(\.textSecondary, isDark: true)
+    static let lightSlideMuted = fixed(\.textSecondary, isDark: false)
     /// What pages and slides lie on.
     static let desk = role("desk", light: \.backgroundMuted, dark: \.backgroundBody)
     /// The list of documents, and Settings.
@@ -112,6 +121,7 @@ extension NSColor {
 }
 
 extension Color {
+    static let frame = Color(nsColor: .frame)
     static let desk = Color(nsColor: .desk)
     static let sheet = Color(nsColor: .sheet)
     static let sidebar = Color(nsColor: .sidebar)
@@ -177,7 +187,6 @@ enum Radius {
     static let control = Look.sizes.radius.element
     /// Popovers, dialogs, cards, messages. The theme's chat corner, 28, is for wider bubbles than a side panel has.
     static let container = Look.sizes.radius.container
-    // Primary and secondary buttons are capsules, as in Stone.
 }
 
 /// Heights in Mac sizes. The theme's smallest control is the Mac's normal one.
@@ -191,7 +200,7 @@ enum ControlHeight {
 
 /// How far something is above what lies under it.
 enum Elevation {
-    /// A page on the desk, a cover, the chosen tab.
+    /// A page on the desk, a cover, a shell panel, the chosen tab.
     case low
     /// Popovers, and buttons that float over content.
     case medium
@@ -248,6 +257,8 @@ enum Motion {
 
 /// The theme's sizes, brought to the Mac: its body text of 14 points becomes 13, and the rest shrinks with it.
 extension Font {
+    /// Names the place you are in. 24 points.
+    static let placeTitle = FontBook.font(Look.sizes.font.heading1, .heading)
     /// Names a screen, a dialog or an empty pane. 17 points.
     static let screenTitle = FontBook.font(Look.sizes.font.large, .heading)
     /// Names a pane or a group of content. 13 points, bold.

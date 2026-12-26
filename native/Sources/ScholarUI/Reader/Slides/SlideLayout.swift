@@ -83,21 +83,21 @@ struct SlideLayout: Equatable, Sendable {
 
 enum SlideText {
     /// The string is the paragraphs joined by line breaks, which find relies on, or a short remark when there are none.
-    static func body(of slide: Presentation.Slide, fontSize: CGFloat, ink: NSColor = .labelColor, faint: NSColor = .secondaryText) -> NSAttributedString {
+    static func body(of slide: Presentation.Slide, fontSize: CGFloat, ink: NSColor = .primaryText, faint: NSColor = .secondaryText) -> NSAttributedString {
         let style = NSMutableParagraphStyle()
         style.paragraphSpacing = fontSize * 0.45
-        style.lineHeightMultiple = 1.1
+        style.lineHeightMultiple = 1.15
         if slide.isUnreadable || (slide.paragraphs.isEmpty && slide.images.isEmpty) {
             style.alignment = .center
             return NSAttributedString(string: slide.isUnreadable ? slide.text : "(Empty slide)", attributes: [
-                .font: NSFont.systemFont(ofSize: fontSize), .foregroundColor: faint, .paragraphStyle: style,
+                .font: NSFont.text(fontSize), .foregroundColor: faint, .paragraphStyle: style,
             ])
         }
         let title = titleRange(in: slide)
         let result = NSMutableAttributedString()
         for (index, paragraph) in slide.paragraphs.enumerated() {
             let isTitle = title.contains(index)
-            let font = isTitle ? NSFont.systemFont(ofSize: (fontSize * 1.35).rounded(), weight: .semibold) : NSFont.systemFont(ofSize: fontSize)
+            let font = isTitle ? NSFont.heading((fontSize * 1.35).rounded(), .semibold) : NSFont.text(fontSize)
             let end = index < slide.paragraphs.count - 1 ? "\n" : ""
             result.append(NSAttributedString(string: paragraph + end, attributes: [.font: font, .foregroundColor: ink, .paragraphStyle: style]))
         }
@@ -107,8 +107,8 @@ enum SlideText {
     static func notes(_ notes: String) -> NSAttributedString {
         let style = NSMutableParagraphStyle()
         style.paragraphSpacing = 4
-        style.lineHeightMultiple = 1.1
-        return NSAttributedString(string: notes, attributes: [.font: NSFont.preferredFont(forTextStyle: .body), .foregroundColor: NSColor.labelColor, .paragraphStyle: style])
+        style.lineHeightMultiple = 1.25
+        return NSAttributedString(string: notes, attributes: [.font: NSFont.bodyText, .foregroundColor: NSColor.primaryText, .paragraphStyle: style])
     }
 
     static func height(of text: NSAttributedString, width: CGFloat) -> CGFloat {

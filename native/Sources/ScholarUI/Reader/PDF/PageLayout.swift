@@ -32,9 +32,11 @@ enum PageLayout: String, CaseIterable, Sendable {
         return previous >= 1 ? spread(containing: previous, of: count).lowerBound : nil
     }
 
-    /// The part of a page left after cropping `percent`, as shown. Spreads lose their inner margins so
-    /// the text blocks meet; a single page loses its outside margins, half as much at the sides.
-    func visibleArea(of page: Int, croppedBy percent: Double) -> PercentRect {
+    /// The part of a page that shows. Cropping takes `percent` off the outside, half as much at the sides. In a spread
+    /// the pages can also lose `overlap` percent on the side where they meet, which brings their text together.
+    func visibleArea(of page: Int, croppedBy percent: Double, overlap: Double = 0) -> PercentRect {
+        // The cover of a book has nothing beside it.
+        let inner = self == .book && page == 1 ? percent / 2 : overlap
         let isLeft = switch self {
         case .single: false
         case .paired: page % 2 == 1
@@ -42,8 +44,31 @@ enum PageLayout: String, CaseIterable, Sendable {
         }
         return switch self {
         case .single: PercentRect(x: percent / 2, y: percent, width: 100 - percent, height: 100 - percent * 2)
-        case .paired, .book: PercentRect(x: isLeft ? 0 : percent, y: 0, width: 100 - percent, height: 100)
+        case .paired, .book: PercentRect(x: isLeft ? percent / 2 : inner, y: percent, width: 100 - percent / 2 - inner, height: 100 - percent * 2)
         }
+    }
+}
+
+/// How far the two pages of a spread are apart. 0 is the usual gap, more is wider, and less brings them together until they
+/// touch and then hides their inner margins.
+enum PageDistance {
+    static let range: ClosedRange<Double> = -40...20
+    /// Half of the usual gap, in points: PDFKit doubles it.
+    private static let usual: CGFloat = 10
+    private static let touching: Double = -5
+
+    static func valid(_ value: Any?) -> Double {
+        guard let value = value as? Double, range.contains(value) else { return 0 }
+        return value.rounded()
+    }
+
+    static func gap(_ distance: Double) -> CGFloat { max(0, usual * CGFloat(1 + distance / -touching)) }
+    /// Percent of each page's width that is hidden where they meet.
+    static func overlap(_ distance: Double) -> Double { max(0, touching - distance) }
+
+    static func label(_ distance: Double) -> String {
+        let hidden = Int(overlap(distance))
+        return hidden > 0 ? "\(hidden)% closer" : distance == 0 ? "Normal" : distance > 0 ? "Wider" : gap(distance) == 0 ? "Touching" : "Narrower"
     }
 }
 

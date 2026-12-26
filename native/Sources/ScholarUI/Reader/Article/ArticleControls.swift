@@ -13,7 +13,7 @@ struct ArticleControls: View {
                 HStack(spacing: 0) { ArticleTextButtons(article: article) }
                 BarDivider()
                 AnnotationExportButton(session: article.session)
-                Button("Find", systemImage: "magnifyingglass") { article.find.isPresented ? article.closeFind() : article.showFind() }
+                Button { article.find.isPresented ? article.closeFind() : article.showFind() } label: { ToolLabel("Find", "magnifyingglass") }
                     .help("Find in document (⌘F)")
                 Button(article.isFullScreen ? "Exit full screen" : "Full screen", systemImage: article.isFullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") { article.toggleFullScreen() }
                     .help(article.isFullScreen ? "Exit full screen (F or Esc)" : "Full screen (F)")
@@ -27,39 +27,21 @@ struct ArticleControls: View {
     }
 }
 
-/// The same controls in the title bar of the window.
-struct ArticleToolbar: ToolbarContent {
-    let article: ArticleController
-
-    var body: some ToolbarContent {
-        ToolbarItemGroup(placement: .primaryAction) {
-            if let url = article.originalURL {
-                Button("Open original article", systemImage: "safari") { article.openLink(url) }
-                    .help("Open original article" + (article.siteName.map { " at \($0)" } ?? ""))
-            }
-            ArticleContents(article: article).menuIndicator(.hidden)
-        }
-        ToolbarGap()
-        ToolbarItemGroup(placement: .primaryAction) { ArticleTextButtons(article: article) }
-        ToolbarGap()
-        ToolbarItemGroup(placement: .primaryAction) {
-            AnnotationExportButton(session: article.session)
-            Toggle("Find", systemImage: "magnifyingglass", isOn: Binding(get: { article.find.isPresented }, set: { $0 ? article.showFind() : article.closeFind() }))
-                .help("Find in document (⌘F)")
-            Button("Full screen", systemImage: "arrow.up.left.and.arrow.down.right") { article.toggleFullScreen() }
-                .help("Full screen (F)")
-        }
-        ToolbarGap()
-    }
-}
-
 private struct ArticleSource: View {
     let article: ArticleController
 
     var body: some View {
         if let url = article.originalURL {
             HStack(spacing: Space.xs) {
-                Text(article.siteName ?? "").padding(.leading, Space.xs).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+                Image(systemName: "globe")
+                    .font(.meta)
+                    .foregroundStyle(Color.secondaryText)
+                    .accessibilityHidden(true)
+                Text(article.siteName ?? "")
+                    .font(.smallButtonText)
+                    .foregroundStyle(Color.secondaryText)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
                 Button("Open original article", systemImage: "arrow.up.right.square") { article.openLink(url) }
                     .help("Open original article")
             }

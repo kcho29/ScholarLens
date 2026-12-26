@@ -8,29 +8,13 @@ struct SlideControls: View {
         HStack(spacing: 2) {
             SlideNumberControls(slides: slides)
             Spacer(minLength: 0)
-            Button("Find", systemImage: "magnifyingglass") { slides.find.isPresented ? slides.find.close() : slides.showFind() }
+            Button { slides.find.isPresented ? slides.find.close() : slides.showFind() } label: { ToolLabel("Find", "magnifyingglass") }
                 .help("Find in document (⌘F)")
-            Button(slides.isFullScreen ? "Exit full screen" : "Full screen", systemImage: slides.isFullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") { slides.toggleFullScreen() }
+            Button { slides.toggleFullScreen() } label: { ToolLabel(slides.isFullScreen ? "Exit" : "Full screen", slides.isFullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") }
                 .help(slides.isFullScreen ? "Exit full screen (F or Esc)" : "Full screen (F)")
         }
         .labelStyle(.iconOnly)
         .buttonStyle(ToolButtonStyle())
-    }
-}
-
-/// The same controls in the title bar of the window.
-struct SlidesToolbar: ToolbarContent {
-    let slides: SlidesController
-
-    var body: some ToolbarContent {
-        ToolbarItem(placement: .principal) { SlideNumberControls(slides: slides).labelStyle(.iconOnly).buttonStyle(ToolButtonStyle()) }
-        ToolbarItemGroup(placement: .primaryAction) {
-            Toggle("Find", systemImage: "magnifyingglass", isOn: Binding(get: { slides.find.isPresented }, set: { $0 ? slides.showFind() : slides.find.close() }))
-                .help("Find in document (⌘F)")
-            Button("Full screen", systemImage: "arrow.up.left.and.arrow.down.right") { slides.toggleFullScreen() }
-                .help("Full screen (F)")
-        }
-        ToolbarGap()
     }
 }
 
@@ -94,14 +78,24 @@ private struct SlideThumbnail: View {
 
     var body: some View {
         let request = Request(number: number, isDark: colorScheme == .dark)
-        VStack(spacing: 2) {
+        VStack(spacing: Space.xs) {
             ZStack {
-                Color(nsColor: .textBackgroundColor)
+                Color.raised
                 if let image { Image(decorative: image, scale: 2).resizable() }
             }
             .frame(width: 80, height: 45)
-            .border(isCurrent ? Color.brand : Color(nsColor: .separatorColor), width: isCurrent ? 2 : 1)
-            Text("\(number)").font(.caption).foregroundStyle(isCurrent ? .primary : .secondary).monospacedDigit()
+            .clipShape(.rect(cornerRadius: Radius.inner, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: Radius.inner, style: .continuous)
+                    .strokeBorder(isCurrent ? Color.actionFill : .border, lineWidth: isCurrent ? 2 : 1)
+            }
+            Text("\(number)")
+                .font(isCurrent ? .smallButtonText.weight(.semibold) : .meta)
+                .foregroundStyle(isCurrent ? Color.onAction : .secondaryText)
+                .monospacedDigit()
+                .padding(.horizontal, Space.s)
+                .padding(.vertical, 1)
+                .background(isCurrent ? Color.actionFill : .clear, in: Capsule(style: .circular))
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)

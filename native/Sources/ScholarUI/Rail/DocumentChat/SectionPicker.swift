@@ -1,37 +1,98 @@
 import ScholarCore
 import SwiftUI
 
-/// Limits document chat to chosen sections.
+/// Shows exactly which pages the next question will draw on. A selection keeps its scope when the reader moves.
 struct SectionPicker: View {
-    let sections: [DocumentSection]
-    @Binding var chosen: Set<Int>
+    let session: ReaderSession
+    let chat: DocumentChat
     @State private var isOpen = false
 
-    static func title(_ count: Int) -> String {
-        switch count {
-        case 0: "Filter by section"
-        case 1: "1 section selected"
-        default: "\(count) sections selected"
-        }
+    private var title: String {
+        if let page = session.chatPage { return "Page \(page)" }
+        let chosen = session.chatSections
+        if let section = chosen.first, chosen.count == 1 { return section.title }
+        return chosen.isEmpty ? "Whole document" : "\(chosen.count) sections"
     }
 
     var body: some View {
         Button { isOpen.toggle() } label: {
             HStack(spacing: Space.xs) {
-                Label(Self.title(chosen.count), systemImage: "line.3.horizontal.decrease")
-                    .foregroundStyle(chosen.isEmpty ? Color.secondaryText : .linkText)
-                if sections.contains(where: \.isHeuristic) { Text("(detected)").foregroundStyle(SecondaryText()) }
+                Text("Source").font(.meta).foregroundStyle(Color.secondaryText)
+                Text(title).lineLimit(1).truncationMode(.tail)
+                Image(systemName: "chevron.down").font(.meta).accessibilityHidden(true)
             }
-            .font(.meta)
-            .lineLimit(1)
-            // In line with the text above it.
-            .padding(.horizontal, Space.s - Space.xxs)
+            .padding(.horizontal, Space.xs)
         }
-        .buttonStyle(ToolButtonStyle(isOn: !chosen.isEmpty))
+        .buttonStyle(ToolButtonStyle())
+        .accessibilityLabel("Source, \(title)")
         .keyboardShortcut("l", modifiers: [.command, .option])
-        .help("Choose the sections to ask about (⌥⌘L)")
+        .help("Choose a page or sections to ask about (⌥⌘L)")
         .menuAction(.chooseSections) { isOpen.toggle() }
-        .popover(isPresented: $isOpen, arrowEdge: .top) { SectionList(sections: sections, chosen: $chosen) }
+        .popover(isPresented: $isOpen, arrowEdge: .bottom) { sources }
+    }
+
+    private var sources: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: Space.xxs) {
+                option("Whole document", symbol: "doc.text") { chat.choose([], in: session) }
+                if session.document.kind == .pdf, session.hasText(on: session.currentPage) {
+                    option("This page · \(session.currentPage)", symbol: "doc.plaintext") { chat.pinPage(in: session) }
+                }
+                if let index = session.currentSection {
+                    option(session.sections[index].title, symbol: "text.alignleft") { chat.choose([index], in: session) }
+                }
+            }
+            .padding(Space.s)
+            if !session.sections.isEmpty {
+                Hairline()
+                SectionList(sections: session.sections, chosen: Binding(
+                    get: { session.activeSections }, set: { chat.choose($0, in: session) }
+                ))
+            }
+        }
+        .frame(width: 320, alignment: .leading)
+    }
+
+    private func option(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
+        Button {
+            action()
+            isOpen = false
+        } label: {
+            Label(title, systemImage: symbol)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+                .padding(.horizontal, Space.s)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .buttonStyle(ToolButtonStyle())
+    }
+}
+
+/// Both commands only prepare the selected section. Asking a question and starting a lesson are separate actions.
+struct SectionActions: View {
+    @Environment(AppModel.self) private var app
+    let session: ReaderSession
+    let index: Int
+
+    var body: some View {
+        if session.sections.indices.contains(index) {
+            let section = session.sections[index]
+            Button("Go to section", systemImage: "arrow.right") { session.go(toSection: index) }
+            if session.text?.pages.contains(where: { section.startPage <= $0.number && $0.number <= section.endPage && $0.text.contains { !$0.isWhitespace } }) == true {
+                Divider()
+                Button("Ask about this section", systemImage: "bubble.left") {
+                    DocumentChat.of(session.document.id, in: app).choose([index], in: session)
+                    session.reveal(.document)
+                }
+                let tutor = app.tutorSessions[session.document.id]
+                if tutor?.isUnderWay != true && tutor?.isCompleted != true {
+                    Button("Study this section", systemImage: "graduationcap") {
+                        session.tutorSetup.sections = [index]
+                        session.reveal(.tutor)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -53,7 +114,7 @@ struct SectionList: View {
                                 Text(Self.pages(of: section)).foregroundStyle(.secondary).monospacedDigit()
                             }
                         }
-                        .toggleStyle(.checkbox)
+                        .toggleStyle(TickStyle())
                         .padding(.leading, CGFloat(min(max(section.level, 0), 5)) * Space.m)
                     }
                 }
@@ -63,11 +124,17 @@ struct SectionList: View {
             .frame(maxHeight: 320)
             .fixedSize(horizontal: false, vertical: sections.count < 12)
             Hairline()
-            Button("Clear selection") { chosen = [] }
-                .buttonStyle(SecondaryButtonStyle())
-                .disabled(chosen.isEmpty)
-                .controlSize(.small)
-                .padding(Space.s)
+            HStack {
+                if sections.contains(where: \.isHeuristic) {
+                    Text("Detected headings").font(.meta).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("Clear selection") { chosen = [] }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .disabled(chosen.isEmpty)
+                    .controlSize(.small)
+            }
+            .padding(Space.s)
         }
         .frame(width: 320)
     }

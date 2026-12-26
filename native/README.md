@@ -56,6 +56,24 @@ Choose where answers come from in Settings › Models.
 - **Gemini.** Needs a key from [Google AI Studio](https://aistudio.google.com/apikey). Your questions, and the parts of
   your documents they need, are sent to Google.
 
+## Reading a paper
+
+**Continue reading** opens a paper at its saved page. The name filter narrows the current library view. Quick Open
+searches across the library, including passages and commands.
+
+In a PDF, the strip under the paper shows the visible pages and the pages you marked. Point along the strip to preview a
+heading or a note, then click to jump. The marked pages menu lists the individual passages. If you follow a note,
+a page reference or a search result, **Back to p.** returns to your original place. Choose the × beside it to stay.
+Turning a page normally does not start a new return point.
+
+In **Contents**, open a heading’s context menu to ask about that section or study it. You can also choose **Source**
+in document chat to pin the current page or choose several sections. A pinned page stays selected when you move to
+another page. **Whole document** lets the app look for relevant pages again. Sections use the page ranges in the
+outline, so sections that start on the same page can share text. Choosing a source does not send a question.
+
+On smaller windows the outline and notes take turns sharing space with the paper. Widening the window restores the
+panels you had open. Drag either divider to resize it, or double-click to reset it.
+
 ## Shortcuts
 
 All of these except F and the plain arrows are also in the menu bar, dimmed when they do not apply.
@@ -67,6 +85,8 @@ All of these except F and the plain arrows are also in the menu bar, dimmed when
 | Open folder as project | ⇧⌘O | Zoom in, zoom out, actual size | ⌘+ ⌘− ⌘0 |
 | New project | ⇧⌘N | Fit width, fit page | ⌘9 ⌥⌘9 |
 | Quick open | ⌘K | Single page, two pages, book | ⌘1 ⌘2 ⌘3 |
+| Filter documents | ⌘F | Return to your place in a PDF | ⌃⌘B |
+| Show or hide sidebar | ⌃⌘S | Show or hide notes and chat | ⌃⌘I |
 | Open the selected document | ⌘↓ | Find, next, previous | ⌘F ⌘G ⇧⌘G |
 | Quick Look | ⌘Y | Full screen | F, and Esc to leave |
 | Rescan folder | ⌘R | Back to library | ⌘[ |
@@ -78,7 +98,7 @@ All of these except F and the plain arrows are also in the menu bar, dimmed when
 | Comment | ⌃⌘N | Notes, document, project, tutor | ⌥⌘1 to ⌥⌘4 |
 | Define | ⌃⌘L | Stop answering | ⌘. |
 | Explain | ⌃⌘E | Clear chat | ⇧⌘K |
-| Cross-reference | ⌃⌘R | Choose sections | ⌥⌘L |
+| Cross-reference | ⌃⌘R | Choose a page or sections | ⌥⌘L |
 | Add a note to the page | ⌃⌘M | Quote in your reply | ⌘' |
 | Show on page | ⌘J | Back to the list of notes | ⌥⌘[ |
 | Delete annotation | ⌥⌘⌫ | End tutor session | ⌥⌘. |
@@ -87,14 +107,14 @@ All of these except F and the plain arrows are also in the menu bar, dimmed when
 
 ```sh
 cd native
-swift test
+scripts/test.sh
 ```
 
 These use temporary folders and no network. A few more run only when asked:
 
 | What | Command |
 |---|---|
-| Clicks, keys and drops in the library. Run `scripts/bundle.sh` first. | `SCHOLAR_INTERACTION=1 swift test --filter LibraryInteractionTests` |
+| Clicks, keys and drops in the library. Run `scripts/bundle.sh` first. | `SCHOLAR_INTERACTION=1 scripts/test.sh "InteractionTests|ReaderDocumentTests|ReaderWindowTests"` |
 | The login keychain, with an entry of its own | `SCHOLARLENS_KEYCHAIN_TESTS=1 swift test --filter FileLibraryStoreTests` |
 | The real engine and a model. Uses the network. | `SCHOLARLENS_HOME=$(mktemp -d) SCHOLARLENS_LIVE_MODEL=/path/to/model.gguf swift test --filter LiveEngineTests` |
 | Search over 500 documents | `SCHOLAR_BENCHMARK=1 swift test -c release -Xswiftc -enable-testing --filter SearchBenchmark` |

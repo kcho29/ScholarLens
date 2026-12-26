@@ -9,21 +9,30 @@ struct SettingsView: View {
 
     private static func height(of tab: SettingsEditor.Tab) -> CGFloat {
         switch tab {
-        case .general: 280
-        case .models: 580
-        case .library: 440
+        case .general: 380
+        case .models: 640
+        case .library: 520
         }
     }
 
     var body: some View {
         @Bindable var editor = app.settingsEditor
-        TabView(selection: $editor.tab) {
-            Tab("General", systemImage: "gearshape", value: SettingsEditor.Tab.general) { GeneralSettings() }
-            Tab("Models", systemImage: "cpu", value: SettingsEditor.Tab.models) { ModelSettings() }
-            Tab("Library", systemImage: "books.vertical", value: SettingsEditor.Tab.library) { LibrarySettings() }
+        VStack(spacing: 0) {
+            Text("Settings").font(.paneTitle).frame(maxWidth: .infinity).frame(height: 40).background { Color.clear.movesWindow() }
+            PaneTabs(label: "Settings", items: [.init("General", SettingsEditor.Tab.general), .init("Models", .models), .init("Library", .library)], selection: $editor.tab)
+                .frame(width: 320)
+                .padding(.bottom, Space.xs)
+            Group {
+                switch editor.tab {
+                case .general: GeneralSettings()
+                case .models: ModelSettings()
+                case .library: LibrarySettings()
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .scrollContentBackground(.hidden)
-        .background(Color.sheet)
+        .background(Color.frame)
+        .ignoresSafeArea(.container, edges: .top)
         .tint(.brand)
         .frame(width: 560, height: height ?? Self.height(of: editor.tab))
         .background(WindowObserver(onActivate: refresh, onLeave: editor.commit, onClose: editor.windowClosed))
@@ -92,7 +101,7 @@ struct Caption: View {
             if isError { Image(systemName: "exclamationmark.triangle").accessibilityLabel("Problem") }
             Text(text)
         }
-            .font(.callout)
+            .font(.meta)
             .foregroundStyle(isError ? AnyShapeStyle(ErrorText()) : AnyShapeStyle(SecondaryText()))
             .fixedSize(horizontal: false, vertical: true)
             .textSelection(.enabled)

@@ -2,6 +2,42 @@ import CoreGraphics
 import Foundation
 import ScholarCore
 
+enum DocumentFilter: String, CaseIterable, Identifiable {
+    case all, pdf, slides, web, notes
+
+    var id: Self { self }
+
+    var label: String {
+        switch self {
+        case .all: "All"
+        case .pdf: "PDFs"
+        case .slides: "Slides"
+        case .web: "Web"
+        case .notes: "Notes"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .all: "square.grid.2x2"
+        case .pdf: "doc.richtext"
+        case .slides: "rectangle.on.rectangle"
+        case .web: "globe"
+        case .notes: "text.document"
+        }
+    }
+
+    func matches(_ kind: DocumentKind) -> Bool {
+        switch self {
+        case .all: true
+        case .pdf: kind == .pdf
+        case .slides: kind == .pptx
+        case .web: kind == .web || kind == .html
+        case .notes: kind == .markdown || kind == .text
+        }
+    }
+}
+
 enum LibraryScope: Hashable {
     case all, recent, unfiled
     case project(String)
@@ -93,10 +129,10 @@ struct LibraryRow: Identifiable, Equatable {
         return pageCount.map { "\($0) \($0 == 1 ? (document.kind == .pptx ? "slide" : "page") : (document.kind == .pptx ? "slides" : "pages"))" } ?? document.kind.label
     }
 
-    /// Every word must appear in the name, the project, or an article's author or site.
+    /// Every word must appear in the name, project, format, or an article's author or site.
     func matches(_ words: [Substring]) -> Bool {
         words.allSatisfy { word in
-            [document.name, projectName, document.article?.byline, document.article?.siteName]
+            [document.name, projectName, document.kind.label, document.kind.shortBadge, document.article?.byline, document.article?.siteName]
                 .contains { $0?.localizedStandardContains(word) == true }
         }
     }

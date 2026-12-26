@@ -64,6 +64,7 @@ final class SlidesController {
     private func finishOpening(_ deck: SlideDeck) {
         self.deck = deck
         session.pageCount = deck.slides.count
+        session.setViewerSections(Presentation(slides: deck.slides).sections)
         phase = .ready
         guard !deck.slides.isEmpty else { return }
         session.currentPage = min(max(1, pendingPage ?? session.currentPage), deck.slides.count)
@@ -76,7 +77,10 @@ final class SlidesController {
             guard let page = self?.session.currentPage else { return nil }
             return await artist.png(ofSlide: page)
         }
-        session.thumbnail = { await thumbnailArtist.thumbnail(ofSlide: $0, pixelWidth: 240, isDark: false) }
+        session.thumbnail = {
+            let isDark = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            return await thumbnailArtist.thumbnail(ofSlide: $0, pixelWidth: 240, isDark: isDark)
+        }
         find.attach(worker: SlideSearch(slides: deck.slides), pageCount: deck.slides.count)
         pointOut(pendingPassage)
         pendingPassage = nil

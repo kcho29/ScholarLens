@@ -215,6 +215,10 @@ import Testing
         let document = Document(id: "c", name: "a.pdf", kind: .pdf), url = try TestPDF.numbered(2)
         let cover = try #require(await CoverStore.shared.cover(of: document, at: url))
         #expect(cover.width == 260 && cover.height > 260)
+        let second = try #require(await CoverStore.shared.cover(of: document, at: url, page: 2))
+        #expect(second !== cover)
+        #expect(await CoverStore.shared.cover(of: document, at: url, page: 1) === cover)
+        #expect(await CoverStore.shared.cover(of: document, at: url, page: 3) == nil)
         let broken = FileManager.default.temporaryDirectory.appending(path: "ScholarLensTests-" + UUID().uuidString + ".pdf")
         try Data("not a pdf".utf8).write(to: broken)
         defer { try? FileManager.default.removeItem(at: broken) }

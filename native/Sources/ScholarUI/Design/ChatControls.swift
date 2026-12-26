@@ -132,7 +132,7 @@ struct ComposerSurface: ViewModifier {
 
 /// The bar beside words that are quoted.
 struct QuoteBar: View {
-    static let width: CGFloat = 2
+    nonisolated static let width: CGFloat = 2
 
     var body: some View { Capsule().fill(Color.faintMark).frame(width: Self.width).accessibilityHidden(true) }
 }

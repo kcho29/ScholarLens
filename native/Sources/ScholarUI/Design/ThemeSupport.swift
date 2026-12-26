@@ -223,20 +223,11 @@ enum FontBook {
     /// The Mac's body text is 13 points.
     static func macSize(_ size: CGFloat) -> CGFloat { (size * 13 / Look.sizes.font.body.size).rounded() }
 
-    /// A folder of the theme's fonts, for pictures that compare them: `SCHOLARLENS_THEME_FONTS=…/themes/stone/fonts`.
-    /// The files are WOFF2, which macOS reads. Never in a release.
-    static let testFolder: URL? = {
-        #if DEBUG
-        guard let path = ProcessInfo.processInfo.environment["SCHOLARLENS_THEME_FONTS"], !path.isEmpty else { return nil }
-        let folder = URL(filePath: path, directoryHint: .isDirectory)
-        // The files for other scripts use the same font names, and the last one registered would win.
-        for name in (try? FileManager.default.contentsOfDirectory(atPath: path)) ?? [] where name.contains(/-latin-\d+-normal/) {
-            CTFontManagerRegisterFontsForURL(folder.appending(path: name) as CFURL, .process, nil)
+    /// Makes the shipped families known to this process. The files are WOFF2, which macOS reads.
+    private static let shipped: Void = {
+        for file in Bundle.module.urls(forResourcesWithExtension: "woff2", subdirectory: "Fonts") ?? [] {
+            CTFontManagerRegisterFontsForURL(file as CFURL, .process, nil)
         }
-        return folder
-        #else
-        return nil
-        #endif
     }()
 
     static func font(_ style: TypeStyleTokens, _ family: Family) -> Font {
@@ -266,7 +257,7 @@ enum FontBook {
     /// The first of the theme's families, if this Mac has it. The rest of the list is for the web. A web font can carry the
     /// name of the lightest face, "Figtree Light", for the whole family.
     private static func firstInstalled(_ families: [String]) -> String? {
-        _ = testFolder
+        _ = shipped
         guard let wanted = families.first else { return nil }
         let names = CTFontManagerCopyAvailableFontFamilyNames() as? [String] ?? []
         return names.first { $0 == wanted } ?? names.first { $0.hasPrefix(wanted + " ") }

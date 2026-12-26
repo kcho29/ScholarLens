@@ -17,11 +17,14 @@ struct ToolButtonStyle: ButtonStyle {
         var body: some View {
             let shape = RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
             configuration.label
-                .foregroundStyle(!isEnabled ? Color.disabledText : isOn ? .linkText : .primaryText)
+                .foregroundStyle(!isEnabled ? Color.disabledText : .primaryText)
                 .frame(minWidth: minWidth, minHeight: ControlHeight.regular)
                 // Two fills, so that a tool that is on still answers to the pointer.
                 .background(overlay, in: shape)
-                .background(isOn && isEnabled ? Color.selectionTint : .clear, in: shape)
+                .background(isOn && isEnabled ? Color.quietFill : .clear, in: shape)
+                .overlay {
+                    if isOn && isEnabled { shape.strokeBorder(Color.controlBorder).allowsHitTesting(false) }
+                }
                 .contentShape(.rect)
                 .contentShape(.focusEffect, shape)
                 .onHover { isHovering = $0 }

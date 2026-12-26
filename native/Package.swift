@@ -27,7 +27,8 @@ let package = Package(
                 .product(name: "Markdown", package: "swift-markdown"),
                 .product(name: "SwiftMath", package: "SwiftMath"),
                 .product(name: "Astryx", package: "Astryx"),
-            ]
+            ],
+            resources: [.copy("Resources/Fonts")]
         ),
         .executableTarget(name: "ScholarLens", dependencies: ["ScholarCore", "ScholarUI"]),
         .testTarget(name: "ScholarCoreTests", dependencies: ["ScholarCore"]),

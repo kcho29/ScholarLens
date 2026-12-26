@@ -22,7 +22,11 @@ private struct DocumentChatContent: View {
     var body: some View {
         VStack(spacing: 0) {
             ChatHeader(canClear: !messages.isEmpty, onClear: chat.clear) {
-                Text(model.documents.first { $0.id == chat.documentID }?.shortName ?? session.document.shortName)
+                if session.document.kind.isPaginated, (!session.sections.isEmpty || session.pageCount > 1 && session.text?.hasText == true) {
+                    SectionPicker(session: session, chat: chat)
+                } else {
+                    Text(session.document.kind == .web ? "This article" : session.document.kind == .pptx ? "Slides" : "This document")
+                }
             }
             Hairline()
             TranscriptView(
@@ -35,6 +39,8 @@ private struct DocumentChatContent: View {
             composer
         }
         .onChange(of: session.sections, initial: true) { chat.restoreSections(in: session) }
+        // A pinned page waits for the text, and a document without an outline never changes its sections.
+        .onChange(of: session.text != nil) { chat.restoreSections(in: session) }
     }
 
     /// Questions that suit any document.
@@ -42,23 +48,20 @@ private struct DocumentChatContent: View {
 
     private var canAsk: Bool { session.text?.hasText == true && model.modelManager.readiness == .ready }
 
-    private var sectionPicker: AnyView? {
-        guard !session.sections.isEmpty else { return nil }
-        return AnyView(SectionPicker(sections: session.sections, chosen: Binding(get: { session.activeSections }, set: { chat.choose($0, in: session) })))
-    }
-
     private var composer: some View {
         @Bindable var conversation = chat.conversation
         return RequiresModel {
             if session.text != nil { UnansweredRow(messages: messages, reply: reply) { chat.answerLast(in: session) } }
             ComposerView(
-                text: $conversation.draft, quote: $session.pendingQuote, placeholder: placeholder, isAnswering: reply.isActive, isEnabled: session.text != nil, accessory: sectionPicker,
+                text: $conversation.draft, quote: $session.pendingQuote, placeholder: placeholder, isAnswering: reply.isActive, isEnabled: session.text != nil,
                 onSend: { chat.ask($0, in: session) }, onStop: reply.stop
             )
         }
     }
 
     private var placeholder: String {
+        if let page = session.chatPage { return "Ask about page \(page)…" }
+        if !session.activeSections.isEmpty { return session.activeSections.count == 1 ? "Ask about this section…" : "Ask about these sections…" }
         if session.text != nil { return "Ask about this document…" }
         if case .failed = session.loading { return "This document can’t be asked about" }
         return "Reading the document…"
@@ -71,7 +74,7 @@ private struct DocumentChatContent: View {
                     ? "This document has no readable text, so answers can’t use what it says."
                     : "This document has no readable text. A picture of the page you are on is sent instead, for models that can see."
             }
-            let chosen = session.activeSections.compactMap { session.sections.indices.contains($0) ? session.sections[$0] : nil }
+            let chosen = session.chatSections
             let isEmpty = !chosen.isEmpty && !DocumentText(pages: text.pages.filter { page in chosen.contains { $0.startPage <= page.number && page.number <= $0.endPage } }).hasText
             return isEmpty ? "The chosen sections have no text for the assistant, so the rest of the document is used." : nil
         }

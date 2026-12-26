@@ -162,7 +162,12 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
         let session = try await w.open(first)
         session.railTab = .document
         await w.wait()
-        func stepsAreEnabled() -> Bool { w.views(NSSegmentedControl.self).contains { $0.segmentCount == 2 && $0.isEnabled && $0.isEnabled(forSegment: 0) && $0.isEnabled(forSegment: 1) } }
+        func stepsAreEnabled() -> Bool {
+            ["Previous match", "Next match"].allSatisfy { label in
+                guard let control = w.control(label) else { return false }
+                return AccessibleNode(control).isEnabled
+            }
+        }
         // From the panel's own field.
         let composer = try #require(w.views(ComposerTextView.self).first)
         w.window.makeFirstResponder(composer)
@@ -328,6 +333,7 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
         let rect = PercentRect(x: 11, y: 10, width: 20, height: 2)
         w.app.setAnnotations([Annotation(kind: .highlight, page: 1, text: "elsewhere", rects: [rect])], for: other.id)
         let session = try await w.open(document)
+        #expect(await w.press("Notes and chat"))
         #expect(w.shows("No annotations yet"))
         w.app.setAnnotations([
             Annotation(id: "1", kind: .highlight, page: 55, text: "far away", rects: [rect]),
@@ -338,8 +344,8 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
         await w.wait()
         let texts = w.texts()
         for text in ["4 annotations", "Yellow highlight", "Note", "Margin note", "Define", "far away", "near", "mine", "a box", "term", "2 messages"] { #expect(texts.contains { $0.contains(text) }, "\(text)") }
-        let order = ["far away", "near", "a box", "term"].compactMap { text in texts.firstIndex { $0.contains(text) } }
-        #expect(order == order.sorted())
+        let order = ["near", "a box", "term", "far away"].compactMap { text in texts.firstIndex { $0.contains(text) } }
+        #expect(order.count == 4 && order == order.sorted())
 
         session.showAnnotation(w.annotations[0])
         await w.wait(0.6)
@@ -366,10 +372,15 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
 
         session.activeAnnotationID = nil
         await w.wait()
-        await w.press("Delete all annotations…")
+        w.library.library.isWindowActive = true
+        let menu = CommandCenter(app: w.app, library: w.library.library)
+        #expect(w.control("Delete all annotations…") == nil && menu.isEnabled(.deleteAllAnnotations))
+        menu.run(.deleteAllAnnotations)
+        await w.wait()
         #expect(await w.answerDialog("Cancel"))
         #expect(w.annotations.count == 4)
-        await w.press("Delete all annotations…")
+        menu.run(.deleteAllAnnotations)
+        await w.wait()
         #expect(await w.answerDialog("Delete all"))
         #expect(w.annotations.isEmpty)
         #expect(await w.saved(document.id).isEmpty)
@@ -386,10 +397,16 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
         #expect(w.shows("Ask questions about this document") && !w.shows("full text"))
         w.app.setChat([ChatMessage(role: .user, content: "Hello")], for: key)
         await w.wait()
-        await w.press("Clear chat")
+        w.library.library.isWindowActive = true
+        let commands = CommandCenter(app: w.app, library: w.library.library)
+        let menuLabels = AccessibleNode(w.host).all.map(\.label)
+        #expect(menuLabels.contains("Chat options") && commands.isEnabled(.clearChat), "\(menuLabels)")
+        commands.run(.clearChat)
+        await w.wait()
         #expect(await w.answerDialog("Cancel"))
         #expect(w.app.chats[key]?.count == 1)
-        await w.press("Clear chat")
+        commands.run(.clearChat)
+        await w.wait()
         #expect(await w.answerDialog("Clear chat"))
         #expect(w.app.chats[key]?.isEmpty ?? true)
         await w.app.flush()
@@ -406,8 +423,9 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
         let session = try await w.open(w.add(paper(), project: project))
         session.railTab = .project
         await w.wait()
-        #expect(w.shows("Ask questions about your documents") && w.shows("1 documents"))
-        #expect(w.views(NSButton.self).contains { $0.title.contains("Searching in “Papers”") } || w.shows("Searching in “Papers”"))
+        #expect(w.shows("Ask questions about your documents") && w.shows("1 document"))
+        let scopeLabels = AccessibleNode(w.host).all.map(\.label)
+        #expect(scopeLabels.contains("Searching in “Papers”"), "\(scopeLabels)")
         await w.close()
         let loose = try #require(w.app.documents.first { $0.name == "Loose.pdf" })
         let again = try await WholeWindowHost()
@@ -497,7 +515,7 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
         let session = try await w.open(w.add(long))
         session.railTab = .tutor
         await w.wait()
-        for text in ["Pages", "Depth", "Learning goal", "Leave blank for the entire document.", "Tests understanding"] { #expect(w.shows(text), "\(text)") }
+        for text in ["Pages", "Depth", "Learning goal", "Leave blank for the whole document.", "Explain why ideas work and how they relate."] { #expect(w.shows(text), "\(text)") }
         #expect(await w.press("Start session"))
         #expect(await eventually { w.shows("What do you know?") })
         await w.wait()
@@ -523,7 +541,7 @@ extension WholeWindow { @MainActor @Suite(.serialized, .timeLimit(.minutes(5))) 
         #expect(shown.contains("What do you know?"))
         session.tutorSetup.goal = "exam"
         #expect(await w.press("New session"))
-        #expect(w.shows("Leave blank for the entire document.") && session.tutorSetup.goal.isEmpty)
+        #expect(w.shows("Leave blank for the whole document.") && session.tutorSetup.goal.isEmpty)
         await w.close()
     }
 

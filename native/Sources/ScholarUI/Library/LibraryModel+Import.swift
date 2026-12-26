@@ -8,6 +8,8 @@ extension LibraryModel {
         var projectID: String?
         /// Set when the file belongs to the folder the project mirrors.
         var scanned: ScannedFile?
+        /// The project's folder revision when it was scanned.
+        var revision = 0
     }
 
     private struct FileProblem: LocalizedError {
@@ -131,8 +133,7 @@ extension LibraryModel {
                 report.wasCancelled = true
                 continue
             }
-            // Files of a folder go with its project.
-            if app.clearings != clearing || job.scanned != nil && project(job.projectID) == nil { continue }
+            if app.clearings != clearing || !isWanted(job) { continue }
             let name = job.url.lastPathComponent
             guard let kind = DocumentKind(filename: name) else {
                 report.unsupported.append(name)
@@ -151,6 +152,8 @@ extension LibraryModel {
                 document.name = uniqueName(name, in: projectID)
                 guard app.clearings == clearing else { continue }
                 try await save(document, data: data)
+                // The folder was changed or unlinked while the file was being written.
+                if !isWanted(job), let saved = self.document(document.id) { detach([saved]) }
                 idsBySize[Int64(data.count), default: []].append(document.id)
                 report.addedIDs.append(document.id)
             } catch {
@@ -158,6 +161,12 @@ extension LibraryModel {
             }
         }
         return report
+    }
+
+    /// Files of a folder go with its project, for as long as the project mirrors that folder.
+    private func isWanted(_ job: Job) -> Bool {
+        guard job.scanned != nil else { return true }
+        return project(job.projectID)?.folderPath != nil && job.projectID.map { folderRevisions[$0, default: 0] } == job.revision
     }
 
     private nonisolated static func read(_ url: URL) async throws -> Data {
@@ -198,7 +207,7 @@ extension LibraryModel {
         return FileManager.default.fileExists(atPath: url.path(percentEncoded: false), isDirectory: &isDirectory) && isDirectory.boolValue
     }
 
-    private static func path(of folder: URL) -> String {
+    static func path(of folder: URL) -> String {
         let path = folder.standardizedFileURL.path(percentEncoded: false)
         return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
     }
@@ -207,10 +216,13 @@ extension LibraryModel {
         try await Task.detached(priority: .userInitiated) { try FolderScanner.scan(folder) }.value
     }
 
+    func projectMirroring(_ folderPath: String) -> Project? { app.projects.first { $0.folderPath == folderPath } }
+
     private func importScanned(_ files: [ScannedFile], into projectID: String, since clearing: Int) async -> ImportReport {
         guard !files.isEmpty else { return ImportReport() }
         // Two identical files in a folder are both wanted: skipping one would report it on every rescan.
-        return await importFiles(files.map { Job(url: $0.url, projectID: projectID, scanned: $0) }, skipsDuplicates: false, since: clearing)
+        let revision = folderRevisions[projectID, default: 0]
+        return await importFiles(files.map { Job(url: $0.url, projectID: projectID, scanned: $0, revision: revision) }, skipsDuplicates: false, since: clearing)
     }
 
     /// Makes a project that mirrors a folder. A folder that is already open is rescanned instead.
@@ -219,19 +231,17 @@ extension LibraryModel {
     private func openFolder(_ folder: URL, since clearing: Int) async {
         guard app.clearings == clearing else { return }
         let folderPath = Self.path(of: folder)
-        if let existing = app.projects.first(where: { $0.folderPath == folderPath }) {
-            app.closeReader()
-            scope = .project(existing.id)
+        if let existing = projectMirroring(folderPath) {
+            show(existing)
             await rescan(existing)
             return
         }
         do {
             let files = try await Self.scan(folder)
             // Two drops of one folder can overlap while it is read.
-            guard app.clearings == clearing, !app.projects.contains(where: { $0.folderPath == folderPath }) else { return }
+            guard app.clearings == clearing, projectMirroring(folderPath) == nil else { return }
             let project = app.addProject(name: folder.lastPathComponent, folderPath: folderPath)
-            app.closeReader()
-            scope = .project(project.id)
+            show(project)
             let report = await importScanned(files, into: project.id, since: clearing)
             if report.needsAttention { present(.importReport(report)) } else { announce(added: report.addedIDs.count) }
         } catch {
@@ -241,21 +251,46 @@ extension LibraryModel {
 
     /// Adds what is new in the folder and asks before removing what is gone from it.
     func rescan(_ project: Project) async {
-        guard let path = project.folderPath, rescanning.insert(project.id).inserted else { return }
+        guard self.project(project.id)?.folderPath != nil, rescanning.insert(project.id).inserted else { return }
         defer { rescanning.remove(project.id) }
+        // Read again when the folder was changed meanwhile.
+        while let current = self.project(project.id), let path = current.folderPath {
+            let revision = folderRevisions[project.id, default: 0]
+            await rescan(current, at: path, revision: revision)
+            if folderRevisions[project.id, default: 0] == revision { break }
+        }
+    }
+
+    private func rescan(_ project: Project, at path: String, revision: Int) async {
         let clearing = app.clearings
+        // False once the project or its folder is no longer the one being read.
+        func isCurrent() -> Bool {
+            app.clearings == clearing && self.project(project.id) != nil && folderRevisions[project.id, default: 0] == revision
+        }
         do {
             let files = try await Self.scan(URL(filePath: path, directoryHint: .isDirectory))
             await factsLoaded()
-            let found = FolderScanner.changes(from: files, existing: app.documents(in: project.id)) { bytes(of: $0.id) }
-            let changes = await followRenames(in: found)
+            guard isCurrent() else { return }
+            let documents = app.documents(in: project.id)
+            let isNew = newlyLinked.contains(project.id)
+            // In a new folder a file with the name of a document may be something else, so only the contents count.
+            let found = isNew
+                ? FolderChanges(added: files, removed: documents)
+                : FolderScanner.changes(from: files, existing: documents, dismissed: self.project(project.id)?.dismissedFiles ?? []) { bytes(of: $0.id) }
+            var changes = await followRenames(in: found, while: isCurrent)
+            guard isCurrent() else { return }
+            if isNew {
+                newlyLinked.remove(project.id)
+                changes.removed = []
+            }
             var report = await importScanned(changes.added, into: project.id, since: clearing)
-            // Its project is gone, and so is everything there was to compare.
-            guard app.clearings == clearing else { return }
-            let updated = await update(changes.changed, failures: &report.failures)
+            guard isCurrent() else { return }
+            forgetDismissed(Set(app.documents(in: project.id).compactMap(\.sourceName)), in: project.id)
+            let updated = await update(changes.changed, failures: &report.failures, while: isCurrent)
+            guard isCurrent() else { return }
             if report.needsAttention { present(.importReport(report)) }
             // Some may have been deleted or moved while files were being added.
-            let removed = changes.removed.compactMap { document($0.id) }.filter { $0.projectID == project.id }
+            let removed = stillMissing(changes.removed, from: project)
             if !removed.isEmpty { present(.removeMissing(removed, project, warning: workLost(with: removed))) }
             var news: [String] = []
             if !report.addedIDs.isEmpty { news.append("Added \(report.addedIDs.count)") }
@@ -265,43 +300,56 @@ extension LibraryModel {
             } else if removed.isEmpty, !report.needsAttention {
                 showNotice(report.wasCancelled ? "Rescan cancelled" : "No changes in the folder")
             }
-        } catch let error as FolderScanError {
-            if case .notFound = error {
+        } catch {
+            guard isCurrent() else { return }
+            if case FolderScanError.notFound = error {
                 present(.locateFolder(project, reason: error.localizedDescription))
             } else {
                 app.errorMessage = error.localizedDescription
             }
-        } catch {
-            app.errorMessage = error.localizedDescription
         }
     }
 
-    /// Points a project at a folder: a new one, or where the old one went.
-    func link(_ project: Project, to folder: URL) async {
+    /// Points a project at a folder: another one, or the same one where it is now. In another one the documents are
+    /// matched by their contents alone, and none is replaced.
+    func link(_ project: Project, to folder: URL, isSameFolder: Bool = false) async {
         guard var current = self.project(project.id) else { return }
-        current.folderPath = Self.path(of: folder)
-        app.update(current)
+        let path = Self.path(of: folder)
+        if let owner = projectMirroring(path), owner.id != current.id { return present(.folderInUse(owner)) }
+        if path != current.folderPath {
+            current.folderPath = path
+            if !isSameFolder {
+                current.dismissedFiles = nil
+                newlyLinked.insert(current.id)
+                detach(app.documents(in: current.id))
+            }
+            app.update(current)
+            folderRevisions[current.id, default: 0] += 1
+        }
         await rescan(current)
     }
 
     /// A file renamed on disk looks like one removed and one added. When the contents match, the document follows
     /// its file and keeps its notes.
-    private func followRenames(in found: FolderChanges) async -> FolderChanges {
+    private func followRenames(in found: FolderChanges, while isCurrent: () -> Bool) async -> FolderChanges {
         guard !found.added.isEmpty, !found.removed.isEmpty else { return found }
         let store = app.services.store
         let renames = await Task.detached(priority: .userInitiated) {
             var files = found.added
             return found.removed.compactMap { document -> (Document, ScannedFile)? in
                 let stored = store.fileURL(for: document).path(percentEncoded: false)
-                guard let index = files.firstIndex(where: {
-                    $0.kind == document.kind && FileManager.default.contentsEqual(atPath: $0.url.path(percentEncoded: false), andPath: stored)
-                }) else { return nil }
+                func isSame(_ file: ScannedFile) -> Bool {
+                    file.kind == document.kind && FileManager.default.contentsEqual(atPath: file.url.path(percentEncoded: false), andPath: stored)
+                }
+                // Of several copies, the one with its own name.
+                guard let index = files.firstIndex(where: { $0.name == document.name && isSame($0) }) ?? files.firstIndex(where: isSame) else { return nil }
                 return (document, files.remove(at: index))
             }
         }.value
+        guard isCurrent() else { return found }
         var changes = found
         for (old, file) in renames {
-            guard var document = document(old.id), document.projectID == old.projectID else { continue }
+            guard var document = document(old.id), document.projectID == old.projectID, document.sourceName == old.sourceName else { continue }
             if document.name == document.sourceName { document.name = file.name }
             document.sourceName = file.name
             document.addedAt = file.modifiedAt
@@ -313,7 +361,7 @@ extension LibraryModel {
     }
 
     /// Reads edited files again. Returns how many really differ: some were only touched.
-    private func update(_ changed: [ChangedFile], failures: inout [ImportReport.Failure]) async -> Int {
+    private func update(_ changed: [ChangedFile], failures: inout [ImportReport.Failure], while isCurrent: () -> Bool) async -> Int {
         var count = 0
         let store = app.services.store
         for change in changed {
@@ -322,7 +370,8 @@ extension LibraryModel {
                 let data = try await Self.read(change.file.url)
                 let isSame = await Task.detached { (try? Data(contentsOf: stored)) == data }.value
                 // Look it up again: it may have been renamed, moved or deleted meanwhile.
-                guard var document = document(change.document.id), document.projectID == change.document.projectID else { continue }
+                guard isCurrent(), var document = document(change.document.id), document.projectID == change.document.projectID,
+                      document.sourceName == change.document.sourceName else { continue }
                 document.addedAt = change.file.modifiedAt
                 if isSame {
                     app.update(document)
@@ -341,7 +390,7 @@ extension LibraryModel {
     }
 
     /// Names the documents that carry someone's own work.
-    private func workLost(with documents: [Document]) -> String {
+    func workLost(with documents: [Document]) -> String {
         let names = documents.filter {
             !app.annotations(for: $0.id).isEmpty || app.chats[.document($0.id)]?.isEmpty == false || app.tutorSessions[$0.id] != nil
         }.map(\.name)

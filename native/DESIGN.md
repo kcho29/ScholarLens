@@ -5,11 +5,17 @@ value below. Another theme is one line there (`Look.theme`), and so are the them
 
 ## Principles
 
-1. The paper comes first. It is the brightest thing in the window; everything around it is quieter.
-2. Calm and dense. Mac sizes, few lines, space instead of boxes.
-3. One look, decided once. Screens name a role, never a value.
-4. A Mac app. SF Symbols, native tables, lists, menus, focus and text selection.
-5. Fast. No work per frame while scrolling, typing or streaming.
+1. Protect reading space. At the minimum window width of 900 points the paper keeps its breathing room even with notes
+   open. Below `RailWidth.threeColumnMinimum` the requested side panel takes priority. The empty notebook starts closed.
+2. Let the content explain the controls. A page on the reading map previews its heading and marks. A note leads back to
+   its passage. A jump away from the text offers a return to the place where the reader started.
+3. Keep the reader’s work distinct from the author’s. Notes and questions lead in Astryx Stone’s Figtree/Montserrat type.
+   Quotes use a serif. Show a saved page or real excerpt where it helps someone pick up a paper again.
+4. Sync every surface — sidebar, floating panels, covers, thumbnails, and the PDF itself — with light and dark mode.
+   Float the sidebar, document, and notebook as rounded Stone panels over the stone frame with gutter grips, and keep
+   highlights, marks, and diagrams hue-true on dark paper.
+5. Preserve native menus, focus, shortcuts, text selection, drag and drop and VoiceOver navigation. Keep expensive
+   operations off the main thread.
 
 ## Colours
 
@@ -40,7 +46,7 @@ The accent is for selection, focus and links only. `linkText` is moved towards t
 
 - `Space`: xxs 2, xs 4, s 8, m 12, l 16, xl 24, xxl 32. Panes have 12 or 16 at the sides; things that belong together, 4 or 8.
 - `Radius`: inner 4 (thumbnails, marks), control 8 (fields, tools, rows, code), container 12 (popovers, cards, messages).
-  Primary and secondary buttons are capsules. A corner inside another is smaller by the gap between them.
+  Buttons use the control radius, or the inner radius at the small size.
 - `.elevation(_:)`: low (radius 4, y 4: pages, covers), medium (6, 4: popovers, floating buttons), high (12, 12: quick open).
   `raisedSurface()` gives fill, edge and shadow at once. `NSShadow(.medium)` does it in AppKit. What does not float has none.
 - `ControlHeight`: small 22, regular 28, large 32, bar 44, statusBar 28.

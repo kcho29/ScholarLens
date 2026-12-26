@@ -71,6 +71,17 @@ import Testing
         #expect(changes.changed.map(\.file.name) == ["edited.txt", "swapped.txt"])
     }
 
+    @Test func dismissedFilesStayAwayUntilTheyChange() throws {
+        try folder.write("1", to: "a.txt")
+        let file = try #require(FolderScanner.scan(folder.url).first)
+        func added(_ dismissed: DismissedFile) -> Bool { !FolderScanner.changes(from: [file], existing: [], dismissed: [dismissed]).added.isEmpty }
+        #expect(!added(.init(name: "a.txt", modifiedAt: file.modifiedAt, byteCount: 1)))
+        #expect(!added(.init(name: "a.txt", modifiedAt: file.modifiedAt)), "its size was not known")
+        #expect(added(.init(name: "a.txt", modifiedAt: file.modifiedAt, byteCount: 2)))
+        #expect(added(.init(name: "a.txt", modifiedAt: file.modifiedAt.addingTimeInterval(-60), byteCount: 1)))
+        #expect(added(.init(name: "b.txt", modifiedAt: file.modifiedAt, byteCount: 1)))
+    }
+
     @Test func namesMatchAcrossUnicodeForms() throws {
         try folder.write("x", to: "Cafe\u{301}.pdf")
         let existing = [Document(name: "Caf\u{e9}.pdf", kind: .pdf, sourceName: "Caf\u{e9}.pdf")]

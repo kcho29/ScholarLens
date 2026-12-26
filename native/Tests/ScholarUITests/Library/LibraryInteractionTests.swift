@@ -13,6 +13,8 @@ struct LibraryInteractionTests {
     private func show(_ f: LibraryFixture) async throws -> NSWindow {
         _ = NSApplication.shared
         await f.library.start()
+        // These tests drive the table with AppKit. The cover grid has its own interactions.
+        f.library.layout = .list
         let view = NSHostingView(rootView: RootView().environment(f.app).environment(f.library))
         view.sceneBridgingOptions = .all
         let window = OffscreenWindow(contentRect: .init(x: -9000, y: -9000, width: 1100, height: 680), styleMask: [.titled, .closable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
@@ -155,6 +157,7 @@ struct LibraryInteractionTests {
         PDFReaderController.sharedZoom = .scale(0.7)
         defer { PDFReaderController.sharedZoom = .fitWidth }
         f.library.open(f.app.documents[0].id)
+        f.library.showsRail = true
         try await settle()
         try await settle()
         let pdf = try #require(all(window.contentView!).compactMap { $0 as? PDFView }.first)
@@ -164,16 +167,17 @@ struct LibraryInteractionTests {
         let page = session.currentPage
         #expect(page == 7 && abs(pdf.scaleFactor - 0.7) < 0.001)
 
-        func splits() -> [NSSplitView] { all(window.contentView!).compactMap { $0 as? NSSplitView } }
-        let sidebar = try #require(splits().first { $0.arrangedSubviews[0].frame.width < 520 })
-        func divider() -> RailDividerView? { all(window.contentView!).compactMap { $0 as? RailDividerView }.first }
-        func drag(to width: CGFloat) throws {
-            let handle = try #require(divider())
+        func divider(_ side: PanelDivider.Side) -> PanelDividerView? {
+            all(window.contentView!).compactMap { $0 as? PanelDividerView }.first { $0.side == side }
+        }
+        func drag(_ side: PanelDivider.Side, to width: CGFloat) throws {
+            let handle = try #require(divider(side))
             for x in [1.0, 8] {
                 let point = window.contentView!.superview!.convert(handle.convert(NSPoint(x: x, y: 50), to: nil), from: nil)
                 #expect(window.contentView!.hitTest(point) === handle, "can be caught \(x) points in")
             }
-            let start = handle.convert(NSPoint(x: 4, y: 50), to: nil), end = NSPoint(x: start.x + handle.railWidth - width, y: start.y)
+            let start = handle.convert(NSPoint(x: 4, y: 50), to: nil)
+            let end = NSPoint(x: start.x + (side == .sidebar ? 1 : -1) * (width - handle.panelWidth), y: start.y)
             for (type, point) in [(NSEvent.EventType.leftMouseDown, start), (.leftMouseDragged, end), (.leftMouseUp, end)] {
                 let event = try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
                 switch type {
@@ -183,18 +187,19 @@ struct LibraryInteractionTests {
                 }
             }
         }
-        // The tabs above the sidebar need a little more than its smallest width.
-        for (wanted, limit) in [(CGFloat(900), CGFloat(500)...500), (190, 200...260)] {
-            sidebar.setPosition(wanted, ofDividerAt: 0)
+        for (wanted, limit) in [(CGFloat(900), SidebarWidth.range.upperBound), (190, SidebarWidth.range.lowerBound)] {
+            try drag(.sidebar, to: wanted)
             try await settle()
-            #expect(limit.contains(sidebar.arrangedSubviews[0].frame.width), "sidebar \(sidebar.arrangedSubviews[0].frame.width)")
+            let shown = try #require(divider(.sidebar))
+            #expect(shown.panelWidth == limit && f.library.sidebarWidth == limit)
+            #expect(abs(shown.convert(shown.bounds, to: nil).midX - (limit + Shell.divider / 2)) < 2)
         }
         for (wanted, limit) in [(CGFloat(900), CGFloat(600)), (290, 300)] {
-            try drag(to: wanted)
+            try drag(.rail, to: wanted)
             try await settle()
-            let shown = try #require(divider())
-            #expect(shown.railWidth == limit && f.library.railWidth == limit, "side panel \(shown.railWidth)")
-            #expect(abs(shown.convert(shown.bounds, to: nil).midX - (window.contentView!.bounds.width - limit)) < 2)
+            let shown = try #require(divider(.rail))
+            #expect(shown.panelWidth == limit && f.library.railWidth == limit, "side panel \(shown.panelWidth)")
+            #expect(abs(shown.convert(shown.bounds, to: nil).midX - (window.contentView!.bounds.width - Shell.gap - limit - Shell.divider / 2)) < 2)
         }
         for shown in [false, true] {
             f.library.showsRail = shown
@@ -202,13 +207,15 @@ struct LibraryInteractionTests {
             #expect(f.app.reader === session && session.currentPage == page && abs(pdf.scaleFactor - 0.7) < 0.001, "rail \(shown)")
         }
         for _ in 0..<2 {
-            (sidebar.delegate as? NSSplitViewController)?.toggleSidebar(nil)
+            f.library.showsSidebar.toggle()
             try await settle()
+            #expect((divider(.sidebar) != nil) == f.library.showsSidebar)
             #expect(f.app.reader === session && session.currentPage == page && abs(pdf.scaleFactor - 0.7) < 0.001, "sidebar")
         }
     }
 
     @Test func droppingFilesAndDocuments() async throws {
+        AccessibleNode.turnOn()
         let f = try filled()
         let window = try await show(f)
         defer { window.close() }
@@ -220,9 +227,8 @@ struct LibraryInteractionTests {
         try await settle()
         #expect(f.app.documents.contains { $0.name == "dropped.txt" && $0.projectID == nil })
 
-        let sidebar = try #require(all(window.contentView!).compactMap { $0 as? NSTableView }.first { $0.tableColumns.count == 1 })
-        let row = sidebar.numberOfRows - 1
-        let place = sidebar.convert(NSPoint(x: sidebar.rect(ofRow: row).midX, y: sidebar.rect(ofRow: row).midY), to: nil)
+        let row = try #require(AccessibleNode(window.contentView!).all.first { $0.role == "AXButton" && $0.label == "One, 0" })
+        let place = window.convertPoint(fromScreen: NSPoint(x: row.frame.midX, y: row.frame.midY))
         let second = try f.file("second.txt", "second")
         let project = Drag(window: window, at: place)
         project.pasteboard.writeObjects([second as NSURL])

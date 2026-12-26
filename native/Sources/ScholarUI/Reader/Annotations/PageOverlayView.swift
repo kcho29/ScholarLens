@@ -114,6 +114,31 @@ final class PageOverlayView: NSView {
         if changed { needsLayout = true }
     }
 
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        syncPageBackground()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        syncPageBackground()
+    }
+
+    private var isDarkPaper: Bool {
+        var ancestor = superview
+        while let current = ancestor {
+            if let readerView = current as? ReaderPDFView { return readerView.isDarkPaper }
+            ancestor = current.superview
+        }
+        return LookMode(effectiveAppearance).isDark
+    }
+
+    func syncPageBackground() {
+        let dark = isDarkPaper
+        DarkPaper.apply(toPageView: superview, isDark: dark)
+        marks.setDarkPaper(dark)
+    }
+
     /// The page's box or rotation can change while the view keeps its size.
     func syncGeometry() {
         if let page, let laidOut, laidOut.box != shownBox || laidOut.rotation != page.rotation { layOut() }
@@ -289,6 +314,10 @@ struct MarkShape: Equatable {
 /// redraws every view on the page at each scroll step, but layers are left alone, stay sharp at
 /// any zoom and need no bitmaps.
 private final class MarksView: NSView {
+    private var lastShapes: [MarkShape] = []
+    private var lastRotation: CGFloat = 0
+    private var darkPaperOverride: Bool?
+
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
@@ -297,12 +326,24 @@ private final class MarksView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used from a nib") }
 
+    func setDarkPaper(_ isDark: Bool) {
+        guard darkPaperOverride != isDark else { return }
+        darkPaperOverride = isDark
+        if !lastShapes.isEmpty { show(lastShapes, pageRotation: lastRotation) }
+    }
+
     func show(_ shapes: [MarkShape], pageRotation: CGFloat) {
+        lastShapes = shapes
+        lastRotation = pageRotation
         layer?.sublayers = highlights(shapes) + badges(shapes, pageRotation: pageRotation) + outlines(shapes)
     }
 
-    /// One layer per colour, multiplied with the page so black text stays black. Marks that overlap
-    /// in the same colour go on separate layers and darken, so both can be seen.
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        if !lastShapes.isEmpty { show(lastShapes, pageRotation: lastRotation) }
+    }
+
+    /// One layer per colour, multiplied on light paper or screened gently on dark paper so text stays readable.
     private func highlights(_ shapes: [MarkShape]) -> [CALayer] {
         var groups: [(fill: NSColor, path: CGMutablePath, boxes: [CGRect])] = []
         for shape in shapes {
@@ -317,11 +358,17 @@ private final class MarksView: NSView {
                 groups.append((shape.fill, path, [box]))
             }
         }
+        let isDark = darkPaperOverride ?? LookMode(effectiveAppearance).isDark
         return groups.map { group in
             let layer = CAShapeLayer()
             layer.path = group.path
             layer.fillColor = group.fill.cgColor
-            layer.compositingFilter = "multiplyBlendMode"
+            if isDark {
+                layer.compositingFilter = "screenBlendMode"
+                layer.opacity = 0.36
+            } else {
+                layer.compositingFilter = "multiplyBlendMode"
+            }
             return layer
         }
     }

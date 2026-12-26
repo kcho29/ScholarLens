@@ -62,7 +62,7 @@ actor PDFWorker {
     }
 
     /// The page as shown, fitted into a square of `side` pixels.
-    func image(ofPage number: Int, side: CGFloat) -> CGImage? {
+    func image(ofPage number: Int, side: CGFloat, isDark: Bool = false) -> CGImage? {
         guard let page = page(number) else { return nil }
         return autoreleasepool {
             let size = PageGeometry(page: page).displaySize
@@ -70,11 +70,21 @@ actor PDFWorker {
             let scale = side / max(size.width, size.height)
             let width = max(1, Int((size.width * scale).rounded())), height = max(1, Int((size.height * scale).rounded()))
             guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
-            context.setFillColor(CGColor(gray: 1, alpha: 1))
-            context.fill(CGRect(x: 0, y: 0, width: width, height: height))
-            context.interpolationQuality = .high
-            context.scaleBy(x: scale, y: scale)
-            page.draw(with: .cropBox, to: context)
+            let rect = CGRect(x: 0, y: 0, width: width, height: height)
+            let paint: (CGContext) -> Void = { ctx in
+                ctx.saveGState()
+                ctx.interpolationQuality = .high
+                ctx.scaleBy(x: scale, y: scale)
+                page.draw(with: .cropBox, to: ctx)
+                ctx.restoreGState()
+            }
+            if isDark {
+                DarkPaper.draw(in: context, rect: rect, content: paint)
+            } else {
+                context.setFillColor(CGColor(gray: 1, alpha: 1))
+                context.fill(rect)
+                paint(context)
+            }
             return context.makeImage()
         }
     }

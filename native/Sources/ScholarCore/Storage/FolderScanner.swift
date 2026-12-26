@@ -12,6 +12,12 @@ public struct ScannedFile: Sendable, Hashable {
     public func document(projectID: String) -> Document {
         Document(name: name, kind: kind, projectID: projectID, addedAt: modifiedAt, sourceName: name)
     }
+
+    /// Still the file that was dismissed. One that cannot be inspected has not been seen to change.
+    func isUnchanged(since file: DismissedFile) -> Bool {
+        guard let byteCount else { return true }
+        return abs(modifiedAt.timeIntervalSince(file.modifiedAt)) < 0.001 && file.byteCount ?? byteCount == byteCount
+    }
 }
 
 public struct ChangedFile: Sendable, Hashable {
@@ -23,8 +29,14 @@ public struct FolderChanges: Sendable, Hashable {
     public var added: [ScannedFile]
     public var removed: [Document]
     /// Files saved again since they were read, with the documents made from them.
-    public var changed: [ChangedFile] = []
+    public var changed: [ChangedFile]
     public var isEmpty: Bool { added.isEmpty && removed.isEmpty && changed.isEmpty }
+
+    public init(added: [ScannedFile], removed: [Document], changed: [ChangedFile] = []) {
+        self.added = added
+        self.removed = removed
+        self.changed = changed
+    }
 }
 
 public enum FolderScanError: LocalizedError, Equatable {
@@ -80,8 +92,10 @@ public enum FolderScanner {
     /// come from the folder are never listed as removed or changed.
     ///
     /// A document carries its file's date, so a different date means the file was saved again. `storedSize` also
-    /// catches a file replaced by another with the same date.
-    public static func changes(from files: [ScannedFile], existing documents: [Document], storedSize: (Document) -> Int64? = { _ in nil }) -> FolderChanges {
+    /// catches a file replaced by another with the same date. Dismissed files are not listed until they change.
+    public static func changes(
+        from files: [ScannedFile], existing documents: [Document], dismissed: [DismissedFile] = [], storedSize: (Document) -> Int64? = { _ in nil }
+    ) -> FolderChanges {
         let onDisk = Set(files.map(\.name))
         let known = Set(documents.map { $0.sourceName ?? $0.name })
         let filesByName = Dictionary(files.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
@@ -92,7 +106,9 @@ public enum FolderScanner {
             return isSameDate && isSameSize ? nil : ChangedFile(document: document, file: file)
         }
         return FolderChanges(
-            added: files.filter { !known.contains($0.name) },
+            added: files.filter { file in
+                !known.contains(file.name) && !dismissed.contains { $0.name == file.name && file.isUnchanged(since: $0) }
+            },
             removed: documents.filter { document in document.sourceName.map { !onDisk.contains($0) } ?? false },
             changed: changed
         )

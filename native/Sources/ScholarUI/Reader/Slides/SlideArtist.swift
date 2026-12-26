@@ -54,9 +54,10 @@ actor SlideArtist {
             NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
             defer { NSGraphicsContext.current = previous }
 
-            // Fixed colours: semantic ones depend on the appearance of the thread that draws.
-            let paper = NSColor(srgbRed: isDark ? 0.12 : 1, green: isDark ? 0.12 : 1, blue: isDark ? 0.12 : 1, alpha: 1)
-            let ink = isDark ? NSColor.white : .black, faint = NSColor(white: isDark ? 0.65 : 0.4, alpha: 1)
+            // Fixed Stone theme colours: semantic ones depend on the appearance of the thread that draws.
+            let paper = isDark ? NSColor.darkPDFPaper : .lightPDFPaper
+            let ink = isDark ? NSColor.darkPDFInk : .lightPDFInk
+            let faint = isDark ? NSColor.darkSlideMuted : .lightSlideMuted
             paper.setFill()
             CGRect(origin: .zero, size: layout.size).fill()
 

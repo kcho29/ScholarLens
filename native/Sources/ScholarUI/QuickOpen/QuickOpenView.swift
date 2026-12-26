@@ -20,7 +20,7 @@ struct QuickOpenView: View {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
                 QuickOpenField(model: model)
             }
-            .font(.title2)
+            .font(.screenTitle)
             .padding(.horizontal, Space.l)
             .frame(height: 58)
 
@@ -33,7 +33,7 @@ struct QuickOpenView: View {
             if let footnote = model.footnote {
                 Hairline()
                 Text(footnote)
-                    .font(.callout).foregroundStyle(.secondary)
+                    .font(.meta).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, Space.l).padding(.vertical, Space.s)
             }
@@ -42,7 +42,7 @@ struct QuickOpenView: View {
         .fixedSize(horizontal: false, vertical: true)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeight($0) }
         .frame(maxHeight: .infinity, alignment: .top)
-        .background(Color.panel)
+        .background(Color.raised)
         .readableText()
         .environment(model.app)
     }
@@ -53,7 +53,7 @@ struct QuickOpenView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(model.sections) { section in
                         Text(section.title)
-                            .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                            .font(.smallButtonText).foregroundStyle(Color.secondaryText)
                             .padding(.horizontal, Space.m).padding(.top, Space.s).padding(.bottom, Space.xs)
                             .accessibilityAddTraits(.isHeader)
                         ForEach(section.items) { item in
@@ -93,12 +93,13 @@ private struct QuickOpenRow: View {
             HStack(alignment: itemAlignment, spacing: 10) {
                 Group {
                     if let document {
-                        DocumentCover(document: document, width: 20)
+                        DocumentCover(document: document, width: 24)
                     } else {
-                        Image(systemName: symbol).foregroundStyle(secondary)
+                        Image(systemName: symbol).font(.system(size: 13, weight: .medium)).foregroundStyle(secondary)
+                            .frame(width: 28, height: 28).background(Color.quietFill, in: .rect(cornerRadius: Radius.control, style: .continuous))
                     }
                 }
-                .frame(width: 24, height: 26)
+                .frame(width: 30, height: 32)
                 .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .firstTextBaseline, spacing: Space.s) {
@@ -117,17 +118,17 @@ private struct QuickOpenRow: View {
                         if let detail { Text(detail).foregroundStyle(secondary).monospacedDigit().lineLimit(1).fixedSize() }
                     }
                     if case .passage(_, _, let snippet) = item.target {
-                        Text(stressed(snippet.text, snippet.matches, plain: secondary)).font(.callout).lineLimit(2)
+                        Text(stressed(snippet.text, snippet.matches, plain: secondary)).font(.meta).lineLimit(2)
                     }
                     if case .unsearchable(_, .unreadable(let message)) = item.target {
-                        Text(message).font(.callout).foregroundStyle(secondary).lineLimit(2)
+                        Text(message).font(.meta).foregroundStyle(secondary).lineLimit(2)
                     }
                 }
             }
             .foregroundStyle(primary)
-            .padding(.horizontal, 10).padding(.vertical, 5)
+            .padding(.horizontal, 10).padding(.vertical, 6)
             .contentShape(Rectangle())
-            .background(isSelected ? Color.brand.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .background(isSelected ? Color.pressedFill : .clear, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
@@ -211,7 +212,7 @@ struct QuickOpenField: NSViewRepresentable {
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
-        field.font = .preferredFont(forTextStyle: .title2)
+        field.font = .text(17)
         field.placeholderString = "Find documents, text and commands"
         // The cell is what VoiceOver reads.
         field.cell?.setAccessibilityLabel("Quick open")

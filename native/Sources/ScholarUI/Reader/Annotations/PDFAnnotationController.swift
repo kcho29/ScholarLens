@@ -32,6 +32,7 @@ public final class PDFAnnotationController {
     @ObservationIgnored private var selection: CapturedSelection?
     @ObservationIgnored private var settling: Task<Void, Never>?
     @ObservationIgnored private var handledNavigation: Int
+    @ObservationIgnored var scrollToPassage: ((CGRect, PDFPage) -> Void)?
     @ObservationIgnored private var isMenuOpen = false
     @ObservationIgnored private var escapeMonitor: Any?
     @ObservationIgnored var isMouseDown: @MainActor () -> Bool = { MouseButtons.pressed() != 0 }
@@ -143,6 +144,7 @@ public final class PDFAnnotationController {
         Task { [weak self] in
             // After the reader has handled the page change.
             try? await Task.sleep(for: .milliseconds(50))
+            guard self?.session.navigationTarget == id, self?.session.navigation?.token == navigation.token else { return }
             self?.reveal(annotation)
         }
     }
@@ -154,7 +156,10 @@ public final class PDFAnnotationController {
         else { return }
         let inPage = AnnotationGeometry(page: page).pageRect(from: rect)
         let isShown = pdfView.visiblePages.contains(page) && pdfView.bounds.insetBy(dx: 0, dy: 20).contains(pdfView.convert(inPage, from: page))
-        if !isShown { pdfView.go(to: inPage.insetBy(dx: 0, dy: -60), on: page) }
+        if !isShown {
+            let passage = inPage.insetBy(dx: 0, dy: -60)
+            if let scrollToPassage { scrollToPassage(passage, page) } else { pdfView.go(to: passage, on: page) }
+        }
     }
 
     fileprivate func overlay(for page: PDFPage) -> NSView? {
@@ -180,7 +185,10 @@ public final class PDFAnnotationController {
     /// Call after changing what part of a page is shown when nothing else about the view changes.
     /// Scrolling, zooming, resizing and changing the layout or display box are noticed without it.
     public func pagesChanged() {
-        for overlay in overlays.values { overlay.syncGeometry() }
+        for overlay in overlays.values {
+            overlay.syncGeometry()
+            overlay.syncPageBackground()
+        }
         followSelection()
     }
 
@@ -198,10 +206,13 @@ public final class PDFAnnotationController {
 
     // MARK: Selection
 
+    private var isSelectionAway = false
+
     fileprivate func selectionChanged() {
         settling?.cancel()
         guard let current = pdfView?.currentSelection, current.string?.isEmpty == false else { return clearSelection() }
         actions?.hide()
+        isSelectionAway = false
         // Wait for the drag, the double click or the run of shift-arrows to finish.
         settling = Task { [weak self] in
             repeat {
@@ -230,16 +241,23 @@ public final class PDFAnnotationController {
 
     private func clearSelection() {
         settling?.cancel()
+        isSelectionAway = false
         selection = nil
         if session.selection != nil { session.selection = nil }
         actions?.hide()
     }
 
+    /// The actions leave with the selection when it is scrolled away, and return with it. A comment being typed stays put.
     fileprivate func followSelection() {
-        guard actions?.isVisible == true else { return }
+        guard let actions, let pdfView, actions.isVisible || isSelectionAway else { return }
         let rects = selectionRects()
-        // The page with the selection has been turned.
-        if rects.isEmpty { actions?.hide() } else { actions?.move(to: rects) }
+        if rects.contains(where: { $0.intersects(pdfView.bounds) }) {
+            actions.isVisible ? actions.move(to: rects) : actions.show(for: rects)
+            isSelectionAway = false
+        } else if !actions.isTyping {
+            actions.hide()
+            isSelectionAway = true
+        }
     }
 
     /// The selected lines in the PDF view's coordinates.
@@ -504,6 +522,12 @@ private final class PDFViewBridge: NSObject, @preconcurrency PDFPageOverlayViewP
     func pdfView(_ view: PDFView, overlayViewFor page: PDFPage) -> NSView? {
         observeScrolling()
         return controller?.overlay(for: page)
+    }
+
+    func pdfView(_ pdfView: PDFView, willDisplayOverlayView overlayView: NSView, for page: PDFPage) {
+        let isDark = (pdfView as? ReaderPDFView)?.isDarkPaper ?? LookMode(pdfView.effectiveAppearance).isDark
+        DarkPaper.apply(toPageView: overlayView.superview, isDark: isDark)
+        (overlayView as? PageOverlayView)?.syncPageBackground()
     }
 
     func pdfView(_ pdfView: PDFView, willEndDisplayingOverlayView overlayView: NSView, for page: PDFPage) {

@@ -49,7 +49,10 @@ extension LibraryModel {
             case .url(let url): urls.append(url)
             }
         }
-        if !ids.isEmpty { move(ids, to: projectID) }
+        if !ids.isEmpty {
+            let moved = ids.count == 1 && selection.contains(ids[0]) ? Array(selection) : ids
+            move(moved, to: projectID, announce: true)
+        }
         return drop(urls, on: projectID) || !ids.isEmpty
     }
 }

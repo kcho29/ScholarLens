@@ -20,6 +20,16 @@ public struct PPTXParser: Sendable {
         return try slidePaths(in: &archive).count
     }
 
+    /// One library preview reads just the requested slide, without decompressing the entire deck or its images.
+    public func previewText(ofSlide number: Int, in url: URL) throws -> String? {
+        var archive = try PPTXArchive(url: url, limits: limits)
+        let paths = try slidePaths(in: &archive)
+        guard number > 0, number <= paths.count, let path = paths[number - 1], let data = archive.xml(path) else { return nil }
+        let reader = SlideReader()
+        guard reader.read(data), !reader.paragraphs.isEmpty else { return nil }
+        return reader.paragraphs.joined(separator: "\n")
+    }
+
     private func parse(_ url: URL, includesImages: Bool) throws -> Presentation {
         var archive = try PPTXArchive(url: url, limits: limits)
         var media: [String: Presentation.Image?] = [:]

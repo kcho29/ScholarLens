@@ -1,4 +1,118 @@
+import AppKit
+import CoreImage
+import PDFKit
 import SwiftUI
+
+/// Renders light PDF pages into Astryx Stone's dark sheet and ink while preserving figure and diagram hues.
+enum DarkPaper {
+    private static let lightGround = NSColor.lightPDFPaper.cgColor
+    private static let darkSheet = NSColor.darkPDFPaper.cgColor
+    private static let darkInk = NSColor.darkPDFInk.cgColor
+
+    private static let sheetRGB: (r: CGFloat, g: CGFloat, b: CGFloat) = {
+        let c = NSColor.darkPDFPaper.usingColorSpace(.sRGB) ?? NSColor.darkPDFPaper
+        return (c.redComponent, c.greenComponent, c.blueComponent)
+    }()
+
+    private static let inkRGB: (r: CGFloat, g: CGFloat, b: CGFloat) = {
+        let c = NSColor.darkPDFInk.usingColorSpace(.sRGB) ?? NSColor.darkPDFInk
+        return (c.redComponent, c.greenComponent, c.blueComponent)
+    }()
+
+    /// GPU filter chain that maps light PDF pages (both high-res tiles and PDFKit's low-res fast-scroll previews)
+    /// into Astryx Stone's dark sheet and ink while preserving figure hues and sRGB text anti-aliasing.
+    static func makeFilters() -> [CIFilter] {
+        let bg = sheetRGB, fg = inkRGB
+        let linearToSRGB = CIFilter(name: "CILinearToSRGBToneCurve")
+        let invert = CIFilter(name: "CIColorInvert")
+        let hue = CIFilter(name: "CIHueAdjust", parameters: [kCIInputAngleKey: Double.pi])
+        let matrix = CIFilter(name: "CIColorMatrix", parameters: [
+            "inputRVector": CIVector(x: fg.r - bg.r, y: 0, z: 0, w: 0),
+            "inputGVector": CIVector(x: 0, y: fg.g - bg.g, z: 0, w: 0),
+            "inputBVector": CIVector(x: 0, y: 0, z: fg.b - bg.b, w: 0),
+            "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 1),
+            "inputBiasVector": CIVector(x: bg.r, y: bg.g, z: bg.b, w: 0),
+        ])
+        let srgbToLinear = CIFilter(name: "CISRGBToneCurveToLinear")
+        return [linearToSRGB, invert, hue, matrix, srgbToLinear].compactMap { $0 }
+    }
+
+    /// Applies or removes the GPU dark-paper filter across all visible page layers of a `PDFView`,
+    /// leaving drop shadows, text selections, search highlights, and user annotation overlays untouched.
+    @MainActor
+    static func apply(to pdfView: PDFView, isDark: Bool) {
+        if isDark {
+            if !pdfView.layerUsesCoreImageFilters { pdfView.layerUsesCoreImageFilters = true }
+            if let docView = pdfView.documentView {
+                if !docView.layerUsesCoreImageFilters { docView.layerUsesCoreImageFilters = true }
+                for subview in docView.subviews {
+                    if !subview.layerUsesCoreImageFilters { subview.layerUsesCoreImageFilters = true }
+                }
+            }
+        }
+        guard let root = pdfView.documentView?.layer else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        apply(toLayerTree: root, isDark: isDark)
+        CATransaction.commit()
+    }
+
+    /// Applies or removes the GPU dark-paper filter on a single `PDFPageView` before it is displayed.
+    @MainActor
+    static func apply(toPageView view: NSView?, isDark: Bool) {
+        guard let view else { return }
+        if isDark {
+            if !view.layerUsesCoreImageFilters { view.layerUsesCoreImageFilters = true }
+            if let docView = view.superview, !docView.layerUsesCoreImageFilters { docView.layerUsesCoreImageFilters = true }
+        }
+        guard let layer = view.layer else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        apply(toLayerTree: layer, isDark: isDark)
+        CATransaction.commit()
+    }
+
+    private static func apply(toLayerTree layer: CALayer, isDark: Bool) {
+        if layer.name == "backgroundLayer" || layer.name == "tilesLayer" {
+            if layer.name == "backgroundLayer" {
+                layer.backgroundColor = lightGround
+            }
+            let hasFilter = layer.filters?.isEmpty == false
+            if isDark != hasFilter {
+                layer.filters = isDark ? makeFilters() : nil
+            }
+            return
+        }
+        // Never descend into annotation overlays or PDFKit selection/find effect layers.
+        if layer.name == "effectsLayer" || layer.name == "debugEffectsLayer" || layer.name == "NSView" { return }
+        for sublayer in layer.sublayers ?? [] {
+            apply(toLayerTree: sublayer, isDark: isDark)
+        }
+    }
+
+    static func draw(in context: CGContext, rect: CGRect, content: (CGContext) -> Void) {
+        context.saveGState()
+        context.beginTransparencyLayer(in: rect, auxiliaryInfo: nil)
+        context.setFillColor(lightGround)
+        context.fill(rect)
+        content(context)
+        context.setBlendMode(.difference)
+        context.setFillColor(lightGround)
+        context.fill(rect)
+        context.setBlendMode(.color)
+        context.beginTransparencyLayer(in: rect, auxiliaryInfo: nil)
+        content(context)
+        context.endTransparencyLayer()
+        context.setBlendMode(.lighten)
+        context.setFillColor(darkSheet)
+        context.fill(rect)
+        context.setBlendMode(.multiply)
+        context.setFillColor(darkInk)
+        context.fill(rect)
+        context.endTransparencyLayer()
+        context.restoreGState()
+    }
+}
 
 /// Two sheets of paper and a lens over a marked line: the one picture in the app. Line work in the theme's colours, still,
 /// and nothing to VoiceOver.

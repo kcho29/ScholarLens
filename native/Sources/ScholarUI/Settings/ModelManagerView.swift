@@ -129,7 +129,7 @@ private struct InstalledRow: View {
             if manager.canDelete(model) {
                 Button("Delete \(model.name)", systemImage: "trash") { deleting = model }
                     .labelStyle(.iconOnly)
-                    .buttonStyle(.borderless)
+                    .buttonStyle(QuietIconStyle())
                     .help("Delete this model")
             }
         }

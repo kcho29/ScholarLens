@@ -53,6 +53,7 @@ struct PaneTabs<Value: Hashable>: View {
     let label: String
     let items: [Item]
     @Binding var selection: Value
+    var inReader = false
 
     var body: some View {
         TabRow {
@@ -199,12 +200,8 @@ private struct FieldFrame: ViewModifier {
         content
             .background(isEnabled ? Color.field : .quietFill, in: shape)
             .overlay {
-                // The lines are for show, and must not take clicks from the text.
-                ZStack {
-                    if isHovering, isEnabled, !isFocused { shape.strokeBorder(Color.hoverFill, lineWidth: 3) }
-                    shape.strokeBorder(isFocused ? Color.focusRing : isEnabled ? .controlBorder : .border, lineWidth: isFocused ? 2 : 1)
-                }
-                .allowsHitTesting(false)
+                shape.strokeBorder(isFocused ? Color.focusRing : isHovering && isEnabled ? .controlBorder : .border, lineWidth: isFocused ? 2 : 1)
+                    .allowsHitTesting(false)
             }
             .onHover { isHovering = $0 }
     }

@@ -24,6 +24,18 @@ extension DocumentKind {
         }
     }
 
+    /// Short tag shown on non-PDF covers and search filters.
+    var shortBadge: String {
+        switch self {
+        case .pdf: "PDF"
+        case .text: "TXT"
+        case .markdown: "MD"
+        case .html: "HTML"
+        case .pptx: "PPTX"
+        case .web: "Web"
+        }
+    }
+
     var fileExtension: String {
         switch self {
         case .pdf: "pdf"

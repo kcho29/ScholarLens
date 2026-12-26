@@ -43,7 +43,7 @@ public struct SelectionActionsView: View {
         .accessibilityLabel("Selection actions")
     }
 
-    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 10, style: .continuous) }
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Radius.container, style: .continuous) }
 
     private var actionRow: some View {
         HStack(spacing: Space.xs) {
@@ -53,12 +53,12 @@ public struct SelectionActionsView: View {
                     .help("Highlight in \(color.rawValue) (⌃⌘\(index + 1))")
                     .accessibilityLabel("Highlight in \(color.rawValue)")
             }
-            Divider().frame(height: 18).padding(.horizontal, 2)
+            BarDivider()
             action("Comment", symbol: "text.bubble", key: "n", help: "Add a comment (⌃⌘N)") { state.input = .comment }
             action("Define", symbol: "character.book.closed", key: "l", help: "Define the selection (⌃⌘L)") { perform(.define) }
             action("Explain", symbol: "questionmark.circle", key: "e", help: "Explain the selection, with an optional question (⌃⌘E)") { state.input = .explain }
             action("Cross-reference", symbol: "doc.on.doc", key: "r", help: "Find the selection in this project’s other papers (⌃⌘R)") { perform(.crossReference) }
-            Divider().frame(height: 18).padding(.horizontal, 2)
+            BarDivider()
             Button("Copy", systemImage: "square.on.square") { perform(.copy) }
                 .labelStyle(.iconOnly)
                 .help("Copy (⌘C)")
@@ -90,10 +90,10 @@ public struct SelectionActionsView: View {
             )
             HStack(spacing: Space.s) {
                 if input == .explain {
-                    Text("Leave empty for a general explanation.").font(.caption).foregroundStyle(.secondary)
+                    Text("Leave empty for a general explanation.").font(.meta).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
-                Button("Cancel", action: cancel)
+                Button("Cancel", action: cancel).buttonStyle(SecondaryButtonStyle())
                 Button(input == .comment ? "Add Comment" : "Explain", action: submit)
                     .buttonStyle(PrimaryButtonStyle())
                     .disabled(input == .comment && isBlank)
@@ -148,9 +148,11 @@ private struct BarButtonStyle: ButtonStyle {
 
         var body: some View {
             configuration.label
-                .padding(.horizontal, 5)
-                .frame(minHeight: 24)
-                .background(.primary.opacity(configuration.isPressed ? 0.14 : isHovering ? 0.07 : 0), in: .rect(cornerRadius: 5))
+                .font(.buttonText)
+                .foregroundStyle(Color.primaryText)
+                .padding(.horizontal, 7)
+                .frame(minHeight: ControlHeight.regular)
+                .background(configuration.isPressed ? Color.pressedFill : isHovering ? .hoverFill : .clear, in: .rect(cornerRadius: Radius.control, style: .continuous))
                 .contentShape(.rect)
                 .onHover { isHovering = $0 }
         }
@@ -178,7 +180,7 @@ private struct SubmitField: NSViewRepresentable {
         field.isBezeled = true
         field.bezelStyle = .roundedBezel
         field.drawsBackground = true
-        field.backgroundColor = .textBackgroundColor
+        field.backgroundColor = .field
         field.font = .systemFont(ofSize: NSFont.systemFontSize)
         field.delegate = context.coordinator
         // The cell is what VoiceOver reads.
